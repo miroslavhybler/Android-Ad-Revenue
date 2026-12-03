@@ -34,4 +34,6 @@ data class AdMobReportRow(
     val impressionRpmMicros: Long?,
     val dateEpochMillis: Long? = null,
     val adFormat: String? = null,
+    val adUnitId: String? = null,
+    val adUnitName: String? = null,
 )

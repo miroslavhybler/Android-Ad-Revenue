@@ -45,6 +45,8 @@ object MockAdMobFixtures {
                         impressionRpmMicros = 1_000_000L,
                         dateEpochMillis = date,
                         adFormat = format,
+                        adUnitId = "${app.appId}/$format",
+                        adUnitName = "${app.displayName} $format",
                     )
                 }
             }

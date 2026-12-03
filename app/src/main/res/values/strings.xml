@@ -1,4 +1,9 @@
 <resources>
+    <string name="home_app_list">Apps</string>
+    <string name="statistics_group_ad_units">Ad units</string>
+    <string name="statistics_per_ad_unit">Per ad unit</string>
+    <string name="statistics_unit_contribution_title">Earnings by ad unit</string>
+    <string name="navigate_back">Back</string>
     <string name="app_name">Ad Revenue</string>
     <string name="auth_step_indicator">Step %1$d of 2</string>
     <string name="auth_app_logo_content_description">Ad Revenue logo</string>

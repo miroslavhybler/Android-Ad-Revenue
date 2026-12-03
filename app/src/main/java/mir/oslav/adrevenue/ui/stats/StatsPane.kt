@@ -60,11 +60,16 @@ fun StatsPane(
     onAuthorizationRequested: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: StatsViewModel = hiltViewModel(),
+    appId: String? = null,
+    appTitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    onAppClick: ((String, String) -> Unit)? = null,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     var isTargetDialogVisible by rememberSaveable { mutableStateOf(false) }
 
-    DisposableEffect(key1 = viewModel) {
+    DisposableEffect(viewModel, appId) {
+        viewModel.selectApp(appId)
         viewModel.setPaneActive(active = true)
         onDispose {
             viewModel.setPaneActive(active = false)
@@ -91,6 +96,9 @@ fun StatsPane(
         onRefresh = viewModel::refresh,
         onOpenTargetSettings = { isTargetDialogVisible = true },
         modifier = modifier,
+        appTitle = appTitle,
+        onAppClick = onAppClick,
+        onBack = onBack,
     )
 
     if (isTargetDialogVisible) {
@@ -125,6 +133,9 @@ private fun StatsPaneImpl(
     onRefresh: () -> Unit,
     onOpenTargetSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    appTitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    onAppClick: ((String, String) -> Unit)? = null,
 ) {
     val selectedCalendarPeriod = remember(state.timeRange, state.period) {
         expandStatisticsPeriodForChart(
@@ -148,9 +159,14 @@ private fun StatsPaneImpl(
                 TopAppBar(
                     title = {
                         Text(
-                            text = stringResource(id = R.string.statistics_title),
+                            text = appTitle ?: stringResource(id = R.string.statistics_title),
                             fontWeight = FontWeight.SemiBold,
                         )
+                    },
+                    navigationIcon = {
+                        if (onBack != null) IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.navigate_back))
+                        }
                     },
                     actions = {
                         IconButton(
@@ -164,7 +180,7 @@ private fun StatsPaneImpl(
                                 ),
                             )
                         }
-                        IconButton(
+                        if (appTitle == null) IconButton(
                             onClick = onOpenTargetSettings,
                             enabled = state.accountName != null,
                         ) {
@@ -322,6 +338,8 @@ private fun StatsPaneImpl(
 
             item    {
                 StatisticsBreakdownSelector(
+                    dimensions = if (appTitle == null) listOf(StatisticsBreakdownDimension.App, StatisticsBreakdownDimension.AdFormat)
+                        else listOf(StatisticsBreakdownDimension.AdUnit, StatisticsBreakdownDimension.AdFormat),
                     selectedDimension = state.breakdownDimension,
                     onDimensionSelected = onBreakdownDimensionSelected,
                 )
@@ -401,6 +419,7 @@ private fun StatsPaneImpl(
                 if (state.contributions.isNotEmpty()) {
                     item {
                         StatisticsContributionCard(
+                            onAppClick = onAppClick,
                             contributions = state.contributions,
                             dimension = state.breakdownDimension,
                             currencyCode = state.chartCurrencyCode,

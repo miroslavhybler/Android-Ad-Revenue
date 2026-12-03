@@ -18,6 +18,7 @@ enum class StatisticsTimeRange {
 /** Dimension used to split each earnings bar into stacked segments. */
 enum class StatisticsBreakdownDimension {
     App,
+    AdUnit,
     AdFormat,
 }
 
@@ -253,6 +254,7 @@ private fun AdMobReportRow.isIn(bucket: StatisticsPeriod): Boolean {
 
 private fun AdMobReportRow.breakdownKey(dimension: StatisticsBreakdownDimension): String =
     when (dimension) {
+        StatisticsBreakdownDimension.AdUnit -> adUnitId?.takeIf { it.isNotBlank() } ?: "unknown-unit"
         StatisticsBreakdownDimension.App -> statisticsAppSeriesKey()
 
         StatisticsBreakdownDimension.AdFormat -> adFormat
@@ -267,6 +269,8 @@ internal fun AdMobReportRow.statisticsAppSeriesKey(): String = appId
 
 private fun AdMobReportRow.breakdownLabel(dimension: StatisticsBreakdownDimension): String =
     when (dimension) {
+        StatisticsBreakdownDimension.AdUnit -> adUnitName?.takeIf { it.isNotBlank() }
+            ?: adUnitId?.takeIf { it.isNotBlank() } ?: "Unknown ad unit"
         StatisticsBreakdownDimension.App -> appName
             ?.takeIf { value -> value.isNotBlank() }
             ?: appId?.takeIf { value -> value.isNotBlank() }

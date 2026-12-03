@@ -33,6 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -183,6 +186,35 @@ private fun HomePaneImpl(
                 ) + paddingValues.copy(top = 0.dp),
                 verticalArrangement = Arrangement.spacedBy(space = 16.dp),
             ) {
+                if (state.snapshot.apps.isNotEmpty()) {
+                    item { Text(stringResource(R.string.home_app_list), style = MaterialTheme.typography.titleLarge) }
+                    items(state.snapshot.apps.distinctBy { it.appId }, key = { it.appId }) { app ->
+                        Card(
+                            onClick = { onNavigate(Destination.AppDetail(app.appId, app.displayName)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AsyncImage(
+                                    model = state.snapshot.appIconUrls[app.appId],
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    placeholder = painterResource(R.drawable.ic_jetpack_compose_logo),
+                                    error = painterResource(R.drawable.ic_jetpack_compose_logo),
+                                    fallback = painterResource(R.drawable.ic_jetpack_compose_logo),
+                                    modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.small),
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.displayName, style = MaterialTheme.typography.titleMedium)
+                                    Text(app.appStoreId ?: app.appId, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
                 if (state.shouldShowNoConnectionEmpty) {
                     item {
                         Card(modifier = Modifier.fillMaxWidth()) {

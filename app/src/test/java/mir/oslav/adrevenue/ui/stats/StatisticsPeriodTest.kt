@@ -13,10 +13,28 @@ import org.junit.Test
 
 class StatisticsPeriodTest {
     @Test
+    fun adUnitBreakdown_keepsDistinctUnitsWithTheSameNameAndPreservesRevenue() {
+        val date = reportDate(2026, Calendar.AUGUST, 24)
+        val rows = listOf(
+            reportRow(day = 24, revenueMicros = 1_000_000L).copy(adUnitId = "unit-1", adUnitName = "Banner"),
+            reportRow(day = 24, revenueMicros = 2_000_000L).copy(adUnitId = "unit-2", adUnitName = "Banner"),
+        )
+        val breakdown = buildStatisticsChartBreakdown(
+            rows = rows,
+            timeRange = StatisticsTimeRange.Today,
+            period = StatisticsPeriod(date, date),
+            dimension = StatisticsBreakdownDimension.AdUnit,
+        )
+        assertEquals(2, breakdown.series.size)
+        assertEquals(setOf("unit-1", "unit-2"), breakdown.series.map { it.key }.toSet())
+        assertEquals(3_000_000L, breakdown.bars.single().earningsMicrosBySeries.values.sum())
+    }
+
+    @Test
     fun reportDimensions_keepHomeTotalsSeparateFromStatisticsBreakdowns() {
         assertEquals(listOf("DATE"), AdMobApiConstants.NetworkReportDimensions)
         assertEquals(
-            listOf("DATE", "APP", "FORMAT"),
+            listOf("DATE", "APP", "FORMAT", "AD_UNIT"),
             AdMobApiConstants.StatisticsReportDimensions,
         )
     }

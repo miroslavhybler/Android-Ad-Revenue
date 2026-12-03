@@ -23,6 +23,7 @@ import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
 import mir.oslav.adrevenue.ui.stats.StatsPane
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -49,6 +50,15 @@ fun AdMobClientNavDisplay(
             fadeIn() togetherWith slideOutHorizontally { it }
         },
         entryProvider = entryProvider {
+            entry<Destination.AppDetail> { destination ->
+                AppDetailPane(
+                    appId = destination.appId,
+                    appName = destination.appName,
+                    onBack = onBack,
+                    onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                    viewModel = statsViewModel,
+                )
+            }
             entry<Destination.Auth>(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
@@ -74,6 +84,9 @@ fun AdMobClientNavDisplay(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
                 StatsPane(
+                    onAppClick = { appId, appName ->
+                        onNavigate(Destination.AppDetail(appId, appName))
+                    },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
                 )
@@ -99,6 +112,9 @@ fun AdMobClientNavDisplay(
 @Keep
 @Serializable
 sealed interface Destination : NavKey {
+    @Keep
+    @Serializable
+    data class AppDetail(val appId: String, val appName: String) : Destination
     @Keep
     @Serializable
     data object Auth : Destination

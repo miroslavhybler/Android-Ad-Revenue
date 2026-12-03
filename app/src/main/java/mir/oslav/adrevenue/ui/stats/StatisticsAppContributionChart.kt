@@ -3,6 +3,10 @@ package mir.oslav.adrevenue.ui.stats
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +44,7 @@ internal fun StatisticsContributionCard(
     dimension: StatisticsBreakdownDimension,
     currencyCode: String,
     modifier: Modifier = Modifier,
+    onAppClick: ((String, String) -> Unit)? = null,
 ) {
     val totalMicros = contributions.sumOf { it.estimatedEarningsMicros }
     val colors = remember(contributions) {
@@ -70,6 +75,7 @@ internal fun StatisticsContributionCard(
             Text(
                 text = stringResource(
                     id = when (dimension) {
+                        StatisticsBreakdownDimension.AdUnit -> R.string.statistics_unit_contribution_title
                         StatisticsBreakdownDimension.App ->
                             R.string.statistics_app_contribution_title
 
@@ -94,7 +100,17 @@ internal fun StatisticsContributionCard(
             contributions.forEachIndexed { index, contribution ->
                 val percentage =
                     contribution.estimatedEarningsMicros.toDouble() / totalMicros * 100.0
-                Row(modifier = Modifier.fillMaxWidth()) {
+                val appId = contribution.appId
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .then(
+                            if (dimension == StatisticsBreakdownDimension.App && appId != null && onAppClick != null) {
+                                Modifier.clickable(role = Role.Button) { onAppClick(appId, contribution.label) }
+                            } else Modifier,
+                        )
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (
                         dimension == StatisticsBreakdownDimension.App &&
                         contribution.iconUrl != null

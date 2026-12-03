@@ -16,6 +16,7 @@ import mir.oslav.adrevenue.ui.UiMessageKind
 import mir.oslav.adrevenue.ui.postRefreshMessage
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
+import mir.oslav.adrevenue.data.network.PlayStoreIconResolver
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
@@ -27,6 +28,7 @@ class HomeViewModel @Inject constructor(
     private val repository: AdMobRepository,
     private val authSession: AdMobAuthSession,
     networkMonitor: NetworkMonitor,
+    private val iconResolver: PlayStoreIconResolver,
 ) : ViewModel() {
     private val operationState = MutableStateFlow(HomeOperationState())
 
@@ -96,6 +98,14 @@ class HomeViewModel @Inject constructor(
 
             runCatching {
                 repository.refresh(token)
+                repository.snapshot.value.apps.forEach { app ->
+                    val packageName = app.appStoreId ?: return@forEach
+                    if (repository.snapshot.value.appIconUrls[app.appId] == null) {
+                        iconResolver.resolve(packageName)?.let { url ->
+                            repository.saveAppIconUrl(app.appId, url)
+                        }
+                    }
+                }
             }.onSuccess {
                 val snapshot = repository.snapshot.value
                 operationState.update {

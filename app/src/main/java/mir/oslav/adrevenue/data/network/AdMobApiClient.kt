@@ -218,6 +218,8 @@ class AdMobApiClient @Inject constructor(
                         ?.asLongValue(),
                     dateEpochMillis = reportDate.epochMillis,
                     adFormat = adFormat,
+                    adUnitId = dimensionValues["AD_UNIT"].asObjectOrNull()?.stringValue("value"),
+                    adUnitName = dimensionValues["AD_UNIT"].asObjectOrNull()?.stringValue("displayLabel"),
                 )
             }
 

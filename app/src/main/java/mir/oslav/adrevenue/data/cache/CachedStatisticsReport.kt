@@ -14,4 +14,5 @@ data class CachedStatisticsReport(
     val report: AdMobNetworkReport,
     val refreshedAtEpochMillis: Long,
     val reportingTimeZone: String = AdMobApiConstants.FallbackReportTimeZone,
+    val includesAdUnits: Boolean = false,
 )

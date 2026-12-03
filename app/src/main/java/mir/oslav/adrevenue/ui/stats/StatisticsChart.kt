@@ -401,6 +401,7 @@ internal fun StatisticsRevenueChartCard(
                 Text(
                     text = stringResource(
                         id = when (breakdownDimension) {
+                            StatisticsBreakdownDimension.AdUnit -> R.string.statistics_per_ad_unit
                             StatisticsBreakdownDimension.App -> R.string.statistics_per_app
                             StatisticsBreakdownDimension.AdFormat ->
                                 R.string.statistics_per_ad_format

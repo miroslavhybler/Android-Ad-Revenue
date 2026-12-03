@@ -18,12 +18,13 @@ internal fun StatisticsBreakdownSelector(
     selectedDimension: StatisticsBreakdownDimension,
     onDimensionSelected: (StatisticsBreakdownDimension) -> Unit,
     modifier: Modifier = Modifier,
+    dimensions: List<StatisticsBreakdownDimension> = listOf(StatisticsBreakdownDimension.App, StatisticsBreakdownDimension.AdFormat),
 ) {
     Row(
         modifier = modifier.horizontalScroll(state = rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
     ) {
-        StatisticsBreakdownDimension.entries.forEach { dimension ->
+        dimensions.forEach { dimension ->
             FilterChip(
                 selected = selectedDimension == dimension,
                 onClick = { onDimensionSelected(dimension) },
@@ -31,6 +32,7 @@ internal fun StatisticsBreakdownSelector(
                     Text(
                         text = stringResource(
                             id = when (dimension) {
+                                StatisticsBreakdownDimension.AdUnit -> R.string.statistics_group_ad_units
                                 StatisticsBreakdownDimension.App ->
                                     R.string.statistics_group_apps
 

@@ -135,6 +135,7 @@ class AdMobRepository @Inject constructor(
             report = report,
             refreshedAtEpochMillis = System.currentTimeMillis(),
             reportingTimeZone = report.reportingTimeZone,
+            includesAdUnits = true,
         )
         val current = _snapshot.value
         val updatedReports = buildList {
