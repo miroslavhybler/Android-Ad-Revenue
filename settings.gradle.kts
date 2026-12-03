@@ -23,6 +23,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AdMob Client"
+rootProject.name = "Ad Revenue"
 include(":app")
  
