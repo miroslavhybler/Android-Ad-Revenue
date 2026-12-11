@@ -45,6 +45,7 @@ import kotlin.math.min
 @Composable
 internal fun StatisticsStackedColumnChart(
     breakdown: StatisticsChartBreakdown,
+    seriesColors: List<Color>,
     timeRange: StatisticsTimeRange,
     reportingTimeZone: String,
     currencyCode: String,
@@ -145,7 +146,7 @@ internal fun StatisticsStackedColumnChart(
             progress = animationProgress.value,
         )
         animatedTargets.forEach { target ->
-            val color = statisticsChartSeriesColor(index = target.seriesIndex)
+            val color = seriesColors.statisticsSeriesColor(target.seriesIndex)
             drawStackedSegment(
                 target = target,
                 color = color,

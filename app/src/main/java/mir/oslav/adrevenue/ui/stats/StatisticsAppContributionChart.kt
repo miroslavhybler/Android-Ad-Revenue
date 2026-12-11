@@ -10,15 +10,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,9 +46,11 @@ internal fun StatisticsContributionCard(
     onAppClick: ((String, String) -> Unit)? = null,
 ) {
     val totalMicros = contributions.sumOf { it.estimatedEarningsMicros }
-    val colors = remember(contributions) {
+    val cardColors = CardDefaults.cardColors()
+    val seriesColors = statisticsChartColors(cardColors.containerColor)
+    val colors = remember(contributions, seriesColors) {
         contributions.map { contribution ->
-            statisticsChartSeriesColor(index = contribution.colorIndex)
+            seriesColors.statisticsSeriesColor(contribution.colorIndex)
         }
     }
     val animatedEarnings = contributions.map { contribution ->
@@ -67,7 +68,7 @@ internal fun StatisticsContributionCard(
         )
     }
 
-    Card(modifier = modifier) {
+    Card(modifier = modifier, colors = cardColors) {
         Column(
             modifier = Modifier.padding(all = 16.dp),
             verticalArrangement = Arrangement.spacedBy(space = 12.dp),
@@ -109,8 +110,12 @@ internal fun StatisticsContributionCard(
                             } else Modifier,
                         )
                         .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Canvas(modifier = Modifier.size(10.dp)) {
+                        drawCircle(color = colors[index])
+                    }
                     if (
                         dimension == StatisticsBreakdownDimension.App &&
                         contribution.iconUrl != null
@@ -129,18 +134,10 @@ internal fun StatisticsContributionCard(
                         Icon(
                             imageVector = Icons.Outlined.Apps,
                             contentDescription = null,
-                            tint = colors[index],
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(size = 28.dp)
                         )
-                    } else {
-                        Canvas(modifier = Modifier.size(size = 28.dp)) {
-                            drawCircle(
-                                color = colors[index],
-                                radius = 7.dp.toPx(),
-                            )
-                        }
                     }
-                    Spacer(modifier = Modifier.width(width = 8.dp))
                     Text(
                         text = contribution.label,
                         modifier = Modifier.weight(weight = 1f),
@@ -155,7 +152,7 @@ internal fun StatisticsContributionCard(
                                 currencyCode
                             ),
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                 }

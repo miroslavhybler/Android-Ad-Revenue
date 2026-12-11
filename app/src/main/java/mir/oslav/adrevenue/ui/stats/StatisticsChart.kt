@@ -17,6 +17,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,10 +69,12 @@ internal fun StatisticsRevenueChartCard(
     onShowBreakdownChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val barColor = MaterialTheme.colorScheme.primary
+    val cardColors = CardDefaults.cardColors()
+    val seriesColors = statisticsChartColors(cardColors.containerColor)
+    val barColor = seriesColors.first()
     val resources = LocalResources.current
-    val trendColor = MaterialTheme.colorScheme.tertiary
-    val targetColor = MaterialTheme.colorScheme.secondary
+    val trendColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val targetColor = MaterialTheme.colorScheme.onSurface
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
     val popupContainerColor = MaterialTheme.colorScheme.inverseSurface
@@ -166,7 +169,7 @@ internal fun StatisticsRevenueChartCard(
         targetContentDescription,
     ).joinToString(separator = " ")
 
-    Card(modifier = modifier) {
+    Card(modifier = modifier, colors = cardColors) {
         Column(
             modifier = Modifier.padding(all = 16.dp),
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
@@ -183,6 +186,7 @@ internal fun StatisticsRevenueChartCard(
                 )
                 Text(
                     text = formatStatisticsMoney(totalMicros, currencyCode),
+                    color = barColor,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -254,6 +258,7 @@ internal fun StatisticsRevenueChartCard(
                 } else {
                     StatisticsStackedColumnChart(
                         breakdown = breakdown,
+                        seriesColors = seriesColors,
                         timeRange = timeRange,
                         reportingTimeZone = period.reportingTimeZone,
                         currencyCode = currencyCode,
@@ -281,6 +286,7 @@ internal fun StatisticsRevenueChartCard(
                                 minValue = minValue,
                                 maxValue = maxValue,
                                 color = targetColor,
+                                outlineColor = cardColors.containerColor,
                                 strokeWidth = STATISTICS_TARGET_LINE_WIDTH,
                             )
                         }
@@ -291,6 +297,7 @@ internal fun StatisticsRevenueChartCard(
                                 minValue = minValue,
                                 maxValue = maxValue,
                                 color = trendColor,
+                                outlineColor = cardColors.containerColor,
                                 strokeWidth = STATISTICS_TREND_LINE_WIDTH,
                                 pathEffect = PathEffect.dashPathEffect(
                                     intervals = floatArrayOf(
@@ -305,7 +312,7 @@ internal fun StatisticsRevenueChartCard(
             }
 
             breakdown?.let { visibleBreakdown ->
-                StatisticsChartSeriesLegend(series = visibleBreakdown.series)
+                StatisticsChartSeriesLegend(series = visibleBreakdown.series, colors = seriesColors)
             }
 
             targetProjection?.let { projection ->
@@ -425,7 +432,7 @@ internal fun calculateStatisticsTrendAmount(
 }
 
 @Composable
-private fun StatisticsChartSeriesLegend(series: List<StatisticsChartSeries>) {
+private fun StatisticsChartSeriesLegend(series: List<StatisticsChartSeries>, colors: List<Color>) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -438,7 +445,7 @@ private fun StatisticsChartSeriesLegend(series: List<StatisticsChartSeries>) {
                 horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
             ) {
                 Canvas(modifier = Modifier.size(size = 10.dp)) {
-                    drawCircle(color = statisticsChartSeriesColor(index = index))
+                    drawCircle(color = colors.statisticsSeriesColor(index))
                 }
                 Text(
                     text = item.label,
@@ -456,6 +463,7 @@ private fun DrawScope.drawStatisticsHorizontalLine(
     minValue: Double,
     maxValue: Double,
     color: Color,
+    outlineColor: Color,
     strokeWidth: Dp,
     pathEffect: PathEffect? = null,
 ) {
@@ -463,10 +471,19 @@ private fun DrawScope.drawStatisticsHorizontalLine(
     val fraction = if (range == 0.0) 0.0 else (value - minValue) / range
     val y = (size.height * (1.0 - fraction)).toFloat()
         .coerceIn(minimumValue = 1f, maximumValue = size.height - 1f)
+    val start = Offset(x = 0f, y = y)
+    val end = Offset(x = size.width, y = y)
+    drawLine(
+        color = outlineColor,
+        start = start,
+        end = end,
+        strokeWidth = (strokeWidth + 2.dp).toPx(),
+        pathEffect = pathEffect,
+    )
     drawLine(
         color = color,
-        start = Offset(x = 0f, y = y),
-        end = Offset(x = size.width, y = y),
+        start = start,
+        end = end,
         strokeWidth = strokeWidth.toPx(),
         pathEffect = pathEffect,
     )
