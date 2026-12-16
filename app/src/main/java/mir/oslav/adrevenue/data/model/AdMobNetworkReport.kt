@@ -12,14 +12,7 @@ data class AdMobNetworkReport(
     val matchingRowCount: Int,
     val rows: List<AdMobReportRow>,
     val reportingTimeZone: String = AdMobApiConstants.FallbackReportTimeZone,
-) {
-    val totalEstimatedEarningsMicros: Long = rows.sumOf { it.estimatedEarningsMicros ?: 0L }
-    val totalImpressions: Long = rows.sumOf { it.impressions ?: 0L }
-    val totalClicks: Long = rows.sumOf { it.clicks ?: 0L }
-    val averageMatchRate: Double? = rows.mapNotNull { it.matchRate }.takeIf { it.isNotEmpty() }?.average()
-    val averageImpressionRpmMicros: Double? =
-        rows.mapNotNull { it.impressionRpmMicros }.takeIf { it.isNotEmpty() }?.average()
-}
+)
 
 @Keep
 @Serializable

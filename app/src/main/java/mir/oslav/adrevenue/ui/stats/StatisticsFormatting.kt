@@ -57,3 +57,14 @@ internal fun formatStatisticsUpdatedAt(epochMillis: Long): String =
         .format(Date(epochMillis))
 
 internal const val MICROS_PER_CURRENCY_UNIT = 1_000_000.0
+
+internal fun mir.oslav.adrevenue.data.model.ReportWindow.label(): String {
+    val first = formatStatisticsDate(startDateEpochMillis, reportingTimeZone)
+    return if (startDateEpochMillis == endDateEpochMillis) first
+    else "$first – ${formatStatisticsDate(endDateEpochMillis, reportingTimeZone)}"
+}
+
+internal fun formatFetchTime(epochMillis: Long, zone: String): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+        timeZone = adMobReportTimeZone(zone)
+    }.format(Date(epochMillis))

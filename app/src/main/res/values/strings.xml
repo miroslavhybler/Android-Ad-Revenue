@@ -124,4 +124,22 @@
     <string name="message_sign_in_failed">Google sign-in failed.</string>
     <string name="message_details">Details: %1$s</string>
     <string name="not_affiliated_with_google">Not affiliated with Google</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="full_week">7 full days</string>
+    <string name="rolling_month">Last 30 days</string>
+    <string name="partial">Includes today so far</string>
+    <string name="refresh">Refresh</string>
+    <string name="retry">Retry</string>
+    <string name="reconnect">Reconnect</string>
+    <string name="refreshing">Refreshing…</string>
+    <string name="no_refresh">No successful refresh yet</string>
+    <string name="no_rows">AdMob returned no rows. Try again later.</string>
+    <string name="missing_metric">AdMob did not report earnings. Try refreshing later.</string>
+    <string name="incomplete">Some dates are missing. Refresh to check for new data.</string>
+    <string name="view_metrics">View metrics</string>
+    <string name="compare_days">Compare completed days</string>
+    <string name="all_apps">View all apps</string>
+    <string name="history">Daily history in Statistics</string>
+    <string name="publisher">Publisher %1$s</string>
+    <string name="metric_value">%1$s · %2$s</string>
 </resources>
