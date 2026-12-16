@@ -5,6 +5,7 @@ import mir.oslav.adrevenue.core.AdMobApiConstants
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 
 /** Both bounds are inclusive reporting midnights. */
+@kotlinx.serialization.Serializable
 data class ReportWindow(
     val startDateEpochMillis: Long,
     val endDateEpochMillis: Long,
@@ -26,6 +27,7 @@ fun reportDay(now: Long, zone: String, offset: Int = 0): Long =
 
 enum class HomePeriod { Today, Yesterday, SevenDays, ThirtyDays }
 
+@kotlinx.serialization.Serializable
 data class ReportingDates(val current: ReportWindow, val previous: ReportWindow? = null)
 
 fun HomePeriod.dates(now: Long, zone: String): ReportingDates {

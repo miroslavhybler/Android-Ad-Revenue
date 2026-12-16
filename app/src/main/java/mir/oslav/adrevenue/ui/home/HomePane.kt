@@ -156,7 +156,10 @@ internal fun HomePaneImpl(
                 items(if (all) apps else apps.take(3), key = { it.appId }) { app ->
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { onNavigate(Destination.AppDetail(app.appId, app.displayName)) },
+                        onClick = { onNavigate(Destination.AppDetail(
+                            appId = app.appId, appName = app.displayName,
+                            publisher = state.selectedAccountName, dates = state.dates,
+                        )) },
                     ) { Text(app.displayName) }
                 }
                 if (!all && apps.size > 3) item {

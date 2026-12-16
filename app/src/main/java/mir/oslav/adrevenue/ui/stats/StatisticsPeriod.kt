@@ -22,11 +22,7 @@ enum class StatisticsBreakdownDimension {
     AdFormat,
 }
 
-data class StatisticsPeriod(
-    val startDateEpochMillis: Long,
-    val endDateEpochMillis: Long,
-    val reportingTimeZone: String = AdMobApiConstants.FallbackReportTimeZone,
-)
+typealias StatisticsPeriod = mir.oslav.adrevenue.data.model.ReportWindow
 
 data class StatisticsChartBar(
     val startDateEpochMillis: Long,

@@ -481,7 +481,7 @@ class StatisticsPeriodTest {
     }
 
     @Test
-    fun loadingNewPeriod_retainsPreviousChartForTheSameAccount() {
+    fun loadingNewPeriod_hidesPreviousChartEvenForTheSameAccount() {
         val previousPeriod = StatisticsPeriod(
             startDateEpochMillis = reportDate(2026, Calendar.AUGUST, 24),
             endDateEpochMillis = reportDate(2026, Calendar.AUGUST, 30),
@@ -513,14 +513,12 @@ class StatisticsPeriodTest {
 
         val retained = current.retainChartWhileLoading(previous = previous)
 
-        assertTrue(retained.hasVisibleChart)
-        assertTrue(retained.isShowingPreviousChart)
-        assertEquals(previous.chartBars, retained.chartBars)
-        assertEquals(StatisticsTimeRange.Week, retained.chartTimeRange)
-        assertEquals(
-            previous.chartDataEndDateEpochMillis,
-            retained.chartDataEndDateEpochMillis,
-        )
+        assertFalse(retained.hasVisibleChart)
+        assertFalse(retained.isShowingPreviousChart)
+        val same = current.copy(period = previous.period, timeRange = previous.timeRange)
+        assertTrue(same.retainChartWhileLoading(previous).hasVisibleChart)
+        assertFalse(same.copy(appId = "second").retainChartWhileLoading(previous).hasVisibleChart)
+        assertFalse(same.copy(accountName = "other").retainChartWhileLoading(previous).hasVisibleChart)
     }
 
     @Test

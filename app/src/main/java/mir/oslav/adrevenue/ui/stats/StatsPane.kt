@@ -68,13 +68,7 @@ fun StatsPane(
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     var isTargetDialogVisible by rememberSaveable { mutableStateOf(false) }
 
-    DisposableEffect(viewModel, appId) {
-        viewModel.selectApp(appId)
-        viewModel.setPaneActive(active = true)
-        onDispose {
-            viewModel.setPaneActive(active = false)
-        }
-    }
+    if (state.value.appId != appId) return
 
     LaunchedEffect(
         key1 = state.value.shouldRequestAuthorization,
@@ -137,7 +131,7 @@ private fun StatsPaneImpl(
     onBack: (() -> Unit)? = null,
     onAppClick: ((String, String) -> Unit)? = null,
 ) {
-    val selectedCalendarPeriod = remember(state.timeRange, state.period) {
+    val selectedCalendarPeriod = state.fixedDates?.current ?: remember(state.timeRange, state.period) {
         expandStatisticsPeriodForChart(
             timeRange = state.timeRange,
             period = state.period,
@@ -227,7 +221,7 @@ private fun StatsPaneImpl(
                 ) {
                     StatisticsTimeRange.entries.forEach { timeRange ->
                         FilterChip(
-                            selected = state.timeRange == timeRange,
+                            selected = state.fixedDates == null && state.timeRange == timeRange,
                             onClick = { onTimeRangeSelected(timeRange) },
                             enabled = state.accountName != null,
                             label = {
@@ -256,7 +250,7 @@ private fun StatsPaneImpl(
                 ) {
                     IconButton(
                         onClick = onPreviousPeriod,
-                        enabled = state.accountName != null,
+                        enabled = state.accountName != null && state.fixedDates == null,
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,

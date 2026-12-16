@@ -1,6 +1,8 @@
 package mir.oslav.adrevenue.ui.stats
 
 import androidx.lifecycle.ViewModel
+import mir.oslav.adrevenue.ui.Destination
+import mir.oslav.adrevenue.data.model.ReportingDates
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.CancellationException
@@ -61,7 +63,7 @@ class StatsViewModel @Inject constructor(
         val period = selectedPeriod.toPeriod(
             reportingTimeZone = snapshot.selectedAccount?.reportingTimeZone.orEmpty(),
         )
-        val chartPeriod = expandStatisticsPeriodForChart(
+        val chartPeriod = selectedPeriod.fixedDates?.current ?: expandStatisticsPeriodForChart(
             timeRange = selectedPeriod.timeRange,
             period = period,
         )
@@ -112,6 +114,7 @@ class StatsViewModel @Inject constructor(
             ?: snapshot.selectedAccount?.currencyCode.orEmpty()
         StatsUiState(
             appId = selectedPeriod.appId,
+            fixedDates = selectedPeriod.fixedDates,
             timeRange = selectedPeriod.timeRange,
             periodOffset = selectedPeriod.periodOffset,
             period = period,
@@ -200,11 +203,11 @@ class StatsViewModel @Inject constructor(
                     refreshGeneration = refreshSelection.generation,
                 )
             }
-                .filter { request -> request.isPaneActive }
+
                 .distinctUntilChanged()
                 .collectLatest { request ->
                     when {
-                        request.accountName == null -> operationState.value =
+                        !request.isPaneActive || request.accountName == null -> operationState.value =
                             StatisticsOperationState()
 
                         !request.isOnline -> operationState.update {
@@ -229,24 +232,33 @@ class StatsViewModel @Inject constructor(
         }
     }
 
-    fun setPaneActive(active: Boolean) {
-        if (active && !isPaneActive.value) {
-            selection.update { current ->
-                current.copy(anchorEpochMillis = System.currentTimeMillis())
-            }
-        }
-        isPaneActive.value = active
-    }
+    private var publisher: String? = null
+    private var accountSelection = StatisticsSelection()
+    private var activeDetail: Destination.AppDetail? = null
 
-    fun selectApp(appId: String?) {
-        selection.update { current ->
-            current.copy(
-                appId = appId,
-                breakdownDimension = if (appId == null) StatisticsBreakdownDimension.App
-                    else StatisticsBreakdownDimension.AdUnit,
-                showBreakdown = appId != null,
+    fun activate(destination: Destination?, account: String?) {
+        val detail = destination as? Destination.AppDetail
+        if (publisher != account) {
+            publisher = account
+            accountSelection = StatisticsSelection()
+            activeDetail = null
+            selection.value = accountSelection
+        }
+        if (activeDetail == null) accountSelection = selection.value
+        if (detail != activeDetail) {
+            activeDetail = detail
+            selection.value = if (detail == null) accountSelection else StatisticsSelection(
+                appId = detail.appId,
+                fixedDates = detail.dates,
+                timeRange = detail.range ?: StatisticsTimeRange.Today,
+                breakdownDimension = detail.grouping,
+                showBreakdown = true,
             )
         }
+        if (destination == Destination.Statistics) {
+            selection.update { it.copy(anchorEpochMillis = System.currentTimeMillis()) }
+        }
+        isPaneActive.value = account != null && (detail != null || destination == Destination.Statistics)
     }
 
     fun refresh() {
@@ -259,11 +271,12 @@ class StatsViewModel @Inject constructor(
     }
 
     fun selectTimeRange(timeRange: StatisticsTimeRange) {
-        if (selection.value.timeRange == timeRange && selection.value.periodOffset == 0) return
+        if (selection.value.fixedDates == null && selection.value.timeRange == timeRange && selection.value.periodOffset == 0) return
         operationState.update { it.copy(isLoading = isOnline.value, message = null) }
         selection.update {
             it.copy(
                 timeRange = timeRange,
+                fixedDates = null,
                 periodOffset = 0,
                 anchorEpochMillis = System.currentTimeMillis(),
             )
@@ -367,18 +380,6 @@ class StatsViewModel @Inject constructor(
         }
 
         try {
-            request.accountName.let { account ->
-                repository.snapshot.value.apps
-                    .filter { app ->
-                        val hasStoreId = app.appStoreId != null
-                        val isUrlNull = repository.snapshot.value.appIconUrls[app.appId] == null
-                        hasStoreId && isUrlNull
-                    }
-                    .forEach { app ->
-                        iconResolver.resolve(app.appStoreId!!)
-                            ?.let { url -> repository.saveAppIconUrl(app.appId, url) }
-                    }
-            }
             withContext(Dispatchers.IO) {
                 repository.refreshStatisticsReport(
                     accessToken = accessToken,
@@ -393,6 +394,18 @@ class StatsViewModel @Inject constructor(
                     isAuthorizing = false,
                     message = null,
                 )
+            }
+            request.accountName.let { account ->
+                repository.snapshot.value.apps
+                    .filter { app ->
+                        val hasStoreId = app.appStoreId != null
+                        val isUrlNull = repository.snapshot.value.appIconUrls[app.appId] == null
+                        hasStoreId && isUrlNull
+                    }
+                    .forEach { app ->
+                        iconResolver.resolve(app.appStoreId!!)
+                            ?.let { url -> repository.saveAppIconUrl(app.appId, url) }
+                    }
             }
         } catch (throwable: Throwable) {
             if (throwable is CancellationException) throw throwable
@@ -412,6 +425,7 @@ class StatsViewModel @Inject constructor(
 
 data class StatsUiState(
     val appId: String? = null,
+    val fixedDates: ReportingDates? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.Today,
     val periodOffset: Int = 0,
     val period: StatisticsPeriod,
@@ -469,6 +483,7 @@ data class StatisticsContribution(
 
 private data class StatisticsSelection(
     val appId: String? = null,
+    val fixedDates: ReportingDates? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.Today,
     val periodOffset: Int = 0,
     val anchorEpochMillis: Long = System.currentTimeMillis(),
@@ -476,7 +491,7 @@ private data class StatisticsSelection(
     val showBreakdown: Boolean = false,
     val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,
 ) {
-    fun toPeriod(reportingTimeZone: String): StatisticsPeriod = calculateStatisticsPeriod(
+    fun toPeriod(reportingTimeZone: String): StatisticsPeriod = fixedDates?.current ?: calculateStatisticsPeriod(
         timeRange = timeRange,
         periodOffset = periodOffset,
         anchorEpochMillis = anchorEpochMillis,
@@ -528,13 +543,18 @@ internal fun StatsUiState.retainChartWhileLoading(previous: StatsUiState): Stats
         hasVisibleChart ||
         !previous.hasVisibleChart ||
         accountName == null ||
-        accountName != previous.accountName
-        || appId != previous.appId
+        accountName != previous.accountName ||
+        appId != previous.appId ||
+        period != previous.period ||
+        timeRange != previous.timeRange ||
+        fixedDates != previous.fixedDates ||
+        breakdownDimension != previous.breakdownDimension
     ) {
         return this
     }
 
     return copy(
+        refreshedAtEpochMillis = previous.refreshedAtEpochMillis,
         chartBars = previous.chartBars,
         chartTimeRange = previous.chartTimeRange,
         chartPeriod = previous.chartPeriod,

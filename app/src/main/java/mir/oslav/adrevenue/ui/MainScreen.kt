@@ -48,6 +48,15 @@ fun MainScreen(
     }
 
     val currentDestination = backStack.lastOrNull() as? Destination
+    LaunchedEffect(currentDestination, homeState.value.selectedAccountName) {
+        val detail = currentDestination as? Destination.AppDetail
+        val publisher = homeState.value.selectedAccountName
+        if (detail != null && publisher != null && detail.publisher != publisher) {
+            backStack.replaceWith(Destination.Home)
+        } else {
+            statsViewModel.activate(currentDestination, publisher)
+        }
+    }
     val showPrimaryNavigation = currentDestination in mainNavigationDestinations
     val content = @Composable {
         AdMobClientNavDisplay(

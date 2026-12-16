@@ -1,6 +1,9 @@
 package mir.oslav.adrevenue.ui
 
 import androidx.annotation.Keep
+import mir.oslav.adrevenue.data.model.ReportingDates
+import mir.oslav.adrevenue.ui.stats.StatisticsBreakdownDimension
+import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -85,7 +88,11 @@ fun AdMobClientNavDisplay(
             ) {
                 StatsPane(
                     onAppClick = { appId, appName ->
-                        onNavigate(Destination.AppDetail(appId, appName))
+                        val state = statsViewModel.uiState.value
+                        onNavigate(Destination.AppDetail(
+                            appId, appName, state.accountName, ReportingDates(state.period),
+                            range = state.timeRange,
+                        ))
                     },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
@@ -114,7 +121,14 @@ fun AdMobClientNavDisplay(
 sealed interface Destination : NavKey {
     @Keep
     @Serializable
-    data class AppDetail(val appId: String, val appName: String) : Destination
+    data class AppDetail(
+        val appId: String,
+        val appName: String,
+        val publisher: String?,
+        val dates: ReportingDates,
+        val grouping: StatisticsBreakdownDimension = StatisticsBreakdownDimension.AdUnit,
+        val range: StatisticsTimeRange? = null,
+    ) : Destination
     @Keep
     @Serializable
     data object Auth : Destination

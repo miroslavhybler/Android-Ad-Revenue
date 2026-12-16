@@ -3,6 +3,10 @@ package mir.oslav.adrevenue.ui
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import mir.oslav.adrevenue.data.model.HomePeriod
+import mir.oslav.adrevenue.data.model.dates
+import mir.oslav.adrevenue.core.AppJson
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
@@ -18,6 +22,17 @@ class NavigationStateTest {
         reportingTimeZone = "Europe/Prague",
         currencyCode = "USD",
     )
+
+    @Test fun restoredDetailsPreserveExactDatesAndPublisher() {
+        for (period in HomePeriod.entries) {
+            val dates = period.dates(1700000000000L, account.reportingTimeZone)
+            for (id in listOf("first", "second")) {
+                val route = Destination.AppDetail(id, "App", account.name, dates)
+                val encoded = AppJson.Json.encodeToString(route)
+                assertEquals(route, AppJson.Json.decodeFromString<Destination.AppDetail>(encoded))
+            }
+        }
+    }
 
     @Test
     fun singleDiscoveredAccount_staysInAuthUntilConfirmed() {
