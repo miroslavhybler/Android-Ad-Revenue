@@ -7,8 +7,8 @@ import mir.oslav.adrevenue.ui.stats.StatsViewModel
 /** App revenue explorer sharing period controls and charts with account statistics. */
 @Composable
 fun AppDetailPane(
-    appId: String,
-    appName: String,
+    appId: String?,
+    appName: String?,
     onBack: () -> Unit,
     onAuthorizationRequested: () -> Unit,
     viewModel: StatsViewModel,

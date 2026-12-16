@@ -153,4 +153,9 @@
     <string name="ctr">Click-through rate</string>
     <string name="volume_change">Impression change</string>
     <string name="yield_change">eCPM change</string>
+    <string name="biggest_change">Largest change · %1$s (%2$s)</string>
+    <string name="largest_share">%1$s accounts for %2$s of earnings.</string>
+    <string name="breakdown_unavailable">App data is unavailable or does not yet match the total.</string>
+    <string name="unreported">No confirmed amount</string>
+    <string name="view_formats">View ad formats</string>
 </resources>

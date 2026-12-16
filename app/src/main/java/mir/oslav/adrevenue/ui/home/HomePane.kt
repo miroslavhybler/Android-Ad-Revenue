@@ -15,6 +15,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mir.oslav.adrevenue.ui.stats.MetricDetails
+import mir.oslav.adrevenue.ui.stats.StatisticsBreakdownDimension
+import mir.oslav.adrevenue.ui.stats.signedMoney
+import mir.oslav.adrevenue.ui.stats.rate
 import kotlinx.coroutines.delay
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
@@ -53,7 +56,11 @@ fun HomePane(
     DisposableEffect(list) {
         onDispose { viewModel.savePosition(account, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
     }
-    HomePaneImpl(state, onNavigate, onRefreshClick, viewModel::select, list)
+    var retry by remember(account, state.dates) { mutableIntStateOf(0) }
+    LaunchedEffect(account, state.dates, state.refreshedAtEpochMillis, state.isRefreshing, state.isOnline, retry) {
+        viewModel.loadDetails(state, force = retry > 0)
+    }
+    HomePaneImpl(state, onNavigate, onRefreshClick, viewModel::select, list, onRetryDetail = { retry++ })
 }
 
 @Composable
@@ -63,6 +70,7 @@ internal fun HomePaneImpl(
     onRefreshRequested: () -> Unit,
     onPeriod: (HomePeriod) -> Unit,
     list: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    onRetryDetail: () -> Unit = onRefreshRequested,
 ) {
     var all by rememberSaveable(state.selectedAccountName) { mutableStateOf(false) }
     val summary = state.summary
@@ -137,15 +145,33 @@ internal fun HomePaneImpl(
                 }
                 item {
                     Column {
-                        if (state.period == HomePeriod.Today) {
+                        val leader = state.leader
+                        if (leader != null && summary != null) {
+                            Text(if (leader.delta != null) stringResource(R.string.biggest_change,
+                                leader.name, signedMoney(leader.delta, summary.currency))
+                            else stringResource(R.string.largest_share, leader.name, rate(requireNotNull(leader.share))))
+                        } else if (state.period == HomePeriod.Today) {
                             TextButton(onClick = { onPeriod(HomePeriod.SevenDays) }) { Text(stringResource(R.string.compare_days)) }
                         }
                         if (summary?.earnings != null) {
-                            MetricDetails(summary = summary, comparison = state.comparison)
+                            MetricDetails(summary = summary, comparison = state.comparison, showPattern = leader == null)
                         }
                     }
                 }
-                val apps = state.snapshot.apps
+                item {
+                    Column {
+                        Text(stringResource(R.string.home_app_list), style = MaterialTheme.typography.titleLarge)
+                        if (state.detailsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else if (state.isOnline && summary?.earnings != null &&
+                            (state.detailFailed || state.contributors.isEmpty())) {
+                            Text(stringResource(R.string.breakdown_unavailable))
+                            TextButton(onClick = if (state.detailFailed) onRetryDetail else onRefreshRequested) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        }
+                    }
+                }
+                val apps = state.rankedApps
                 items(if (all) apps else apps.take(3), key = { it.appId }) { app ->
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
@@ -153,10 +179,28 @@ internal fun HomePaneImpl(
                             appId = app.appId, appName = app.displayName,
                             publisher = state.selectedAccountName, dates = state.dates,
                         )) },
-                    ) { Text(app.displayName) }
+                    ) {
+                        Column {
+                            Text(app.displayName)
+                            if (apps.count { it.displayName == app.displayName } > 1) Text(app.appId)
+                            val entry = state.contributors.find { it.id == app.appId }
+                            if (entry != null && summary != null) {
+                                val amount = formatStatisticsMoney(entry.amount, summary.currency)
+                                val context = entry.delta?.let { signedMoney(it, summary.currency) }
+                                    ?: entry.share?.takeIf { state.comparison == null }?.let { rate(it) }
+                                Text(if (context == null) amount else stringResource(R.string.metric_value, amount, context))
+                            } else if (!state.detailsLoading) Text(stringResource(R.string.unreported))
+                        }
+                    }
                 }
                 if (!all && apps.size > 3) item {
                     TextButton(onClick = { all = true }) { Text(stringResource(R.string.all_apps)) }
+                }
+                item {
+                    TextButton(onClick = { onNavigate(Destination.AppDetail(
+                        appId = null, appName = null, publisher = state.selectedAccountName,
+                        dates = state.dates, grouping = StatisticsBreakdownDimension.AdFormat,
+                    )) }) { Text(stringResource(R.string.view_formats)) }
                 }
                 item {
                     TextButton(onClick = { onNavigate(Destination.Statistics) }) { Text(stringResource(R.string.history)) }

@@ -87,7 +87,7 @@ internal fun StatisticsContributionCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            PieChart(
+            if (totalMicros > 0 && contributions.all { it.estimatedEarningsMicros >= 0 }) PieChart(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(height = 190.dp),
@@ -99,8 +99,7 @@ internal fun StatisticsContributionCard(
                 style = Pie.Style.Stroke(width = 30.dp),
             )
             contributions.forEachIndexed { index, contribution ->
-                val percentage =
-                    contribution.estimatedEarningsMicros.toDouble() / totalMicros * 100.0
+                val percentage = if (totalMicros > 0) rate(contribution.estimatedEarningsMicros.toDouble() / totalMicros) else null
                 val appId = contribution.appId
                 Row(
                     modifier = Modifier.fillMaxWidth()
@@ -138,23 +137,12 @@ internal fun StatisticsContributionCard(
                             modifier = Modifier.size(size = 28.dp)
                         )
                     }
-                    Text(
-                        text = contribution.label,
-                        modifier = Modifier.weight(weight = 1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "%.1f%%  %s".format(
-                            percentage,
-                            formatStatisticsMoney(
-                                contribution.estimatedEarningsMicros,
-                                currencyCode
-                            ),
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(contribution.label)
+                        val amount = formatStatisticsMoney(contribution.estimatedEarningsMicros, currencyCode)
+                        val context = contribution.delta?.let { signedMoney(it, currencyCode) } ?: percentage
+                        Text(if (context == null) amount else stringResource(R.string.metric_value, amount, context))
+                    }
                 }
             }
         }

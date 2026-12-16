@@ -12,13 +12,22 @@ import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
-import mir.oslav.adrevenue.data.network.AdMobApiClient
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import mir.oslav.adrevenue.data.model.ReportWindow
+import mir.oslav.adrevenue.data.model.detail
 
 @Singleton
 class AdMobRepository @Inject constructor(
     private val backend: AdMobBackend,
     private val cache: PersistentAdMobCache,
 ) {
+    private val writes = Mutex()
+    private val details = Mutex()
+    private val home = Mutex()
+    @Volatile private var session = 0L
     private val _snapshot = MutableStateFlow(CachedAdMobSnapshot())
     val snapshot: StateFlow<CachedAdMobSnapshot> = _snapshot.asStateFlow()
 
@@ -50,7 +59,8 @@ class AdMobRepository @Inject constructor(
         )
     }
 
-    suspend fun refresh(accessToken: String) {
+    suspend fun refresh(accessToken: String) = home.withLock {
+        val generation = session
         val current = _snapshot.value
         val signedInUser =
             current.signedInUser ?: throw IllegalStateException("The user is not signed in.")
@@ -73,22 +83,24 @@ class AdMobRepository @Inject constructor(
             )
         }
 
-        savePersistent(
-            snapshot = current.copy(
+        writes.withLock {
+            check(session == generation)
+            savePersistent(_snapshot.value.copy(
                 signedInUser = signedInUser,
                 accounts = accounts,
                 apps = apps,
                 selectedAccountName = selectedAccount?.name,
                 report = report,
                 refreshedAtEpochMillis = report?.let { System.currentTimeMillis() },
-            ),
-        )
+            ))
+        }
     }
 
     suspend fun selectAccount(
         accountName: String,
         accessToken: String,
-    ) {
+    ) = home.withLock {
+        val generation = session
         val current = _snapshot.value
         val account = current.accounts.firstOrNull { it.name == accountName }
             ?: throw IllegalArgumentException("Unknown AdMob account.")
@@ -99,14 +111,15 @@ class AdMobRepository @Inject constructor(
         )
         val apps = backend.listApps(accessToken = accessToken, accountName = account.name)
 
-        savePersistent(
-            snapshot = current.copy(
+        writes.withLock {
+            check(session == generation)
+            savePersistent(_snapshot.value.copy(
                 selectedAccountName = account.name,
                 apps = apps,
                 report = report,
                 refreshedAtEpochMillis = System.currentTimeMillis(),
-            ),
-        )
+            ))
+        }
     }
 
     suspend fun refreshStatisticsReport(
@@ -114,11 +127,17 @@ class AdMobRepository @Inject constructor(
         accountName: String,
         startDateEpochMillis: Long,
         endDateEpochMillis: Long,
-    ): CachedStatisticsReport {
+        freshSince: Long = System.currentTimeMillis(),
+    ): CachedStatisticsReport = details.withLock {
+        val generation = session
+        check(_snapshot.value.selectedAccountName == accountName)
         val account = _snapshot.value.accounts.firstOrNull { account ->
             account.name == accountName
         }
         requireNotNull(value = account) { "Unknown AdMob account." }
+        val window = ReportWindow(startDateEpochMillis, endDateEpochMillis, account.reportingTimeZone)
+        _snapshot.value.detail(window)?.takeIf { it.refreshedAtEpochMillis >= freshSince }
+            ?.let { return@withLock it }
 
         val report = backend.generateNetworkReport(
             accessToken = accessToken,
@@ -137,24 +156,29 @@ class AdMobRepository @Inject constructor(
             reportingTimeZone = report.reportingTimeZone,
             includesAdUnits = true,
         )
-        val current = _snapshot.value
-        val updatedReports = buildList {
-            add(element = cachedReport)
-            addAll(
-                current.statisticsReports.filterNot { cached ->
-                    cached.accountName == accountName &&
-                            cached.startDateEpochMillis == startDateEpochMillis &&
-                            cached.endDateEpochMillis == endDateEpochMillis &&
-                            cached.reportingTimeZone == report.reportingTimeZone
-                },
-            )
-        }.take(n = CacheConstants.MaxStatisticsReports)
+        currentCoroutineContext().ensureActive()
+        writes.withLock {
+            check(session == generation && _snapshot.value.selectedAccountName == accountName)
+            val current = _snapshot.value
+            val updatedReports = buildList {
+                add(element = cachedReport)
+                addAll(
+                    current.statisticsReports.filterNot { cached ->
+                        cached.accountName == accountName &&
+                                cached.startDateEpochMillis == startDateEpochMillis &&
+                                cached.endDateEpochMillis == endDateEpochMillis &&
+                                cached.reportingTimeZone == report.reportingTimeZone
+                    },
+                )
+            }.take(n = CacheConstants.MaxStatisticsReports)
 
-        savePersistent(current.copy(statisticsReports = updatedReports))
-        return cachedReport
+            savePersistent(current.copy(statisticsReports = updatedReports))
+        }
+        cachedReport
     }
 
-    suspend fun saveAppIconUrl(appId: String, url: String) {
+    suspend fun saveAppIconUrl(appId: String, url: String) = writes.withLock {
+        if (_snapshot.value.apps.none { it.appId == appId }) return@withLock
         savePersistent(
             snapshot =
                 _snapshot.value.copy(appIconUrls = _snapshot.value.appIconUrls + (appId to url))
@@ -165,7 +189,7 @@ class AdMobRepository @Inject constructor(
         accountName: String,
         amountMicros: Long,
         rangeDays: Int,
-    ) {
+    ) = writes.withLock {
         require(value = amountMicros > 0L) { "Revenue target must be greater than zero." }
         require(value = rangeDays > 0) { "Revenue target range must be greater than zero." }
 
@@ -186,7 +210,7 @@ class AdMobRepository @Inject constructor(
         savePersistent(snapshot = current.copy(revenueTargets = updatedTargets))
     }
 
-    suspend fun clearRevenueTarget(accountName: String) {
+    suspend fun clearRevenueTarget(accountName: String) = writes.withLock {
         val current = _snapshot.value
         savePersistent(
             current.copy(
@@ -197,7 +221,8 @@ class AdMobRepository @Inject constructor(
         )
     }
 
-    suspend fun signOut() {
+    suspend fun signOut() = writes.withLock {
+        session++
         cache.clear()
         saveInMemory(CachedAdMobSnapshot())
     }

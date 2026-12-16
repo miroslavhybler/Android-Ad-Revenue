@@ -71,6 +71,8 @@ class HomeViewModel @Inject constructor(
             isOnline = isOnline,
             isRefreshing = operation.isRefreshing,
             message = operation.message,
+            detailFailed = operation.detailFailed,
+            detailsLoading = operation.detailsLoading,
             snapshot = snapshot,
             period = selected.forPublisher(snapshot.selectedAccountName),
             now = now,
@@ -80,6 +82,29 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState(),
     )
+
+    suspend fun loadDetails(state: HomeUiState, force: Boolean = false) {
+        val publisher = state.selectedAccountName ?: return
+        val since = if (force) System.currentTimeMillis() else state.refreshedAtEpochMillis ?: return
+        if (!state.isOnline || state.summary?.earnings == null || state.isRefreshing) return
+        val token = authSession.accessToken.value ?: return
+        operationState.update { it.copy(detailFailed = false, detailsLoading = true) }
+        try {
+            for (window in listOfNotNull(state.dates.current, state.comparison?.previous?.window)) {
+                repository.refreshStatisticsReport(
+                    accessToken = token, accountName = publisher,
+                    startDateEpochMillis = window.startDateEpochMillis,
+                    endDateEpochMillis = window.endDateEpochMillis,
+                    freshSince = since,
+                )
+            }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            operationState.update { it.copy(detailFailed = true) }
+        } finally {
+            operationState.update { it.copy(detailsLoading = false) }
+        }
+    }
 
     fun authorizationStartedForRefresh() {
         operationState.update {
@@ -210,6 +235,8 @@ data class HomeUiState(
     val isOnline: Boolean = true,
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
+    val detailFailed: Boolean = false,
+    val detailsLoading: Boolean = false,
     val snapshot: CachedAdMobSnapshot = CachedAdMobSnapshot(),
 ) {
     val zone = normalizeAdMobReportTimeZone(snapshot.selectedAccount?.reportingTimeZone.orEmpty())
@@ -217,6 +244,15 @@ data class HomeUiState(
     val summary = snapshot.report?.summary(dates.current)
 
     val comparison = comparePeriods(summary, dates.previous?.let { snapshot.report?.summary(it) }, now)
+
+    val contributors = summary?.let { snapshot.contributors(it, comparison) }.orEmpty()
+    val rankedApps = (contributors.map { AdMobApp(it.id, displayName = it.name) } + snapshot.apps)
+        .distinctBy { it.appId }
+    val leader = contributors.firstOrNull()?.takeIf {
+        if (comparison == null) it.share != null && period in listOf(HomePeriod.Today, HomePeriod.ThirtyDays)
+        else it.delta != null && it.delta != 0L && contributors.all { item -> item.delta != null } &&
+            contributors.sumOf { item -> requireNotNull(item.delta) } == comparison.difference
+    }
 
     val signedInUser: SignedInUser?
         get() = snapshot.signedInUser
@@ -255,6 +291,8 @@ data class HomeUiState(
 private data class HomeOperationState(
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
+    val detailFailed: Boolean = false,
+    val detailsLoading: Boolean = false,
 )
 
 

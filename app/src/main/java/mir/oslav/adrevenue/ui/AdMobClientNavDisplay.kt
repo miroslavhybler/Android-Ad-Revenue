@@ -122,8 +122,8 @@ sealed interface Destination : NavKey {
     @Keep
     @Serializable
     data class AppDetail(
-        val appId: String,
-        val appName: String,
+        val appId: String?,
+        val appName: String?,
         val publisher: String?,
         val dates: ReportingDates,
         val grouping: StatisticsBreakdownDimension = StatisticsBreakdownDimension.AdUnit,

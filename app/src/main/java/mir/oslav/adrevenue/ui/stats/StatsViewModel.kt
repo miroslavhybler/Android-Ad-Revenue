@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
@@ -105,13 +104,24 @@ class StatsViewModel @Inject constructor(
             )
         }
         val rowsByApp = reportRows.groupBy { row -> row.statisticsAppSeriesKey() }
+        val previousRows = previous?.let { snapshot.detail(it)?.report }
+            ?.takeIf { comparisonReport -> comparisonReport.currencyCode == cachedReport?.report?.currencyCode }
+            ?.rows?.filter { selectedPeriod.appId == null || it.appId == selectedPeriod.appId }
+        val priorAmounts = if (previous != null && previousRows != null &&
+            comparePeriods(summary, baseline, System.currentTimeMillis()) != null &&
+            previousRows.none { it.estimatedEarningsMicros == null }) {
+            buildStatisticsChartBreakdown(previousRows, selectedPeriod.timeRange, previous,
+                selectedPeriod.breakdownDimension).series.associate { it.key to it.estimatedEarningsMicros }
+        } else emptyMap()
         val contributions = selectedBreakdown.series.mapIndexedNotNull { colorIndex, series ->
-            if (series.estimatedEarningsMicros <= 0L) return@mapIndexedNotNull null
+            if (reportRows.any { it.estimatedEarningsMicros == null }) return@mapIndexedNotNull null
             StatisticsContribution(
                 appId = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
                     rowsByApp.getValue(series.key).firstNotNullOfOrNull { it.appId }
                 } else null,
-                label = series.label,
+                label = if (selectedBreakdown.series.count { it.label == series.label } > 1)
+                    "${series.label} (${series.key})" else series.label,
+                delta = priorAmounts[series.key]?.let { series.estimatedEarningsMicros - it },
                 iconUrl = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
                     rowsByApp.getValue(series.key).firstNotNullOfOrNull { row ->
                         snapshot.appIconUrls[row.appId]
@@ -122,7 +132,7 @@ class StatsViewModel @Inject constructor(
                 estimatedEarningsMicros = series.estimatedEarningsMicros,
                 colorIndex = colorIndex,
             )
-        }
+        }.sortedByDescending { it.delta?.let { value -> kotlin.math.abs(value) } ?: -1L }
         val chartBreakdown = selectedBreakdown.takeIf {
             selectedPeriod.showBreakdown && reportRows.isNotEmpty()
         }
@@ -219,6 +229,7 @@ class StatsViewModel @Inject constructor(
                     accessToken = accessToken,
                     isOnline = online,
                     isPaneActive = paneActive,
+                    previous = refreshSelection.selection.fixedDates?.previous,
                     refreshGeneration = refreshSelection.generation,
                 )
             }
@@ -414,6 +425,12 @@ class StatsViewModel @Inject constructor(
                     message = null,
                 )
             }
+            request.previous?.let { previous ->
+                repository.refreshStatisticsReport(
+                    accessToken, accountName, previous.startDateEpochMillis, previous.endDateEpochMillis,
+                    freshSince = repository.snapshot.value.refreshedAtEpochMillis ?: 0L,
+                )
+            }
             request.accountName.let { account ->
                 repository.snapshot.value.apps
                     .filter { app ->
@@ -495,6 +512,7 @@ data class StatsUiState(
 
 /** One app or ad-format contribution rendered by the statistics donut. */
 data class StatisticsContribution(
+    val delta: Long? = null,
     val label: String,
     val iconUrl: String? = null,
     val estimatedEarningsMicros: Long,
@@ -533,6 +551,7 @@ private data class StatisticsOperationState(
 )
 
 private data class StatisticsLoadRequest(
+    val previous: ReportWindow?,
     val period: StatisticsPeriod,
     val accountName: String?,
     val accessToken: String?,
