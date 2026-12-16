@@ -17,7 +17,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -84,7 +85,6 @@ fun StatsPane(
         onPreviousPeriod = viewModel::showPreviousPeriod,
         onNextPeriod = viewModel::showNextPeriod,
         onShowTrendChanged = viewModel::setShowTrend,
-        onShowBreakdownChanged = viewModel::setShowBreakdown,
         onBreakdownDimensionSelected = viewModel::selectBreakdownDimension,
         onRefresh = viewModel::refresh,
         onOpenTargetSettings = { isTargetDialogVisible = true },
@@ -121,8 +121,7 @@ private fun StatsPaneImpl(
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onShowTrendChanged: (Boolean) -> Unit,
-    onShowBreakdownChanged: (Boolean) -> Unit,
-    onBreakdownDimensionSelected: (StatisticsBreakdownDimension) -> Unit,
+    onBreakdownDimensionSelected: (StatisticsBreakdownDimension?) -> Unit,
     onRefresh: () -> Unit,
     onOpenTargetSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -170,17 +169,6 @@ private fun StatsPaneImpl(
                                 imageVector = Icons.Outlined.Refresh,
                                 contentDescription = stringResource(
                                     id = R.string.statistics_refresh,
-                                ),
-                            )
-                        }
-                        if (appTitle == null) IconButton(
-                            onClick = onOpenTargetSettings,
-                            enabled = state.accountName != null,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(
-                                    id = R.string.statistics_target_settings,
                                 ),
                             )
                         }
@@ -329,21 +317,23 @@ private fun StatsPaneImpl(
                 }
             }
 
-            item    {
+            if (appTitle == null && state.accountName != null) item {
+                TextButton(onClick = onOpenTargetSettings) {
+                    Text(stringResource(R.string.statistics_target_dialog_title))
+                }
+            }
+            item {
                 StatisticsBreakdownSelector(
                     dimensions = if (appTitle == null) listOf(StatisticsBreakdownDimension.App, StatisticsBreakdownDimension.AdFormat)
                         else listOf(StatisticsBreakdownDimension.AdUnit, StatisticsBreakdownDimension.AdFormat),
-                    selectedDimension = state.breakdownDimension,
+                    selectedDimension = state.breakdownDimension.takeIf { state.showBreakdown },
                     onDimensionSelected = onBreakdownDimensionSelected,
                 )
             }
 
             if (state.shouldShowCachedWarning) {
                 item {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(text = stringResource(id = R.string.home_cached_warning)) },
-                    )
+                    Text(stringResource(R.string.home_cached_warning))
                 }
             }
 
@@ -389,11 +379,17 @@ private fun StatsPaneImpl(
                         CircularProgressIndicator()
                     }
                 }
-            } else if (state.hasVisibleChart) {
+            } else if (state.hasVisibleChart || state.days.isNotEmpty()) {
+                val complete = state.summary?.earnings != null || state.days.isEmpty()
+                if (!complete) item { Text(stringResource(R.string.incomplete)) }
+                if (state.days.size == 1 && complete) item {
+                    Text(formatStatisticsMoney(requireNotNull(state.summary?.earnings), state.currencyCode),
+                        style = MaterialTheme.typography.headlineLarge)
+                }
                 state.summary?.takeIf { it.earnings != null }?.let { summary ->
                     item { MetricDetails(summary = summary, comparison = state.comparison) }
                 }
-                item {
+                if (state.days.size != 1 && state.hasVisibleChart && complete) item {
                     StatisticsRevenueChartCard(
                         bars = state.chartBars,
                         timeRange = checkNotNull(state.chartTimeRange),
@@ -402,17 +398,14 @@ private fun StatsPaneImpl(
                             state.chartDataEndDateEpochMillis,
                         ),
                         currencyCode = state.chartCurrencyCode,
-                        showTrend = state.showTrend,
-                        showBreakdown = state.showBreakdown,
-                        breakdownDimension = state.breakdownDimension,
+                        showTrend = state.showTrend && state.chartBars.size > 1,
                         breakdown = state.chartBreakdown,
                         revenueTarget = state.revenueTarget,
                         onShowTrendChanged = onShowTrendChanged,
-                        onShowBreakdownChanged = onShowBreakdownChanged,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (state.contributions.isNotEmpty()) {
+                if (state.showBreakdown && complete && state.contributions.isNotEmpty()) {
                     item {
                         StatisticsContributionCard(
                             onAppClick = onAppClick,
@@ -421,6 +414,19 @@ private fun StatsPaneImpl(
                             currencyCode = state.chartCurrencyCode,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                }
+                if (state.days.size > 1) {
+                    item { Text(stringResource(R.string.daily_history), style = MaterialTheme.typography.titleLarge) }
+                    items(state.days, key = { it.summary.window.startDateEpochMillis }) { day ->
+                        Column {
+                            Text(day.summary.window.label(), style = MaterialTheme.typography.titleMedium)
+                            Text(day.summary.earnings?.let { formatStatisticsMoney(it, day.summary.currency) }
+                                ?: stringResource(R.string.unreported))
+                            if (day.summary.earnings != null) MetricDetails(summary = day.summary, comparison = null)
+                            day.match?.let { Text(stringResource(R.string.metric_value,
+                                stringResource(R.string.home_metric_match_rate), rate(it))) }
+                        }
                     }
                 }
             } else if (!state.shouldShowOfflineEmpty && state.accountName != null) {
@@ -553,7 +559,6 @@ private fun StatsPanePreview() {
             onPreviousPeriod = {},
             onNextPeriod = {},
             onShowTrendChanged = {},
-            onShowBreakdownChanged = {},
             onBreakdownDimensionSelected = {},
             onRefresh = {},
             onOpenTargetSettings = {},

@@ -1,6 +1,9 @@
 package mir.oslav.adrevenue.ui.stats
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,7 +60,7 @@ internal fun RevenueTargetDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(id = R.string.statistics_target_dialog_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(space = 12.dp)) {
+            Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(space = 12.dp)) {
                 Text(text = stringResource(id = R.string.statistics_target_dialog_body))
                 OutlinedTextField(
                     value = amountInput,
@@ -146,7 +149,7 @@ internal fun RevenueTargetDialog(
     )
 }
 
-private fun parseRevenueTargetAmountMicros(input: String): Long? {
+internal fun parseRevenueTargetAmountMicros(input: String): Long? {
     val amount = input.trim().replace(oldChar = ',', newChar = '.').toBigDecimalOrNull()
         ?: return null
     if (amount <= BigDecimal.ZERO) return null

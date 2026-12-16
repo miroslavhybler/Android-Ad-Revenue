@@ -15,15 +15,20 @@ import mir.oslav.adrevenue.R
 /** Shared app/ad-format selector used by both statistics visualizations. */
 @Composable
 internal fun StatisticsBreakdownSelector(
-    selectedDimension: StatisticsBreakdownDimension,
-    onDimensionSelected: (StatisticsBreakdownDimension) -> Unit,
+    selectedDimension: StatisticsBreakdownDimension?,
+    onDimensionSelected: (StatisticsBreakdownDimension?) -> Unit,
     modifier: Modifier = Modifier,
     dimensions: List<StatisticsBreakdownDimension> = listOf(StatisticsBreakdownDimension.App, StatisticsBreakdownDimension.AdFormat),
 ) {
-    Row(
-        modifier = modifier.horizontalScroll(state = rememberScrollState()),
+    androidx.compose.foundation.layout.FlowRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
     ) {
+        FilterChip(
+            selected = selectedDimension == null,
+            onClick = { onDimensionSelected(null) },
+            label = { Text(stringResource(R.string.total)) },
+        )
         dimensions.forEach { dimension ->
             FilterChip(
                 selected = selectedDimension == dimension,

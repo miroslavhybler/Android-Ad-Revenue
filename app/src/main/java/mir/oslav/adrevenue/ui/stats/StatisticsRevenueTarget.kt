@@ -94,3 +94,20 @@ internal const val MIN_REVENUE_TARGET_RANGE_DAYS = 1
 internal const val MAX_REVENUE_TARGET_RANGE_DAYS = 3_650
 private const val DAYS_PER_TARGET_WEEK = 7
 private const val MONTHS_PER_TARGET_QUARTER = 3
+
+data class WeeklyPace(val period: StatisticsPeriod, val expected: Long, val difference: Long)
+
+internal fun weeklyPace(
+    target: CachedRevenueTarget?,
+    account: String?,
+    week: mir.oslav.adrevenue.data.model.PeriodSummary?,
+): WeeklyPace? {
+    val earned = week?.earnings ?: return null
+    if (target == null || target.accountName != account || target.rangeDays <= 0 ||
+        target.amountMicros <= 0 || week.window.days().count() != 7) return null
+    val expected = java.math.BigDecimal.valueOf(target.amountMicros)
+        .multiply(java.math.BigDecimal.valueOf(7))
+        .divide(java.math.BigDecimal.valueOf(target.rangeDays.toLong()), 0, java.math.RoundingMode.HALF_UP)
+    val micros = runCatching { expected.longValueExact() }.getOrNull() ?: return null
+    return WeeklyPace(week.window, micros, earned - micros)
+}

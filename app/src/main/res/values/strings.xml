@@ -64,7 +64,7 @@
     <string name="statistics_data_through">Report through %1$s</string>
     <string name="statistics_chart_content_description">Estimated earnings chart. %1$s</string>
     <string name="statistics_chart_data_point">%1$s: %2$s</string>
-    <string name="statistics_show_trend">Show trend</string>
+    <string name="statistics_show_trend">Show average</string>
     <string name="statistics_per_app">Per app</string>
     <string name="statistics_per_ad_format">Per ad format</string>
     <string name="statistics_group_apps">Apps</string>
@@ -158,4 +158,9 @@
     <string name="breakdown_unavailable">App data is unavailable or does not yet match the total.</string>
     <string name="unreported">No confirmed amount</string>
     <string name="view_formats">View ad formats</string>
+    <string name="total">Total</string>
+    <string name="daily_history">Daily history</string>
+    <string name="above_pace">%1$s · 7-day target %2$s · %3$s above pace</string>
+    <string name="below_pace">%1$s · 7-day target %2$s · %3$s below pace</string>
+    <string name="on_pace">%1$s · 7-day target %2$s · On pace</string>
 </resources>

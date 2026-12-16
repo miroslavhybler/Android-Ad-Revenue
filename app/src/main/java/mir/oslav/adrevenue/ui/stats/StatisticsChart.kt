@@ -61,12 +61,9 @@ internal fun StatisticsRevenueChartCard(
     dataEndDateEpochMillis: Long,
     currencyCode: String,
     showTrend: Boolean,
-    showBreakdown: Boolean,
-    breakdownDimension: StatisticsBreakdownDimension,
     breakdown: StatisticsChartBreakdown?,
     revenueTarget: CachedRevenueTarget?,
     onShowTrendChanged: (Boolean) -> Unit,
-    onShowBreakdownChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cardColors = CardDefaults.cardColors()
@@ -137,18 +134,7 @@ internal fun StatisticsRevenueChartCard(
         )
     }
     val totalMicros = bars.sumOf { bar -> bar.estimatedEarningsMicros }
-    val dataDescription = bars.joinToString(separator = ", ") { bar ->
-        val label = formatStatisticsBarLabel(
-            bar = bar,
-            timeRange = timeRange,
-            reportingTimeZone = period.reportingTimeZone,
-        )
-        resources.getString(
-            R.string.statistics_chart_data_point,
-            label,
-            formatStatisticsMoney(bar.estimatedEarningsMicros, currencyCode),
-        )
-    }
+    val dataDescription = stringResource(R.string.metric_value, period.label(), formatStatisticsMoney(totalMicros, currencyCode))
     val revenueContentDescription = stringResource(
         id = R.string.statistics_chart_content_description,
         dataDescription,
@@ -174,10 +160,8 @@ internal fun StatisticsRevenueChartCard(
             modifier = Modifier.padding(all = 16.dp),
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(id = R.string.home_metric_estimated_earnings),
@@ -189,8 +173,6 @@ internal fun StatisticsRevenueChartCard(
                     color = barColor,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -358,7 +340,7 @@ internal fun StatisticsRevenueChartCard(
                 }
             }
 
-            Row(
+            if (bars.size > 1) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .toggleable(
@@ -385,37 +367,10 @@ internal fun StatisticsRevenueChartCard(
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = trendColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = showBreakdown,
-                        role = Role.Checkbox,
-                        onValueChange = onShowBreakdownChanged,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = showBreakdown,
-                    onCheckedChange = null,
-                )
-                Text(
-                    text = stringResource(
-                        id = when (breakdownDimension) {
-                            StatisticsBreakdownDimension.AdUnit -> R.string.statistics_per_ad_unit
-                            StatisticsBreakdownDimension.App -> R.string.statistics_per_app
-                            StatisticsBreakdownDimension.AdFormat ->
-                                R.string.statistics_per_ad_format
-                        },
-                    ),
-                )
-            }
         }
     }
 }
@@ -451,7 +406,6 @@ private fun StatisticsChartSeriesLegend(series: List<StatisticsChartSeries>, col
                     text = item.label,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
                 )
             }
         }

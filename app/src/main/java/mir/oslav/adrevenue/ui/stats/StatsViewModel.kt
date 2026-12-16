@@ -62,10 +62,7 @@ class StatsViewModel @Inject constructor(
         val period = selectedPeriod.toPeriod(
             reportingTimeZone = snapshot.selectedAccount?.reportingTimeZone.orEmpty(),
         )
-        val chartPeriod = selectedPeriod.fixedDates?.current ?: expandStatisticsPeriodForChart(
-            timeRange = selectedPeriod.timeRange,
-            period = period,
-        )
+        val chartPeriod = period
         val cachedReport = snapshot.findStatisticsReport(period = period)
         val reportRows = cachedReport?.report?.rows.orEmpty().filter { row ->
             selectedPeriod.appId == null || row.appId == selectedPeriod.appId
@@ -143,6 +140,22 @@ class StatsViewModel @Inject constructor(
             appId = selectedPeriod.appId,
             fixedDates = selectedPeriod.fixedDates,
             summary = summary,
+            days = if (cachedReport == null) emptyList() else {
+                val byDate = reportRows.groupBy { it.dateEpochMillis }
+                val daily = snapshot.report?.takeIf {
+                    selectedPeriod.appId == null && it.reportingTimeZone == period.reportingTimeZone &&
+                        it.currencyCode == cachedReport.report.currencyCode
+                }?.rows?.associateBy { it.dateEpochMillis }
+                period.days().map { date ->
+                    val rows = byDate[date].orEmpty()
+                    val day = ReportWindow(date, date, period.reportingTimeZone)
+                    val daySummary = cachedReport.report.copy(rows = rows, matchingRowCount = rows.size).summary(day)
+                    val match = daily?.get(date)?.takeIf {
+                        it.estimatedEarningsMicros == daySummary.earnings && it.impressions == daySummary.impressions
+                    }?.matchRate ?: rows.singleOrNull()?.matchRate
+                    DailyReading(daySummary, match)
+                }.toList().asReversed()
+            },
             comparison = comparePeriods(summary, baseline, System.currentTimeMillis()),
             timeRange = selectedPeriod.timeRange,
             periodOffset = selectedPeriod.periodOffset,
@@ -328,12 +341,10 @@ class StatsViewModel @Inject constructor(
         selection.update { it.copy(showTrend = showTrend) }
     }
 
-    fun setShowBreakdown(showBreakdown: Boolean) {
-        selection.update { it.copy(showBreakdown = showBreakdown) }
-    }
-
-    fun selectBreakdownDimension(dimension: StatisticsBreakdownDimension) {
-        selection.update { it.copy(breakdownDimension = dimension) }
+    fun selectBreakdownDimension(dimension: StatisticsBreakdownDimension?) {
+        selection.update {
+            it.copy(showBreakdown = dimension != null, breakdownDimension = dimension ?: it.breakdownDimension)
+        }
     }
 
     fun setRevenueTarget(amountMicros: Long, rangeDays: Int) {
@@ -459,7 +470,10 @@ class StatsViewModel @Inject constructor(
     }
 }
 
+data class DailyReading(val summary: PeriodSummary, val match: Double?)
+
 data class StatsUiState(
+    val days: List<DailyReading> = emptyList(),
     val summary: PeriodSummary? = null,
     val comparison: Comparison? = null,
     val appId: String? = null,

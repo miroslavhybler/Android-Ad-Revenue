@@ -145,6 +145,18 @@ internal fun HomePaneImpl(
                 }
                 item {
                     Column {
+                        state.pace?.let { pace ->
+                            val currency = requireNotNull(state.report).currencyCode
+                            Text(stringResource(
+                                when {
+                                    pace.difference > 0 -> R.string.above_pace
+                                    pace.difference < 0 -> R.string.below_pace
+                                    else -> R.string.on_pace
+                                },
+                                pace.period.label(), formatStatisticsMoney(pace.expected, currency),
+                                formatStatisticsMoney(kotlin.math.abs(pace.difference), currency),
+                            ), style = MaterialTheme.typography.bodyMedium)
+                        }
                         val leader = state.leader
                         if (leader != null && summary != null) {
                             Text(if (leader.delta != null) stringResource(R.string.biggest_change,

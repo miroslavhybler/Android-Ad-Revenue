@@ -245,6 +245,11 @@ data class HomeUiState(
 
     val comparison = comparePeriods(summary, dates.previous?.let { snapshot.report?.summary(it) }, now)
 
+    val pace = mir.oslav.adrevenue.ui.stats.weeklyPace(
+        target = snapshot.revenueTargets.find { it.accountName == snapshot.selectedAccountName },
+        account = snapshot.selectedAccountName,
+        week = snapshot.report?.summary(HomePeriod.SevenDays.dates(now, zone).current),
+    )
     val contributors = summary?.let { snapshot.contributors(it, comparison) }.orEmpty()
     val rankedApps = (contributors.map { AdMobApp(it.id, displayName = it.name) } + snapshot.apps)
         .distinctBy { it.appId }
