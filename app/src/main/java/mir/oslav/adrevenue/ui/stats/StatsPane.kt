@@ -391,6 +391,9 @@ private fun StatsPaneImpl(
                     }
                 }
             } else if (state.hasVisibleChart) {
+                state.summary?.takeIf { it.earnings != null }?.let { summary ->
+                    item { MetricDetails(summary = summary, comparison = state.comparison) }
+                }
                 item {
                     StatisticsRevenueChartCard(
                         bars = state.chartBars,

@@ -142,4 +142,15 @@
     <string name="history">Daily history in Statistics</string>
     <string name="publisher">Publisher %1$s</string>
     <string name="metric_value">%1$s · %2$s</string>
+    <string name="comparison_dates">%1$s vs %2$s</string>
+    <string name="pattern_volume">Impressions changed more than earnings per thousand impressions.</string>
+    <string name="pattern_yield">Earnings per thousand impressions changed most.</string>
+    <string name="pattern_offset">Impressions and earnings per thousand moved in opposite directions.</string>
+    <string name="pattern_stable">Earnings, impressions and eCPM stayed nearly steady.</string>
+    <string name="pattern_neutral">There is too little evidence to explain the change.</string>
+    <string name="compare_metrics">Compare metrics</string>
+    <string name="hide_metrics">Hide metrics</string>
+    <string name="ctr">Click-through rate</string>
+    <string name="volume_change">Impression change</string>
+    <string name="yield_change">eCPM change</string>
 </resources>

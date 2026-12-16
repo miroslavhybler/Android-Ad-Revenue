@@ -2,7 +2,7 @@ package mir.oslav.adrevenue.ui.stats
 
 import androidx.lifecycle.ViewModel
 import mir.oslav.adrevenue.ui.Destination
-import mir.oslav.adrevenue.data.model.ReportingDates
+import mir.oslav.adrevenue.data.model.*
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.CancellationException
@@ -71,6 +71,23 @@ class StatsViewModel @Inject constructor(
         val reportRows = cachedReport?.report?.rows.orEmpty().filter { row ->
             selectedPeriod.appId == null || row.appId == selectedPeriod.appId
         }
+        fun scoped(report: AdMobNetworkReport?, window: ReportWindow): PeriodSummary? {
+            if (report == null || report.matchingRowCount > report.rows.size) return null
+            val rows = report.rows.filter { selectedPeriod.appId == null || it.appId == selectedPeriod.appId }
+            return report.copy(rows = rows, matchingRowCount = rows.size).summary(window)
+        }
+        val summary = scoped(cachedReport?.report, period)
+        val previous = selectedPeriod.fixedDates?.previous ?: if (
+            selectedPeriod.fixedDates == null && selectedPeriod.periodOffset < 0
+        ) {
+            val shift = if (selectedPeriod.timeRange == StatisticsTimeRange.Today) 7 else 1
+            selectedPeriod.copy(periodOffset = selectedPeriod.periodOffset - shift)
+                .toPeriod(period.reportingTimeZone)
+        } else null
+        val baseline = previous?.let { window ->
+            val cached = snapshot.findStatisticsReport(window)?.report
+            scoped(cached ?: snapshot.report.takeIf { selectedPeriod.appId == null }, window)
+        }
         val appBreakdown = buildStatisticsChartBreakdown(
             rows = reportRows,
             timeRange = selectedPeriod.timeRange,
@@ -115,6 +132,8 @@ class StatsViewModel @Inject constructor(
         StatsUiState(
             appId = selectedPeriod.appId,
             fixedDates = selectedPeriod.fixedDates,
+            summary = summary,
+            comparison = comparePeriods(summary, baseline, System.currentTimeMillis()),
             timeRange = selectedPeriod.timeRange,
             periodOffset = selectedPeriod.periodOffset,
             period = period,
@@ -424,6 +443,8 @@ class StatsViewModel @Inject constructor(
 }
 
 data class StatsUiState(
+    val summary: PeriodSummary? = null,
+    val comparison: Comparison? = null,
     val appId: String? = null,
     val fixedDates: ReportingDates? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.Today,

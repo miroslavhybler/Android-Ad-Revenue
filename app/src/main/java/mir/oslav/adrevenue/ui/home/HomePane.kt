@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.text.NumberFormat
+import mir.oslav.adrevenue.ui.stats.MetricDetails
 import kotlinx.coroutines.delay
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
@@ -65,7 +65,6 @@ internal fun HomePaneImpl(
     list: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
     var all by rememberSaveable(state.selectedAccountName) { mutableStateOf(false) }
-    var metrics by rememberSaveable(state.selectedAccountName) { mutableStateOf(false) }
     val summary = state.summary
     Scaffold { padding ->
         PullToRefreshBox(
@@ -142,13 +141,7 @@ internal fun HomePaneImpl(
                             TextButton(onClick = { onPeriod(HomePeriod.SevenDays) }) { Text(stringResource(R.string.compare_days)) }
                         }
                         if (summary?.earnings != null) {
-                            TextButton(onClick = { metrics = !metrics }) { Text(stringResource(R.string.view_metrics)) }
-                            if (metrics) {
-                                summary.impressions?.let { Text(stringResource(R.string.metric_value,
-                                    stringResource(R.string.home_metric_impressions), NumberFormat.getIntegerInstance().format(it))) }
-                                summary.clicks?.let { Text(stringResource(R.string.metric_value,
-                                    stringResource(R.string.home_metric_clicks), NumberFormat.getIntegerInstance().format(it))) }
-                            }
+                            MetricDetails(summary = summary, comparison = state.comparison)
                         }
                     }
                 }

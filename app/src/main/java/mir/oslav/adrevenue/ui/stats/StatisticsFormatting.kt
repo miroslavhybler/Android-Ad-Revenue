@@ -42,7 +42,7 @@ internal fun formatStatisticsMoney(micros: Double, currencyCode: String): String
     }
     return formatter.apply {
         minimumFractionDigits = 2
-        maximumFractionDigits = 2
+        maximumFractionDigits = if (kotlin.math.abs(amount) < .01) 6 else 2
     }.format(amount)
 }
 

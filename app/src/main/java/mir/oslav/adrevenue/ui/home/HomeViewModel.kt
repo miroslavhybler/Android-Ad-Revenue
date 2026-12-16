@@ -216,6 +216,8 @@ data class HomeUiState(
     val dates = period.dates(now, zone)
     val summary = snapshot.report?.summary(dates.current)
 
+    val comparison = comparePeriods(summary, dates.previous?.let { snapshot.report?.summary(it) }, now)
+
     val signedInUser: SignedInUser?
         get() = snapshot.signedInUser
 
