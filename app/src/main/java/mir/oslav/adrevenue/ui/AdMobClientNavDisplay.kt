@@ -46,6 +46,17 @@ fun AdMobClientNavDisplay(
 ) {
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
 
+    val openApp: (String, String) -> Unit = { id, name ->
+        val state = statsViewModel.uiState.value
+        onNavigate(Destination.AppDetail(
+            appId = id,
+            appName = name,
+            publisher = state.accountName,
+            dates = state.fixedDates ?: ReportingDates(state.period, state.comparison?.previous?.window),
+            range = state.timeRange,
+        ))
+    }
+
     NavDisplay(
         modifier = Modifier.fillMaxSize(),
         backStack = backStack,
@@ -57,6 +68,7 @@ fun AdMobClientNavDisplay(
         entryProvider = entryProvider {
             entry<Destination.AppDetail> { destination ->
                 AppDetailPane(
+                    onAppClick = openApp.takeIf { destination.appId == null },
                     appId = destination.appId,
                     appName = destination.appName,
                     onBack = onBack,
@@ -89,13 +101,7 @@ fun AdMobClientNavDisplay(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
                 StatsPane(
-                    onAppClick = { appId, appName ->
-                        val state = statsViewModel.uiState.value
-                        onNavigate(Destination.AppDetail(
-                            appId, appName, state.accountName, ReportingDates(state.period),
-                            range = state.timeRange,
-                        ))
-                    },
+                    onAppClick = openApp,
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
                 )

@@ -35,6 +35,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,7 +182,7 @@ internal fun StatisticsRevenueChartCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(height = STATISTICS_CHART_HEIGHT)
-                    .semantics { contentDescription = chartContentDescription },
+                    .clearAndSetSemantics { contentDescription = chartContentDescription },
             ) {
                 if (breakdown == null) {
                     ColumnChart(
@@ -343,6 +345,7 @@ internal fun StatisticsRevenueChartCard(
             if (bars.size > 1) Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .toggleable(
                         value = showTrend,
                         role = Role.Checkbox,
@@ -355,20 +358,14 @@ internal fun StatisticsRevenueChartCard(
                     onCheckedChange = null,
                 )
                 Text(text = stringResource(id = R.string.statistics_show_trend))
-                Spacer(modifier = Modifier.weight(weight = 1f))
-                if (showTrend) {
-                    Text(
-                        text = stringResource(
-                            id = R.string.statistics_average,
-                            formatStatisticsMoney(
-                                micros = trendAmount * MICROS_PER_CURRENCY_UNIT,
-                                currencyCode = currencyCode,
-                            ),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = trendColor,
-                    )
-                }
+            }
+            if (showTrend) {
+                Text(
+                    text = stringResource(R.string.statistics_average,
+                        formatStatisticsMoney(trendAmount * MICROS_PER_CURRENCY_UNIT, currencyCode)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = trendColor,
+                )
             }
 
         }

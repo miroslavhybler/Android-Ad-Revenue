@@ -169,4 +169,13 @@
     <string name="unavailable">AdMob is unavailable. Try again later.</string>
     <string name="no_publisher">The current publisher is unavailable. Reconnect or choose another publisher in Account.</string>
     <string name="sign_out_failed">Saved data could not be removed. Try signing out again.</string>
+    <string name="expanded">Expanded</string>
+    <string name="collapsed">Collapsed</string>
+    <string name="fewer_apps">Show top apps</string>
+    <string name="offline_saved">Offline · Showing saved data</string>
+    <string name="increased">Earnings increased</string>
+    <string name="decreased">Earnings decreased</string>
+    <string name="unchanged">Earnings unchanged</string>
+    <string name="retry_breakdown">Retry app breakdown</string>
+    <string name="change_amount">Change %1$s</string>
 </resources>

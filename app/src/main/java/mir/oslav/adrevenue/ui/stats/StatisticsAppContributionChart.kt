@@ -140,7 +140,9 @@ internal fun StatisticsContributionCard(
                     Column(Modifier.weight(1f)) {
                         Text(contribution.label)
                         val amount = formatStatisticsMoney(contribution.estimatedEarningsMicros, currencyCode)
-                        val context = contribution.delta?.let { signedMoney(it, currencyCode) } ?: percentage
+                        val context = contribution.delta?.let {
+                            stringResource(R.string.change_amount, signedMoney(it, currencyCode))
+                        } ?: percentage
                         Text(if (context == null) amount else stringResource(R.string.metric_value, amount, context))
                     }
                 }

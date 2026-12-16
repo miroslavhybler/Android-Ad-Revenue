@@ -25,6 +25,7 @@ class RepositoryRecoveryTest {
 
     private val first = MockAdMobFixtures.account
     private val second = first.copy(name = "other", publisherId = "second")
+    private var detailCalls = 0
     private var fail = false
     private val started = CompletableDeferred<Unit>()
     private val finish = CompletableDeferred<Unit>()
@@ -39,10 +40,27 @@ class RepositoryRecoveryTest {
             scenario = if (fail) MockAdMobFixtures.Scenario.Failed else MockAdMobFixtures.Scenario.Normal,
         ).also {
             if (includeAppDimension) {
+                detailCalls++
                 started.complete(Unit)
                 finish.await()
             }
         }
+    }
+
+    @Test fun overlappingDetailsReuseOneResponseAndKeepTargetEdits() = runBlocking {
+        val repository = AdMobRepository(backend, cache)
+        repository.discoverAccounts(SignedInUser("synthetic"), "")
+        repository.selectAccount(first.name, "")
+        val since = System.currentTimeMillis()
+        val firstRequest = async { repository.refreshStatisticsReport("", first.name, 1, 2, since) }
+        started.await()
+        val duplicate = async { repository.refreshStatisticsReport("", first.name, 1, 2, since) }
+        repository.setRevenueTarget(first.name, 1000000, 7)
+        finish.complete(Unit)
+        assertEquals(firstRequest.await(), duplicate.await())
+        assertEquals(1, detailCalls)
+        assertEquals(1, cache.read().revenueTargets.size)
+        assertEquals(1, cache.read().statisticsReports.size)
     }
 
     @Test fun failedSwitchColdRestoreAndLateReportAfterSignOut() = runBlocking {

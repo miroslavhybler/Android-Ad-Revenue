@@ -1,6 +1,6 @@
 package mir.oslav.adrevenue.ui.stats
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,7 +115,7 @@ fun StatsPane(
 }
 
 @Composable
-private fun StatsPaneImpl(
+internal fun StatsPaneImpl(
     state: StatsUiState,
     onTimeRangeSelected: (StatisticsTimeRange) -> Unit,
     onPreviousPeriod: () -> Unit,
@@ -151,7 +151,7 @@ private fun StatsPaneImpl(
                 TopAppBar(
                     title = {
                         Text(
-                            text = appTitle ?: stringResource(id = R.string.statistics_title),
+                            text = stringResource(id = R.string.statistics_title),
                             fontWeight = FontWeight.SemiBold,
                         )
                     },
@@ -201,9 +201,12 @@ private fun StatsPaneImpl(
             ),
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
         ) {
+            if (appTitle != null) item {
+                Text(appTitle, style = MaterialTheme.typography.titleLarge)
+            }
             item {
-                Row(
-                    modifier = Modifier.horizontalScroll(state = rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
                 ) {
                     StatisticsTimeRange.entries.forEach { timeRange ->
@@ -285,7 +288,7 @@ private fun StatsPaneImpl(
                             Text(
                                 text = stringResource(
                                     id = R.string.home_updated,
-                                    formatStatisticsUpdatedAt(epochMillis = refreshedAt),
+                                    formatFetchTime(refreshedAt, state.period.reportingTimeZone),
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -317,7 +320,7 @@ private fun StatsPaneImpl(
                 }
             }
 
-            if (appTitle == null && state.accountName != null) item {
+            if (appTitle == null && state.accountName != null && state.fixedDates == null) item {
                 TextButton(onClick = onOpenTargetSettings) {
                     Text(stringResource(R.string.statistics_target_dialog_title))
                 }

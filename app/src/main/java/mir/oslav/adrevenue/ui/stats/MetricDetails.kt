@@ -7,6 +7,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.res.stringResource
 import java.text.NumberFormat
 import mir.oslav.adrevenue.R
@@ -33,9 +34,14 @@ internal fun MetricDetails(
         comparison?.let {
             Text(stringResource(R.string.comparison_dates, summary.window.label(), it.previous.window.label()))
             val difference = signedMoney(it.difference, summary.currency)
+            val spoken = stringResource(when {
+                it.difference > 0 -> R.string.increased
+                it.difference < 0 -> R.string.decreased
+                else -> R.string.unchanged
+            })
             Text(it.percentage?.let { percent ->
                 stringResource(R.string.metric_value, difference, rate(percent, true))
-            } ?: difference, style = MaterialTheme.typography.titleLarge)
+            } ?: difference, modifier = Modifier.semantics { stateDescription = spoken }, style = MaterialTheme.typography.titleLarge)
             if (showPattern) Text(stringResource(when (it.pattern) {
                 Pattern.Volume -> R.string.pattern_volume
                 Pattern.Yield -> R.string.pattern_yield
@@ -44,7 +50,8 @@ internal fun MetricDetails(
                 Pattern.Neutral -> R.string.pattern_neutral
             }))
         }
-        TextButton(onClick = { expanded = !expanded }) {
+        val description = stringResource(if (expanded) R.string.expanded else R.string.collapsed)
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.semantics { stateDescription = description }) {
             Text(stringResource(when {
                 expanded -> R.string.hide_metrics
                 comparison != null -> R.string.compare_metrics

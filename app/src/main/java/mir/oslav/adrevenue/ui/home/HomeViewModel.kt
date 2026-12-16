@@ -34,6 +34,11 @@ class HomeViewModel @Inject constructor(
 
     private val selection = MutableStateFlow(HomeSelection())
     private val clock = MutableStateFlow(System.currentTimeMillis())
+    var allApps = false
+        private set
+
+    fun showAllApps(value: Boolean) { allApps = value }
+
     private var scroll = Triple<String?, Int, Int>(null, 0, 0)
 
     fun position(account: String?) = scroll.takeIf { it.first == account }
@@ -52,6 +57,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             repository.snapshot.collect { snapshot ->
                 if (selection.value.publisher != snapshot.selectedAccountName) {
+                    allApps = false
                     operationState.value = HomeOperationState()
                     select(HomePeriod.Today)
                     scroll = Triple(null, 0, 0)
@@ -71,7 +77,7 @@ class HomeViewModel @Inject constructor(
             isOnline = isOnline,
             isRefreshing = operation.isRefreshing,
             message = operation.message,
-            detailFailed = operation.detailFailed,
+            detailError = operation.detailError,
             detailsLoading = operation.detailsLoading,
             snapshot = snapshot,
             period = selected.forPublisher(snapshot.selectedAccountName),
@@ -87,8 +93,12 @@ class HomeViewModel @Inject constructor(
         val publisher = state.selectedAccountName ?: return
         val since = if (force) System.currentTimeMillis() else state.refreshedAtEpochMillis ?: return
         if (!state.isOnline || state.summary?.earnings == null || state.isRefreshing) return
-        val token = authSession.accessToken.value ?: return
-        operationState.update { it.copy(detailFailed = false, detailsLoading = true) }
+        val token = authSession.accessToken.value
+        if (token == null) {
+            operationState.update { it.copy(detailError = null) }
+            return
+        }
+        operationState.update { it.copy(detailError = null, detailsLoading = true) }
         try {
             for (window in listOfNotNull(state.dates.current, state.comparison?.previous?.window)) {
                 repository.refreshStatisticsReport(
@@ -100,7 +110,9 @@ class HomeViewModel @Inject constructor(
             }
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            operationState.update { it.copy(detailFailed = true) }
+            operationState.update {
+                it.copy(detailError = UiMessage.fromThrowable(error, UiMessageKind.RefreshFailed))
+            }
         } finally {
             operationState.update { it.copy(detailsLoading = false) }
         }
@@ -203,7 +215,7 @@ data class HomeUiState(
     val isOnline: Boolean = true,
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
-    val detailFailed: Boolean = false,
+    val detailError: UiMessage? = null,
     val detailsLoading: Boolean = false,
     val snapshot: CachedAdMobSnapshot = CachedAdMobSnapshot(),
 ) {
@@ -264,7 +276,7 @@ data class HomeUiState(
 private data class HomeOperationState(
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
-    val detailFailed: Boolean = false,
+    val detailError: UiMessage? = null,
     val detailsLoading: Boolean = false,
 )
 

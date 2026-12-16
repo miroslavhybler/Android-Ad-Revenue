@@ -63,6 +63,7 @@ fun AccountPane(
 
 @Composable
 internal fun AccountPaneImpl(
+    modifier: Modifier = Modifier,
     onAbout: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onReconnect: () -> Unit = {},
@@ -70,7 +71,6 @@ internal fun AccountPaneImpl(
     reconnectMessage: UiMessage? = null,
     state: AccountUiState,
     onAccountSelected: (String) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val signedInUser = state.signedInUser
     var confirming by rememberSaveable { mutableStateOf(false) }

@@ -3,7 +3,7 @@ package mir.oslav.adrevenue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 import mir.oslav.adrevenue.data.model.HomePeriod
@@ -29,6 +29,7 @@ class HomeJourneyTest {
         }
         compose.onNodeWithText("Today").assertIsSelected()
         compose.onNodeWithText("Some dates are missing", substring = true).assertExists()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Compare completed days"))
         compose.onNodeWithText("Compare completed days").performScrollTo().performClick()
         compose.onNodeWithText("7 full days").performScrollTo().assertIsSelected()
         compose.onNodeWithText("Some dates are missing", substring = true).assertDoesNotExist()

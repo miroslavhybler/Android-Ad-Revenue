@@ -110,26 +110,27 @@ class StatsViewModel @Inject constructor(
             buildStatisticsChartBreakdown(previousRows, selectedPeriod.timeRange, previous,
                 selectedPeriod.breakdownDimension).series.associate { it.key to it.estimatedEarningsMicros }
         } else emptyMap()
-        val contributions = selectedBreakdown.series.mapIndexedNotNull { colorIndex, series ->
-            if (reportRows.any { it.estimatedEarningsMicros == null }) return@mapIndexedNotNull null
-            StatisticsContribution(
-                appId = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
-                    rowsByApp.getValue(series.key).firstNotNullOfOrNull { it.appId }
-                } else null,
-                label = if (selectedBreakdown.series.count { it.label == series.label } > 1)
-                    "${series.label} (${series.key})" else series.label,
-                delta = priorAmounts[series.key]?.let { series.estimatedEarningsMicros - it },
-                iconUrl = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
-                    rowsByApp.getValue(series.key).firstNotNullOfOrNull { row ->
-                        snapshot.appIconUrls[row.appId]
-                    }
-                } else {
-                    null
-                },
-                estimatedEarningsMicros = series.estimatedEarningsMicros,
-                colorIndex = colorIndex,
-            )
-        }.sortedByDescending { it.delta?.let { value -> kotlin.math.abs(value) } ?: -1L }
+        val labels = selectedBreakdown.series.groupingBy { it.label }.eachCount()
+        val contributions = selectedBreakdown.series.takeIf { summary?.earnings != null }.orEmpty()
+            .mapIndexed { colorIndex, series ->
+                StatisticsContribution(
+                    appId = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
+                        rowsByApp.getValue(series.key).firstNotNullOfOrNull { it.appId }
+                    } else null,
+                    label = if (labels.getValue(series.label) > 1)
+                        "${series.label} (${series.key})" else series.label,
+                    delta = priorAmounts[series.key]?.let { series.estimatedEarningsMicros - it },
+                    iconUrl = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
+                        rowsByApp.getValue(series.key).firstNotNullOfOrNull { row ->
+                            snapshot.appIconUrls[row.appId]
+                        }
+                    } else {
+                        null
+                    },
+                    estimatedEarningsMicros = series.estimatedEarningsMicros,
+                    colorIndex = colorIndex,
+                )
+            }.sortedByDescending { it.delta?.let { value -> kotlin.math.abs(value) } ?: -1L }
         val chartBreakdown = selectedBreakdown.takeIf {
             selectedPeriod.showBreakdown && reportRows.isNotEmpty()
         }
@@ -189,7 +190,7 @@ class StatsViewModel @Inject constructor(
             chartCurrencyCode = currencyCode,
             chartBreakdown = chartBreakdown,
             contributions = contributions,
-            revenueTarget = snapshot.findRevenueTarget().takeIf { selectedPeriod.appId == null },
+            revenueTarget = snapshot.findRevenueTarget().takeIf { selectedPeriod.appId == null && selectedPeriod.fixedDates == null },
         )
     }
 
@@ -278,6 +279,7 @@ class StatsViewModel @Inject constructor(
     private var publisher: String? = null
     private var accountSelection = StatisticsSelection()
     private var activeDetail: Destination.AppDetail? = null
+    private var savedBreakdown: Pair<Destination.AppDetail, StatisticsSelection>? = null
 
     fun activate(destination: Destination?, account: String?) {
         val detail = destination as? Destination.AppDetail
@@ -285,12 +287,19 @@ class StatsViewModel @Inject constructor(
             publisher = account
             accountSelection = StatisticsSelection()
             activeDetail = null
+            savedBreakdown = null
             selection.value = accountSelection
         }
         if (activeDetail == null) accountSelection = selection.value
         if (detail != activeDetail) {
+            val previous = activeDetail
+            if (previous != null && previous.appId == null && detail?.appId != null) {
+                savedBreakdown = previous to selection.value
+            }
+            val restored = savedBreakdown?.takeIf { it.first == detail }?.second
+            if (detail?.appId == null) savedBreakdown = null
             activeDetail = detail
-            selection.value = if (detail == null) accountSelection else StatisticsSelection(
+            selection.value = if (detail == null) accountSelection else restored ?: StatisticsSelection(
                 appId = detail.appId,
                 fixedDates = detail.dates,
                 timeRange = detail.range ?: StatisticsTimeRange.Today,
@@ -305,7 +314,7 @@ class StatsViewModel @Inject constructor(
     }
 
     fun refresh() {
-        if (!isPaneActive.value || !isOnline.value) return
+        if (!isPaneActive.value || !isOnline.value || operationState.value.isLoading) return
         operationState.update { state -> state.copy(isLoading = true, message = null) }
         selection.update { current ->
             current.copy(anchorEpochMillis = System.currentTimeMillis())

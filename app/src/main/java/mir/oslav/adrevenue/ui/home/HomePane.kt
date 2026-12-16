@@ -9,6 +9,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -60,7 +62,8 @@ fun HomePane(
     LaunchedEffect(account, state.dates, state.refreshedAtEpochMillis, state.isRefreshing, state.isOnline, retry) {
         viewModel.loadDetails(state, force = retry > 0)
     }
-    HomePaneImpl(state, onNavigate, onRefreshClick, viewModel::select, list, onRetryDetail = { retry++ })
+    HomePaneImpl(state, onNavigate, onRefreshClick, viewModel::select, list,
+        onRetryDetail = { retry++ }, initialAll = viewModel.allApps, onAll = viewModel::showAllApps)
 }
 
 @Composable
@@ -71,8 +74,10 @@ internal fun HomePaneImpl(
     onPeriod: (HomePeriod) -> Unit,
     list: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     onRetryDetail: () -> Unit = onRefreshRequested,
+    initialAll: Boolean = false,
+    onAll: (Boolean) -> Unit = {},
 ) {
-    var all by rememberSaveable(state.selectedAccountName) { mutableStateOf(false) }
+    var all by rememberSaveable(state.selectedAccountName) { mutableStateOf(initialAll) }
     val summary = state.summary
     Scaffold { padding ->
         PullToRefreshBox(
@@ -106,23 +111,31 @@ internal fun HomePaneImpl(
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(R.string.home_metric_estimated_earnings), style = MaterialTheme.typography.titleMedium)
-                            summary?.earnings?.let {
-                                Text(formatStatisticsMoney(it, summary.currency), style = MaterialTheme.typography.displaySmall)
-                            }
-                            Text(state.dates.current.label())
-                            if (state.period == HomePeriod.Today || state.period == HomePeriod.ThirtyDays) {
-                                Text(stringResource(R.string.partial))
-                            }
-                            Text(state.zone, style = MaterialTheme.typography.bodySmall)
-                            Text(state.refreshedAtEpochMillis?.let {
-                                stringResource(R.string.home_updated, formatFetchTime(it, state.zone))
-                            } ?: stringResource(R.string.no_refresh))
-                            if (state.accounts.size > 1) {
-                                Text(stringResource(R.string.publisher, state.selectedAccount?.publisherId.orEmpty()))
+                            Column(Modifier.semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                                heading()
+                            }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.home_metric_estimated_earnings), style = MaterialTheme.typography.titleMedium)
+                                summary?.earnings?.let {
+                                    val amount = formatStatisticsMoney(it, summary.currency)
+                                    val compact = amount.length > 12 || LocalDensity.current.fontScale > 1.4f
+                                    Text(amount, style = if (compact) MaterialTheme.typography.headlineSmall
+                                        else MaterialTheme.typography.displaySmall)
+                                }
+                                Text(state.dates.current.label())
+                                if (state.period == HomePeriod.Today || state.period == HomePeriod.ThirtyDays) {
+                                    Text(stringResource(R.string.partial))
+                                }
+                                Text(state.zone, style = MaterialTheme.typography.bodySmall)
+                                Text(state.refreshedAtEpochMillis?.let {
+                                    stringResource(R.string.home_updated, formatFetchTime(it, state.zone))
+                                } ?: stringResource(R.string.no_refresh))
+                                if (state.accounts.size > 1) {
+                                    Text(stringResource(R.string.publisher, state.selectedAccount?.publisherId.orEmpty()))
+                                }
                             }
                             if (!state.isOnline) Text(stringResource(if (state.report == null)
-                                R.string.home_offline_empty_body else R.string.home_cached_warning))
+                                R.string.home_offline_empty_body else R.string.offline_saved))
                             if (!state.isRefreshing && summary?.earnings == null) {
                                 Text(stringResource(when (summary?.coverage) {
                                     Coverage.Empty -> R.string.no_rows
@@ -175,10 +188,15 @@ internal fun HomePaneImpl(
                         Text(stringResource(R.string.home_app_list), style = MaterialTheme.typography.titleLarge)
                         if (state.detailsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         else if (state.isOnline && summary?.earnings != null &&
-                            (state.detailFailed || state.contributors.isEmpty())) {
+                            (state.detailError != null || state.contributors.isEmpty())) {
                             Text(stringResource(R.string.breakdown_unavailable))
-                            TextButton(onClick = if (state.detailFailed) onRetryDetail else onRefreshRequested) {
-                                Text(stringResource(R.string.retry))
+                            val reconnect = state.detailError?.kind == UiMessageKind.AuthorizationRequired
+                            state.detailError?.let { UiMessageText(it) }
+                            TextButton(
+                                onClick = if (reconnect || state.detailError == null) onRefreshRequested else onRetryDetail,
+                                enabled = !state.isRefreshing,
+                            ) {
+                                Text(stringResource(if (reconnect) R.string.reconnect else R.string.retry_breakdown))
                             }
                         }
                     }
@@ -198,15 +216,18 @@ internal fun HomePaneImpl(
                             val entry = state.contributors.find { it.id == app.appId }
                             if (entry != null && summary != null) {
                                 val amount = formatStatisticsMoney(entry.amount, summary.currency)
-                                val context = entry.delta?.let { signedMoney(it, summary.currency) }
+                                val context = entry.delta?.let { stringResource(R.string.change_amount, signedMoney(it, summary.currency)) }
                                     ?: entry.share?.takeIf { state.comparison == null }?.let { rate(it) }
                                 Text(if (context == null) amount else stringResource(R.string.metric_value, amount, context))
                             } else if (!state.detailsLoading) Text(stringResource(R.string.unreported))
                         }
                     }
                 }
-                if (!all && apps.size > 3) item {
-                    TextButton(onClick = { all = true }) { Text(stringResource(R.string.all_apps)) }
+                if (apps.size > 3) item {
+                    val description = stringResource(if (all) R.string.expanded else R.string.collapsed)
+                    TextButton(onClick = { all = !all; onAll(all) }, modifier = Modifier.semantics { stateDescription = description }) {
+                        Text(stringResource(if (all) R.string.fewer_apps else R.string.all_apps))
+                    }
                 }
                 item {
                     TextButton(onClick = { onNavigate(Destination.AppDetail(

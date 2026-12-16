@@ -164,6 +164,9 @@ internal fun StatisticsStackedColumnChart(
                 reportingTimeZone = reportingTimeZone,
             )
             val measured = textMeasurer.measure(text = label, style = indicatorTextStyle)
+            val slot = size.width / breakdown.bars.size
+            val stride = kotlin.math.ceil((measured.size.width + 8.dp.toPx()) / slot).toInt().coerceAtLeast(1)
+            if (index % stride != 0) return@forEachIndexed
             val centerX = layout.barCenter(index = index, barCount = breakdown.bars.size)
             drawText(
                 textLayoutResult = measured,
@@ -197,9 +200,7 @@ internal fun StatisticsStackedColumnChart(
             val measured = textMeasurer.measure(
                 text = popupText,
                 style = popupStyle,
-                overflow = TextOverflow.Ellipsis,
-                softWrap = false,
-                maxLines = 1,
+                softWrap = true,
                 constraints = Constraints(
                     maxWidth = (size.width - horizontalPadding * 2f)
                         .toInt()

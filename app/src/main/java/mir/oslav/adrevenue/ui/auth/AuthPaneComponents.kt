@@ -469,8 +469,6 @@ private fun AccountOptionCard(
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = metadata,
@@ -480,8 +478,6 @@ private fun AccountOptionCard(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -556,15 +552,13 @@ private fun GoogleSignInButton(
     ) {
         Image(
             painter = painterResource(R.drawable.ic_logo_google),
-            contentDescription = stringResource(R.string.auth_google_logo_content_description),
+            contentDescription = null,
             modifier = Modifier.size(40.dp),
         )
         Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = stringResource(R.string.auth_sign_in),
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -596,8 +590,6 @@ private fun PrimaryActionButton(
         }
         Text(
             text = text,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

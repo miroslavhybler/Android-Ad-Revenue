@@ -23,7 +23,7 @@ class ContributorsTest {
         val previous = report(dates.previous!!, 14000000, 86000000)
         val snapshot = CachedAdMobSnapshot(selectedAccountName = "one", statisticsReports = listOf(current, previous))
         val summary = current.report.summary(dates.current)
-        val comparison = comparePeriods(summary, previous.report.summary(dates.previous!!), now)
+        val comparison = comparePeriods(summary, previous.report.summary(dates.previous), now)
         val apps = snapshot.contributors(summary, comparison)
         assertEquals(listOf(-14000000L, 2000000L), apps.map { it.delta })
         assertEquals(0L, apps.first().amount)
