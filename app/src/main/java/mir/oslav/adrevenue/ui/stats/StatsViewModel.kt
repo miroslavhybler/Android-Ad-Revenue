@@ -371,7 +371,8 @@ class StatsViewModel @Inject constructor(
         }
     }
 
-    fun authorizationStarted() {
+    fun authorizationStarted(): Boolean {
+        if (operationState.value.isAuthorizing) return false
         operationState.update {
             it.copy(
                 isLoading = true,
@@ -380,10 +381,13 @@ class StatsViewModel @Inject constructor(
                 message = null,
             )
         }
+        return true
     }
 
     fun accessTokenAvailable(token: String) {
+        val sameToken = token == authSession.accessToken.value
         authSession.setAccessToken(accessToken = token)
+        if (sameToken) refreshGeneration.update { it + 1 }
         operationState.update {
             it.copy(
                 isLoading = true,

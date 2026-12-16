@@ -14,13 +14,7 @@ fun UiMessageText(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = buildString {
-            append(stringResource(message.kind.stringRes))
-            message.details?.takeIf { it.isNotBlank() }?.let { details ->
-                append('\n')
-                append(stringResource(R.string.message_details, details))
-            }
-        },
+        text = stringResource(message.kind.stringRes),
         modifier = modifier,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.error,
@@ -37,9 +31,14 @@ private val UiMessageKind.stringRes: Int
         UiMessageKind.LoadAccountsFailed -> R.string.message_load_accounts_failed
         UiMessageKind.MissingWebClientId -> R.string.message_missing_web_client_id
         UiMessageKind.NoAdMobAccounts -> R.string.message_no_admob_accounts
+        UiMessageKind.NoPublisher -> R.string.no_publisher
+        UiMessageKind.Timeout -> R.string.timeout
+        UiMessageKind.RateLimited -> R.string.rate_limited
+        UiMessageKind.Unavailable -> R.string.unavailable
         UiMessageKind.Offline -> R.string.message_offline
         UiMessageKind.RefreshFailed -> R.string.message_refresh_failed
         UiMessageKind.SelectAdMobAccount -> R.string.message_select_admob_account
+        UiMessageKind.SignOutFailed -> R.string.sign_out_failed
         UiMessageKind.SignedOut -> R.string.message_signed_out
         UiMessageKind.SignInFailed -> R.string.message_sign_in_failed
     }

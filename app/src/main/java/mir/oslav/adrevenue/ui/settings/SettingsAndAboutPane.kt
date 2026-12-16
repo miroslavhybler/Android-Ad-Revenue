@@ -70,6 +70,7 @@ private fun SettingsAndAboutPaneImpl(
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    Text(stringResource(R.string.not_affiliated_with_google))
                     Text(
                         text = stringResource(R.string.settings_body),
                         style = MaterialTheme.typography.bodyLarge,

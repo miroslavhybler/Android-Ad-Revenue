@@ -121,7 +121,7 @@ internal fun AccountSelectionStep(
     modifier: Modifier = Modifier,
 ) {
     val isLoading = state.operation == AuthOperation.LoadingAccounts
-    val hasLoadFailure = state.message?.kind == UiMessageKind.LoadAccountsFailed
+    val hasLoadFailure = state.hasLoadFailure
     val hasNoAccounts = !isLoading && !hasLoadFailure && state.accounts.isEmpty()
     val isOpeningDashboard = state.operation == AuthOperation.OpeningDashboard
 
@@ -158,6 +158,7 @@ internal fun AccountSelectionStep(
             isLoading -> AccountLoadingContent()
 
             hasLoadFailure -> {
+                state.message?.let { UiMessageText(it) }
                 AccountProblemCard(
                     title = stringResource(id = R.string.auth_load_accounts_failed_title),
                     body = stringResource(id = R.string.auth_load_accounts_failed_body),
@@ -267,12 +268,16 @@ internal fun AuthBottomAction(
                 }
 
                 AuthStep.AccountSelection -> {
-                    val hasLoadFailure = state.message?.kind == UiMessageKind.LoadAccountsFailed
+                    val hasLoadFailure = state.hasLoadFailure
                     val hasNoAccounts = state.operation != AuthOperation.LoadingAccounts &&
                             !hasLoadFailure &&
                             state.accounts.isEmpty()
 
                     when {
+                        state.message?.kind in listOf(UiMessageKind.AccountSelectionNeedsAuthorization,
+                            UiMessageKind.AuthorizationRequired) -> PrimaryActionButton(
+                            text = stringResource(R.string.reconnect), onClick = onSignInClick,
+                        )
                         hasLoadFailure -> PrimaryActionButton(
                             text = stringResource(id = R.string.auth_try_again),
                             onClick = onRetryClick,
@@ -596,3 +601,8 @@ private fun PrimaryActionButton(
         )
     }
 }
+
+
+private val AuthUiState.hasLoadFailure: Boolean
+    get() = message?.kind == UiMessageKind.LoadAccountsFailed ||
+        (accounts.isEmpty() && message != null && message.kind != UiMessageKind.NoAdMobAccounts)

@@ -86,7 +86,7 @@ fun StatsPane(
         onNextPeriod = viewModel::showNextPeriod,
         onShowTrendChanged = viewModel::setShowTrend,
         onBreakdownDimensionSelected = viewModel::selectBreakdownDimension,
-        onRefresh = viewModel::refresh,
+        onRefresh = if (state.value.requiresReconnect) onAuthorizationRequested else viewModel::refresh,
         onOpenTargetSettings = { isTargetDialogVisible = true },
         modifier = modifier,
         appTitle = appTitle,
@@ -339,6 +339,11 @@ private fun StatsPaneImpl(
 
             state.message?.let { message ->
                 item {
+                    TextButton(onClick = onRefresh, enabled = !state.isLoading && state.isOnline) {
+                        Text(stringResource(if (state.requiresReconnect) R.string.reconnect else R.string.retry))
+                    }
+                }
+                item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         UiMessageText(
                             message = message,
@@ -565,3 +570,10 @@ private fun StatsPanePreview() {
         )
     }
 }
+
+
+private val StatsUiState.requiresReconnect: Boolean
+    get() = message?.kind in listOf(
+        mir.oslav.adrevenue.ui.UiMessageKind.AuthorizationRequired,
+        mir.oslav.adrevenue.ui.UiMessageKind.AuthorizationFailed,
+    )

@@ -29,7 +29,6 @@ class HomeViewModel @Inject constructor(
     private val repository: AdMobRepository,
     private val authSession: AdMobAuthSession,
     networkMonitor: NetworkMonitor,
-
 ) : ViewModel() {
     private val operationState = MutableStateFlow(HomeOperationState())
 
@@ -53,6 +52,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             repository.snapshot.collect { snapshot ->
                 if (selection.value.publisher != snapshot.selectedAccountName) {
+                    operationState.value = HomeOperationState()
                     select(HomePeriod.Today)
                     scroll = Triple(null, 0, 0)
                 }
@@ -106,13 +106,19 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun authorizationStartedForRefresh() {
+    fun authorizationStartedForRefresh(): Boolean {
+        if (operationState.value.isRefreshing) return false
+        if (!uiState.value.isOnline) {
+            operationState.update { it.copy(isRefreshing = false, message = UiMessage(UiMessageKind.Offline)) }
+            return false
+        }
         operationState.update {
             it.copy(
                 isRefreshing = true,
                 message = null,
             )
         }
+        return true
     }
 
     fun authorizationFailed(throwable: Throwable) {
@@ -141,7 +147,7 @@ class HomeViewModel @Inject constructor(
 
         if (!uiState.value.isOnline) {
             operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.Offline))
+                it.copy(isRefreshing = false, message = UiMessage(UiMessageKind.Offline))
             }
             return
         }
@@ -175,55 +181,17 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun selectAccount(accountName: String) {
-        val token = authSession.accessToken.value
-        if (token.isNullOrBlank()) {
-            operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization))
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            operationState.update {
-                it.copy(
-                    isRefreshing = true,
-                    message = null,
-                )
-            }
-
-            runCatching {
-                repository.selectAccount(
-                    accountName = accountName,
-                    accessToken = token,
-                )
-            }.onSuccess {
-                operationState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        message = null,
-                    )
-                }
-            }.onFailure { throwable ->
-                operationState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        message = UiMessage.fromThrowable(throwable, UiMessageKind.RefreshFailed),
-                    )
-                }
-            }
-        }
+    fun signOutStarted(): Boolean {
+        if (operationState.value.isRefreshing) return false
+        operationState.update { it.copy(isRefreshing = true, message = null) }
+        return true
     }
 
     fun signOutFinished() {
         authSession.clear()
         viewModelScope.launch {
-            repository.signOut()
-            operationState.update {
-                it.copy(
-                    isRefreshing = false,
-                    message = UiMessage(UiMessageKind.SignedOut),
-                )
+            runCatching { repository.signOut() }.onFailure {
+                operationState.value = HomeOperationState(message = UiMessage(UiMessageKind.SignOutFailed))
             }
         }
     }

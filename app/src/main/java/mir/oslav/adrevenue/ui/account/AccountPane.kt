@@ -2,6 +2,12 @@ package mir.oslav.adrevenue.ui.account
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import mir.oslav.adrevenue.ui.UiMessage
+import mir.oslav.adrevenue.ui.UiMessageKind
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +42,11 @@ import mir.oslav.adrevenue.ui.UiMessageText
 
 @Composable
 fun AccountPane(
+    onAbout: () -> Unit,
+    onSignOut: () -> Unit,
+    onReconnect: () -> Unit,
+    reconnecting: Boolean,
+    reconnectMessage: UiMessage?,
     modifier: Modifier = Modifier,
     viewModel: AccountViewModel = hiltViewModel(),
 ) {
@@ -43,18 +54,40 @@ fun AccountPane(
 
     AccountPaneImpl(
         state = state.value,
+        onAbout = onAbout, onSignOut = onSignOut, onReconnect = onReconnect,
+        reconnecting = reconnecting, reconnectMessage = reconnectMessage,
         onAccountSelected = viewModel::selectAccount,
         modifier = modifier,
     )
 }
 
 @Composable
-private fun AccountPaneImpl(
+internal fun AccountPaneImpl(
+    onAbout: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onReconnect: () -> Unit = {},
+    reconnecting: Boolean = false,
+    reconnectMessage: UiMessage? = null,
     state: AccountUiState,
     onAccountSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val signedInUser = state.signedInUser
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    val busy = reconnecting || state.isSelectingAccount
+    if (confirming) AlertDialog(
+        onDismissRequest = { confirming = false },
+        title = { Text(stringResource(R.string.home_sign_out)) },
+        text = { Text(stringResource(R.string.sign_out_effect)) },
+        confirmButton = {
+            TextButton(onClick = { confirming = false; onSignOut() }, enabled = !busy) {
+                Text(stringResource(R.string.home_sign_out))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.statistics_target_cancel)) }
+        },
+    )
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -79,6 +112,13 @@ private fun AccountPaneImpl(
             ),
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
         ) {
+            reconnectMessage?.let { item { UiMessageText(it) } }
+            if (!state.canSelectAccount || state.message?.kind == UiMessageKind.AuthorizationRequired ||
+                reconnectMessage != null || reconnecting) item {
+                TextButton(onClick = onReconnect, enabled = !busy) {
+                    Text(stringResource(if (reconnecting) R.string.refreshing else R.string.reconnect))
+                }
+            }
             state.message?.let { message ->
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -194,7 +234,7 @@ private fun AccountPaneImpl(
                         Column {
                             state.accounts.forEachIndexed { index, account ->
                                 val selected = account.name == state.selectedAccountName
-                                val enabled = state.canSelectAccount && !state.isSelectingAccount
+                                val enabled = state.canSelectAccount && !busy
 
                                 ListItem(
                                     selected = selected,
@@ -226,6 +266,12 @@ private fun AccountPaneImpl(
                             }
                         }
                     }
+                }
+            }
+            item { TextButton(onClick = onAbout) { Text(stringResource(R.string.home_about)) } }
+            item {
+                TextButton(onClick = { confirming = true }, enabled = !busy) {
+                    Text(stringResource(R.string.home_sign_out))
                 }
             }
         }

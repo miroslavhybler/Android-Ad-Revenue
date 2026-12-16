@@ -19,6 +19,8 @@ import kotlinx.coroutines.ensureActive
 import mir.oslav.adrevenue.data.model.ReportWindow
 import mir.oslav.adrevenue.data.model.detail
 
+class PublisherUnavailable : Exception()
+
 @Singleton
 class AdMobRepository @Inject constructor(
     private val backend: AdMobBackend,
@@ -69,13 +71,16 @@ class AdMobRepository @Inject constructor(
             accounts = accounts,
             preferredAccountName = current.selectedAccountName,
         )
-        val apps = selectedAccount?.let {
+        if (selectedAccount == null || selectedAccount.name != current.selectedAccountName) {
+            throw PublisherUnavailable()
+        }
+        val apps = selectedAccount.let {
             backend.listApps(
                 accessToken = accessToken,
                 accountName = it.name
             )
         }.orEmpty()
-        val report = selectedAccount?.let { account ->
+        val report = selectedAccount.let { account ->
             backend.generateNetworkReport(
                 accessToken = accessToken,
                 accountName = account.name,
@@ -89,9 +94,9 @@ class AdMobRepository @Inject constructor(
                 signedInUser = signedInUser,
                 accounts = accounts,
                 apps = apps,
-                selectedAccountName = selectedAccount?.name,
+                selectedAccountName = selectedAccount.name,
                 report = report,
-                refreshedAtEpochMillis = report?.let { System.currentTimeMillis() },
+                refreshedAtEpochMillis = System.currentTimeMillis(),
             ))
         }
     }

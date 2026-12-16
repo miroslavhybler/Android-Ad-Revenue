@@ -81,7 +81,6 @@ class AuthViewModel @Inject constructor(
                     message = when {
                         restoreFailure != null -> UiMessage(
                             UiMessageKind.CacheRestoreFailed,
-                            restoreFailure.message,
                         )
 
                         snapshot.signedInUser != null &&
@@ -95,7 +94,8 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun signInStarted() {
+    fun signInStarted(): Boolean {
+        if (operationState.value.operation != AuthOperation.Idle) return false
         operationState.update {
             it.copy(
                 operation = AuthOperation.SigningIn,
@@ -104,6 +104,7 @@ class AuthViewModel @Inject constructor(
                 pendingSignedInUser = null,
             )
         }
+        return true
     }
 
     fun signInCanceled() {
@@ -172,6 +173,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun continueToDashboard() {
+        if (operationState.value.operation != AuthOperation.Idle) return
         val accountName = selectedAccountName.value ?: return
         val token = authSession.accessToken.value
         if (token.isNullOrBlank()) {
@@ -216,6 +218,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun retryAccountLoading() {
+        if (operationState.value.operation != AuthOperation.Idle) return
         val signedInUser = uiState.value.signedInUser ?: return
         val token = authSession.accessToken.value
         if (token.isNullOrBlank()) {

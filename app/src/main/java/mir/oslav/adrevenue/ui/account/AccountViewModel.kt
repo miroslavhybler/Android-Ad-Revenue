@@ -43,7 +43,7 @@ class AccountViewModel @Inject constructor(
     )
 
     fun selectAccount(accountName: String) {
-        if (accountName == uiState.value.selectedAccountName || uiState.value.isSelectingAccount) {
+        if (accountName == uiState.value.selectedAccountName || operationState.value.selectingAccountName != null) {
             return
         }
 

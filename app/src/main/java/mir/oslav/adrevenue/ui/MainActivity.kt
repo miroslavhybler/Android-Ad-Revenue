@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
                     statsViewModel = statsViewModel,
                     onSignInClick = ::startSignIn,
                     onUseAnotherGoogleAccountClick = ::useAnotherGoogleAccount,
+                    onSignOut = ::signOut,
                     onRefreshClick = ::requestRefreshAuthorization,
                     onStatisticsAuthorizationRequested = ::requestStatisticsAuthorization,
                 )
@@ -78,7 +79,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startSignIn() {
-        authViewModel.signInStarted()
+        if (!authViewModel.signInStarted()) return
         lifecycleScope.launch {
             runCatching {
                 googleAuthClient.signIn(
@@ -99,14 +100,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestRefreshAuthorization() {
-        homeViewModel.authorizationStartedForRefresh()
+        if (!homeViewModel.authorizationStartedForRefresh()) return
         lifecycleScope.launch {
             requestAdMobAuthorization(target = AuthorizationTarget.Refresh)
         }
     }
 
     private fun requestStatisticsAuthorization() {
-        statsViewModel.authorizationStarted()
+        if (!statsViewModel.authorizationStarted()) return
         lifecycleScope.launch {
             requestAdMobAuthorization(target = AuthorizationTarget.Statistics)
         }
@@ -219,6 +220,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signOut() {
+        if (!homeViewModel.signOutStarted()) return
         lifecycleScope.launch {
             runCatching {
                 googleAuthClient.signOut()

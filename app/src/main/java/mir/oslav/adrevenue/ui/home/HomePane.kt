@@ -131,11 +131,11 @@ internal fun HomePaneImpl(
                                     else -> R.string.home_no_report_body
                                 }))
                             }
-                            state.message?.let { UiMessageText(it.copy(details = null)) }
+                            state.message?.let { UiMessageText(it) }
                             FilledTonalButton(onClick = onRefreshRequested, enabled = !state.isRefreshing) {
                                 Text(stringResource(when {
                                     state.isRefreshing -> R.string.refreshing
-                                    state.message?.kind in listOf(UiMessageKind.AuthorizationFailed, UiMessageKind.AuthorizationRequired) -> R.string.reconnect
+                                    state.message?.kind in listOf(UiMessageKind.AuthorizationFailed, UiMessageKind.AuthorizationRequired, UiMessageKind.NoPublisher) -> R.string.reconnect
                                     state.message != null || summary?.earnings == null -> R.string.retry
                                     else -> R.string.refresh
                                 }))

@@ -100,6 +100,7 @@ private fun AuthPaneImpl(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(
                         start = 20.dp,
                         top = 28.dp,

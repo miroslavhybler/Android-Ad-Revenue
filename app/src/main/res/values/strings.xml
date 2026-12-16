@@ -99,16 +99,16 @@
     <string name="account_currency">Currency</string>
     <string name="account_reporting_time_zone">Reporting time zone</string>
     <string name="account_choose_account">Choose another account</string>
-    <string name="account_refresh_to_switch">Refresh Home data before switching accounts.</string>
+    <string name="account_refresh_to_switch">Reconnect to switch publishers.</string>
     <string name="account_metadata">%1$s · %2$s</string>
     <string name="account_no_account">No AdMob account selected</string>
     <string name="account_not_available">Not available</string>
     <string name="settings_title">Settings and About</string>
-    <string name="settings_body">AdMob Client is an open source Android.</string>
+    <string name="settings_body">Ad Revenue is an open-source Android app for reviewing estimated AdMob Network earnings. Reports and targets are stored on this device.</string>
     <string name="settings_open_admob_console">Open AdMob on web</string>
     <string name="settings_admob_console_url">https://admob.google.com/</string>
     <string name="settings_github">GitHub repository</string>
-    <string name="settings_github_url">https://github.com/miroslavhybler/Android-Admob-Client</string>
+    <string name="settings_github_url">https://github.com/miroslavhybler/Android-Ad-Revenue</string>
     <string name="settings_back">Back</string>
     <string name="message_account_selection_needs_authorization">Sign in again before selecting an AdMob account.</string>
     <string name="message_authorization_failed">AdMob authorization failed.</string>
@@ -163,4 +163,10 @@
     <string name="above_pace">%1$s · 7-day target %2$s · %3$s above pace</string>
     <string name="below_pace">%1$s · 7-day target %2$s · %3$s below pace</string>
     <string name="on_pace">%1$s · 7-day target %2$s · On pace</string>
+    <string name="sign_out_effect">Signing out removes saved reports and revenue targets from this device. Your AdMob account is unchanged.</string>
+    <string name="timeout">The request timed out. Check your connection and try again.</string>
+    <string name="rate_limited">Too many requests. Wait a few minutes before retrying.</string>
+    <string name="unavailable">AdMob is unavailable. Try again later.</string>
+    <string name="no_publisher">The current publisher is unavailable. Reconnect or choose another publisher in Account.</string>
+    <string name="sign_out_failed">Saved data could not be removed. Try signing out again.</string>
 </resources>

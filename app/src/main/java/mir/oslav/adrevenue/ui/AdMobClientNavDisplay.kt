@@ -1,6 +1,7 @@
 package mir.oslav.adrevenue.ui
 
 import androidx.annotation.Keep
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mir.oslav.adrevenue.data.model.ReportingDates
 import mir.oslav.adrevenue.ui.stats.StatisticsBreakdownDimension
 import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
@@ -39,6 +40,7 @@ fun AdMobClientNavDisplay(
     onBack: () -> Unit,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
+    onSignOut: () -> Unit,
     onRefreshClick: () -> Unit,
     onStatisticsAuthorizationRequested: () -> Unit,
 ) {
@@ -102,7 +104,14 @@ fun AdMobClientNavDisplay(
             entry<Destination.Account>(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
-                AccountPane()
+                val home = homeViewModel.uiState.collectAsStateWithLifecycle().value
+                AccountPane(
+                    onAbout = { onNavigate(Destination.SettingsAndAbout) },
+                    onSignOut = onSignOut,
+                    onReconnect = onRefreshClick,
+                    reconnecting = home.isRefreshing,
+                    reconnectMessage = home.message,
+                )
             }
 
             entry<Destination.SettingsAndAbout>(

@@ -31,6 +31,7 @@ fun MainScreen(
     statsViewModel: StatsViewModel,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
+    onSignOut: () -> Unit,
     onRefreshClick: () -> Unit,
     onStatisticsAuthorizationRequested: () -> Unit,
 ) {
@@ -68,6 +69,7 @@ fun MainScreen(
             onBack = backStack::navigateBack,
             onSignInClick = onSignInClick,
             onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+            onSignOut = onSignOut,
             onRefreshClick = onRefreshClick,
             onStatisticsAuthorizationRequested = onStatisticsAuthorizationRequested,
         )
