@@ -14,7 +14,8 @@ class MockAdMobBackend @Inject constructor() : AdMobBackend {
         startDateEpochMillis: Long?,
         endDateEpochMillis: Long?, includeAppDimension: Boolean,
     ): AdMobNetworkReport = MockAdMobFixtures.report(
-        startDateEpochMillis = startDateEpochMillis ?: System.currentTimeMillis() - 29 * 86_400_000L,
+        startDateEpochMillis = startDateEpochMillis,
+        endDateEpochMillis = endDateEpochMillis ?: System.currentTimeMillis(),
         includeAppDimension = includeAppDimension,
         reportingTimeZone = reportingTimeZone,
     )

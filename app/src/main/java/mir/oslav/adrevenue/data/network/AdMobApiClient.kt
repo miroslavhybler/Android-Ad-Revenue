@@ -253,10 +253,11 @@ class AdMobApiClient @Inject constructor(
     }
 
     private fun String.toReportDate(reportingTimeZone: String): ParsedReportDate {
-        if (length != 8) return ParsedReportDate(label = this, epochMillis = null)
+        if (length != 8 || any { !it.isDigit() }) return ParsedReportDate(label = this, epochMillis = null)
         return runCatching {
             val reportTimeZone = adMobReportTimeZone(timeZoneId = reportingTimeZone)
             val input = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+                isLenient = false
                 timeZone = reportTimeZone
             }
             val output = SimpleDateFormat("MMM d", Locale.US).apply {
