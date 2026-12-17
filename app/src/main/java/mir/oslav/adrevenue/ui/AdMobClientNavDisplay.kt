@@ -77,7 +77,10 @@ fun MainScreen(
     val statisticsState = key(publisher) { rememberSaveableStateHolder() }
     LaunchedEffect(currentDestination, publisher) {
         val entry = currentDestination?.statisticsEntry(publisher)
-        if (entry == null) statsViewModel.close() else statsViewModel.open(entry)
+        if (entry == null) statsViewModel.close() else {
+            val ancestors = backStack.dropLast(1).mapNotNull { (it as? Destination)?.statisticsEntry(publisher) }
+            statsViewModel.open(entry, ancestors)
+        }
     }
     val showPrimaryNavigation = currentDestination in mainNavigationDestinations
     val content = @Composable {
@@ -142,6 +145,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Account -> replaceWith(destination = destination)
 
         is Destination.AppDetail,
+        is Destination.Month,
         is Destination.History,
         Destination.SettingsAndAbout -> {
             removeAll(predicate = { it == destination })
@@ -201,6 +205,35 @@ private fun AdMobClientNavDisplay(
 ) {
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
 
+    fun openMonth(start: Long, appName: String? = null, history: Boolean = false) {
+        onNavigate(
+            Destination.Month(
+                period = statsViewModel.monthPeriod(start) ?: return,
+                sourceYear = statsViewModel.uiState.value.period,
+                appId = statsViewModel.uiState.value.appId,
+                appName = appName,
+                history = history,
+                depth = backStack.size,
+            ),
+        )
+    }
+
+    fun openApp(appId: String, appName: String) {
+        val state = statsViewModel.uiState.value
+        val sourceYear = state.entry?.sourceYear?.takeIf { state.period == state.entry.period }
+        onNavigate(
+            Destination.AppDetail(
+                appId = appId,
+                appName = appName,
+                period = state.period,
+                range = state.timeRange,
+                offset = state.periodOffset,
+                pinned = state.periodOffset < 0 || sourceYear != null,
+                sourceYear = sourceYear,
+            ),
+        )
+    }
+
     NavDisplay(
         modifier = Modifier.fillMaxSize(),
         backStack = backStack,
@@ -214,6 +247,7 @@ private fun AdMobClientNavDisplay(
                 AppDetailPane(
                     entry = destination.statisticsEntry(publisher) ?: return@entry,
                     appName = destination.appName,
+                    onMonthSelected = { openMonth(it, appName = destination.appName) },
                     onBack = onBack,
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
@@ -223,6 +257,19 @@ private fun AdMobClientNavDisplay(
                 StatsPane(
                     entry = destination.statisticsEntry(publisher) ?: return@entry,
                     history = true,
+                    onMonthSelected = { openMonth(it, history = true) },
+                    onBack = onBack,
+                    onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                    viewModel = statsViewModel,
+                )
+            }
+            entry<Destination.Month> { destination ->
+                StatsPane(
+                    entry = destination.statisticsEntry(publisher) ?: return@entry,
+                    history = destination.history,
+                    appTitle = destination.appName,
+                    onAppClick = if (destination.appId == null && !destination.history) ::openApp else null,
+                    onMonthSelected = { openMonth(it, destination.appName, destination.history) },
                     onBack = onBack,
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
@@ -257,19 +304,8 @@ private fun AdMobClientNavDisplay(
                 statisticsState.SaveableStateProvider(entry.publisher) {
                     StatsPane(
                         entry = entry,
-                        onAppClick = { appId, appName ->
-                            val state = statsViewModel.uiState.value
-                            onNavigate(
-                                Destination.AppDetail(
-                                    appId = appId,
-                                    appName = appName,
-                                    period = state.period,
-                                    range = state.timeRange,
-                                    offset = state.periodOffset,
-                                    pinned = state.periodOffset < 0,
-                                ),
-                            )
-                        },
+                        onAppClick = ::openApp,
+                        onMonthSelected = { openMonth(it) },
                         onAuthorizationRequested = onStatisticsAuthorizationRequested,
                         viewModel = statsViewModel,
                     )
@@ -296,8 +332,19 @@ private fun AdMobClientNavDisplay(
 private fun Destination.statisticsEntry(publisher: String?): StatisticsEntry? {
     publisher ?: return null
     return when (this) {
-        is Destination.AppDetail -> StatisticsEntry(publisher, period, range, offset, appId, pinned = pinned)
+        is Destination.AppDetail -> StatisticsEntry(
+            publisher, period, range, offset, appId, pinned = pinned, sourceYear = sourceYear,
+        )
         is Destination.History -> StatisticsEntry(publisher, period, range, offset, pinned = true)
+        is Destination.Month -> StatisticsEntry(
+            publisher = publisher,
+            period = period,
+            range = StatisticsTimeRange.Month,
+            appId = appId,
+            pinned = true,
+            drillDepth = depth,
+            sourceYear = sourceYear,
+        )
         Destination.Statistics -> StatisticsEntry(publisher)
         else -> null
     }
@@ -315,6 +362,18 @@ sealed interface Destination : NavKey {
         val range: StatisticsTimeRange,
         val offset: Int,
         val pinned: Boolean = false,
+        val sourceYear: StatisticsPeriod? = null,
+    ) : Destination
+
+    @Keep
+    @Serializable
+    data class Month(
+        val period: StatisticsPeriod,
+        val sourceYear: StatisticsPeriod,
+        val appId: String?,
+        val appName: String?,
+        val history: Boolean,
+        val depth: Int,
     ) : Destination
 
     @Keep

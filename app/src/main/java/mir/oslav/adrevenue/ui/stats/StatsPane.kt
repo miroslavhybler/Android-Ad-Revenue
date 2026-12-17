@@ -1,6 +1,7 @@
 package mir.oslav.adrevenue.ui.stats
 
-import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,20 +19,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,15 +37,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,7 +55,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,11 +68,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import java.text.NumberFormat
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
-import mir.oslav.adrevenue.ui.coverageMessage
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
+import mir.oslav.adrevenue.ui.coverageMessage
 
 @Composable
 fun StatsPane(
@@ -85,6 +84,7 @@ fun StatsPane(
     appTitle: String? = null,
     onBack: (() -> Unit)? = null,
     onAppClick: ((String, String) -> Unit)? = null,
+    onMonthSelected: (Long) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // Navigation and report collection can advance on different frames.
@@ -106,6 +106,7 @@ fun StatsPane(
         appTitle = appTitle,
         onBack = onBack,
         onAppClick = onAppClick,
+        onMonthSelected = onMonthSelected,
         onTimeRangeSelected = viewModel::selectTimeRange,
         onPreviousPeriod = viewModel::showPreviousPeriod,
         onNextPeriod = viewModel::showNextPeriod,
@@ -147,7 +148,41 @@ private fun StatsPaneImpl(
     appTitle: String? = null,
     onBack: (() -> Unit)? = null,
     onAppClick: ((String, String) -> Unit)? = null,
+    onMonthSelected: (Long) -> Unit = {},
 ) {
+    val list = key(state.accountName, state.appId, state.period) { rememberLazyListState() }
+    val scope = rememberCoroutineScope()
+    val threshold = with(LocalDensity.current) { 40.dp.roundToPx() }
+    var compact by remember(list) { mutableStateOf(list.firstVisibleItemIndex > 0) }
+    LaunchedEffect(list, threshold) {
+        // Allow the header to shrink without its change in height retriggering expansion.
+        snapshotFlow {
+            when {
+                !list.canScrollBackward -> false
+                list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > threshold -> true
+                else -> null
+            }
+        }.collect { pinned -> if (pinned != null) compact = pinned }
+    }
+    val minimumRow = with(LocalDensity.current) { 48.dp.roundToPx() }
+    var showTop by remember(list) { mutableStateOf(false) }
+    LaunchedEffect(list, minimumRow) {
+        // Remember the heights passed on the way down. One expanded date can fill
+        // several screens. Never use its height as an estimate for the summary.
+        val heights = mutableMapOf<Int, Int>()
+        snapshotFlow { list.layoutInfo }.collect { layout ->
+            val viewport = layout.viewportEndOffset - layout.viewportStartOffset
+            if (viewport <= 0) return@collect
+            val limit = viewport / minimumRow + 2
+            layout.visibleItemsInfo.filter { it.index <= limit }.forEach {
+                heights[it.index] = it.size + layout.mainAxisItemSpacing
+            }
+            val index = list.firstVisibleItemIndex
+            val distance = (0 until minOf(limit, index)).sumOf { heights[it] ?: minimumRow } +
+                list.firstVisibleItemScrollOffset
+            showTop = index > 0 && distance >= viewport
+        }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -170,9 +205,17 @@ private fun StatsPaneImpl(
                         ),
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f).padding(start = if (onBack == null) 16.dp else 0.dp),
-                        maxLines = 2,
+                        maxLines = if (appTitle == null && !history) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (showTop) {
+                        IconButton(
+                            modifier = Modifier.size(48.dp).testTag("stats-top"),
+                            onClick = { scope.launch { list.animateScrollToItem(0) } },
+                        ) {
+                            Icon(Icons.Outlined.ArrowUpward, contentDescription = stringResource(R.string.stats_return_top))
+                        }
+                    }
                     IconButton(
                         onClick = onRefresh,
                         enabled = state.accountName != null && state.isOnline && !state.isLoading,
@@ -194,35 +237,45 @@ private fun StatsPaneImpl(
                 Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
                     if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                PeriodPicker(
+                    modifier = Modifier.padding(horizontal = 16.dp).animateContentSize(tween(160)),
+                    state = state,
+                    compact = compact,
+                    onTimeRangeSelected = { range ->
+                        list.requestScrollToItem(0)
+                        onTimeRangeSelected(range)
+                    },
+                    onPreviousPeriod = onPreviousPeriod,
+                    onNextPeriod = onNextPeriod,
+                )
             }
         },
     ) { padding ->
         key(state.accountName, state.appId, state.period) {
             LazyColumn(
+                state = list,
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("stats-list"),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
-                    PeriodPicker(
-                        state = state,
-                        onTimeRangeSelected = onTimeRangeSelected,
-                        onPreviousPeriod = onPreviousPeriod,
-                        onNextPeriod = onNextPeriod,
-                    )
-                    EarningsSummary(state = state)
-                }
+                item(key = "summary") { EarningsSummary(state = state) }
                 val trend = state.trend?.takeUnless { it.empty } ?: return@LazyColumn
                 state.comparison?.let { comparison ->
                     item { ComparisonDetails(comparison = comparison, period = state.period) }
                 }
-                val hasChart = trend.days.size > 1 && trend.days.any { it.chartMicros != null }
+                val hasChart = state.timeRange == StatisticsTimeRange.Year ||
+                    (trend.days.size > 1 && trend.days.any { it.chartMicros != null })
                 if (hasChart) {
                     item {
-                        RevenueChart(modifier = Modifier.testTag("stats-chart"), state = state)
+                        RevenueChart(
+                            modifier = Modifier.testTag("stats-chart"),
+                            state = state,
+                            onMonthSelected = onMonthSelected,
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = state.showTrend,
+                                enabled = (state.monthlyTrend ?: trend).averageMicros != null,
                                 onClick = { onShowTrendChanged(!state.showTrend) },
                                 label = { Text(text = stringResource(R.string.stats_average)) },
                             )
@@ -283,89 +336,10 @@ private fun StatsPaneImpl(
 }
 
 @Composable
-private fun PeriodPicker(
-    modifier: Modifier = Modifier,
-    state: StatsUiState,
-    onTimeRangeSelected: (StatisticsTimeRange) -> Unit,
-    onPreviousPeriod: () -> Unit,
-    onNextPeriod: () -> Unit,
-) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(modifier = Modifier.weight(1f)) {
-            TextButton(
-                modifier = Modifier.testTag("stats-period"),
-                onClick = { open = true },
-                enabled = state.accountName != null,
-            ) {
-                Text(text = stringResource(rangeTitle(state.timeRange, state.periodOffset)))
-                Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                StatisticsTimeRange.entries.forEach { range ->
-                    val current = state.timeRange == range && state.periodOffset == 0
-                    DropdownMenuItem(
-                        text = { Text(text = stringResource(rangeTitle(range))) },
-                        modifier = Modifier.testTag("stats-period-" + range.name).semantics { selected = current },
-                        trailingIcon = {
-                            if (current) Icon(imageVector = Icons.Outlined.Check, contentDescription = null)
-                        },
-                        onClick = {
-                            open = false
-                            onTimeRangeSelected(range)
-                        },
-                    )
-                }
-            }
-        }
-        IconButton(onClick = onPreviousPeriod, enabled = state.accountName != null) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = stringResource(R.string.statistics_previous_period),
-            )
-        }
-        IconButton(onClick = onNextPeriod, enabled = state.canShowNextPeriod) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                contentDescription = stringResource(R.string.statistics_next_period),
-            )
-        }
-    }
-}
-
-@StringRes
-private fun rangeTitle(range: StatisticsTimeRange, offset: Int = 0): Int = when (range) {
-    StatisticsTimeRange.Today -> when (offset) {
-        0 -> R.string.statistics_range_today
-        -1 -> R.string.home_yesterday
-        else -> R.string.stats_past_day
-    }
-    StatisticsTimeRange.SevenDays -> R.string.home_full_week
-    StatisticsTimeRange.Last30 -> if (offset == 0) R.string.home_month else R.string.stats_past_month
-    StatisticsTimeRange.Week -> R.string.statistics_range_week
-    StatisticsTimeRange.Month -> R.string.statistics_range_month
-    StatisticsTimeRange.Quarter -> R.string.statistics_range_quarter
-    StatisticsTimeRange.Year -> R.string.statistics_range_year
-}
-
-@Composable
-private fun StatisticsPeriod.dateLabel(): String {
-    val start = formatStatisticsDate(epochMillis = startDateEpochMillis, reportingTimeZone = reportingTimeZone)
-    val end = formatStatisticsDate(epochMillis = endDateEpochMillis, reportingTimeZone = reportingTimeZone)
-    return if (start == end) start else stringResource(R.string.statistics_date_range, start, end)
-}
-
-@Composable
 private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) {
     val trend = state.trend
     val total = state.legacySummary?.totalMicros ?: trend?.totalMicros
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = state.period.dateLabel(),
-            modifier = Modifier.testTag("stats-report-dates"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         if (trend != null && total != null) {
             Text(
                 text = stringResource(

@@ -4,19 +4,30 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -29,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,9 +63,15 @@ import mir.oslav.adrevenue.core.adMobReportTimeZone
 
 /** A single scale and date axis for regular and stacked bars. Missing dates always own a slot. */
 @Composable
-internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
-    val trend = state.trend ?: return
-    if (trend.days.size < 2 || trend.days.none { it.chartMicros != null }) return
+internal fun RevenueChart(
+    modifier: Modifier = Modifier,
+    state: StatsUiState,
+    onMonthSelected: (Long) -> Unit = {},
+) {
+    val daily = state.trend ?: return
+    val year = state.timeRange == StatisticsTimeRange.Year
+    val trend = state.monthlyTrend ?: daily
+    if (trend.days.isEmpty() || !year && (trend.days.size < 2 || trend.days.none { it.chartMicros != null })) return
     val scheme = MaterialTheme.colorScheme
     val seriesColors = statisticsChartColors(scheme.surface)
     val projection = state.revenueTarget?.takeUnless { trend.partial }?.let { target ->
@@ -68,10 +86,17 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
     val average = if (state.showTrend) {
         trend.averageMicros
     } else null
-    val breakdown = state.chartBreakdown?.takeIf { state.showBreakdown }
+    val breakdown = when {
+        !state.showBreakdown -> null
+        year -> remember(state.dailyBreakdown, state.period) { state.dailyBreakdown?.monthly(period = state.period) }
+        else -> state.chartBreakdown
+    }
     val bars = remember(trend, breakdown) { dayBars(trend, breakdown) }
     val ticks = remember(bars, goal) { scaleTicks(bars, goal) }
-    val description = revenueChartDescription(trend, state.currencyCode, state.period.reportingTimeZone)
+    val months = if (year) monthReadings(trend, state.currencyCode, state.period.reportingTimeZone) else emptyList()
+    val description = if (year) {
+        stringResource(R.string.statistics_chart_content_description, months.joinToString())
+    } else revenueChartDescription(trend, state.currencyCode, state.period.reportingTimeZone)
     val style = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurfaceVariant)
     val measurer = rememberTextMeasurer()
     val locale = LocalConfiguration.current.locales[0]
@@ -92,6 +117,11 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (year && bars.all { it == null }) {
+            Text(text = stringResource(R.string.year_no_complete_month), style = MaterialTheme.typography.bodyMedium)
+            MonthPicker(months = months, trend = trend, onMonthSelected = onMonthSelected)
+            return@Column
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Canvas(modifier = Modifier.width(axisWidth).height(height)) {
                 labels.forEachIndexed { index, label ->
@@ -104,27 +134,33 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
 
             // Keep the numeric scale in view when scrolling a long calendar period.
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val width = maxOf(maxWidth, 9.dp * bars.size)
+                val width = if (year) maxWidth else maxOf(maxWidth, 9.dp * bars.size)
                 val widthPx = with(density) { width.toPx() }
                 val zone = state.period.reportingTimeZone
-                val dateLabels = remember(trend, widthPx, style, measurer, locale, zone) {
+                val dateLabels = remember(trend, widthPx, style, measurer, locale, zone, year) {
                     val short = bars.size <= 7 && widthPx / bars.size < textHeight * 2.6f
-                    val pattern = if (short) "d" else DateFormat.getBestDateTimePattern(locale, "MMMd")
+                    val pattern = when {
+                        year -> "LLL"
+                        short -> "d"
+                        else -> DateFormat.getBestDateTimePattern(locale, "MMMd")
+                    }
                     val format = SimpleDateFormat(pattern, locale).apply {
                         timeZone = adMobReportTimeZone(zone)
                     }
-                    val count = if (bars.size <= 7) bars.size else
+                    val count = if (year || bars.size <= 7) bars.size else
                         (widthPx / (textHeight * 3.8f)).toInt().coerceIn(2, bars.size)
                     (0 until count).associate { index ->
-                        val slot = (index.toFloat() * bars.lastIndex / (count - 1)).roundToInt()
+                        val slot = if (count == bars.size) index
+                            else (index.toFloat() * bars.lastIndex / (count - 1)).roundToInt()
                         val date = Date(trend.days[slot].dateEpochMillis)
                         slot to measurer.measure(text = format.format(date), style = style)
                     }
                 }
-                val scroll = key(state.accountName, state.appId, state.period) { rememberScrollState() }
+                val viewport = if (year) Modifier else key(state.accountName, state.appId, state.period) {
+                    Modifier.horizontalScroll(rememberScrollState())
+                }
                 Canvas(
-                    modifier = Modifier
-                        .horizontalScroll(scroll)
+                    modifier = viewport
                         .width(width)
                         .height(height)
                         .semantics {
@@ -183,7 +219,7 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
         }
         if (bars.any { it == null }) {
             Text(
-                text = stringResource(R.string.revenue_chart_gap),
+                text = stringResource(if (year) R.string.year_gap else R.string.revenue_chart_gap),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -198,7 +234,7 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
         projection?.let { target ->
             GuideLabel(
                 text = stringResource(
-                    R.string.revenue_chart_period_goal,
+                    if (year) R.string.year_goal else R.string.revenue_chart_period_goal,
                     formatStatisticsMoney(target.chartLineAmountMicros, state.currencyCode),
                     formatStatisticsMoney(target.selectedRangeAmountMicros, state.currencyCode),
                 ),
@@ -208,10 +244,74 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
         }
         average?.let {
             GuideLabel(
-                text = stringResource(R.string.revenue_chart_mean, formatStatisticsMoney(it, state.currencyCode)),
+                text = stringResource(
+                    if (year) R.string.year_average else R.string.revenue_chart_mean,
+                    formatStatisticsMoney(it, state.currencyCode),
+                ),
                 color = scheme.secondary,
                 dashed = true,
             )
+        }
+        if (year) MonthPicker(months = months, trend = trend, onMonthSelected = onMonthSelected)
+    }
+}
+
+@Composable
+private fun monthReadings(trend: RevenueTrend, currencyCode: String, zone: String): List<String> {
+    val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(trend, currencyCode, locale, zone, resources) {
+        val name = SimpleDateFormat("LLLL", locale).apply { timeZone = adMobReportTimeZone(zone) }
+        trend.days.map { month ->
+            val amount = month.earningsMicros?.let { formatStatisticsMoney(it, currencyCode) }
+            val reading = when {
+                !month.reported -> resources.getString(R.string.revenue_chart_missing)
+                amount == null -> resources.getString(R.string.stats_unknown)
+                month.subtotal -> resources.getString(R.string.day_subtotal, amount)
+                month.partial -> resources.getString(R.string.year_incomplete, amount)
+                else -> amount
+            }
+            resources.getString(R.string.statistics_chart_data_point, name.format(Date(month.dateEpochMillis)), reading)
+        }
+    }
+}
+
+@Composable
+private fun MonthPicker(
+    modifier: Modifier = Modifier,
+    months: List<String>,
+    trend: RevenueTrend,
+    onMonthSelected: (Long) -> Unit,
+) {
+    var expanded by remember(trend.days.first().dateEpochMillis) { mutableStateOf(false) }
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            TextButton(
+                modifier = Modifier.height(48.dp).testTag("stats-month-picker"),
+                onClick = { expanded = true },
+            ) {
+                Text(text = stringResource(R.string.year_open_month))
+                Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                months.forEachIndexed { index, label ->
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("stats-month-" + (index + 1)),
+                        text = { Text(text = label) },
+                        onClick = {
+                            expanded = false
+                            onMonthSelected(trend.days[index].dateEpochMillis)
+                        },
+                    )
+                }
+            }
+        }
+        if (trend.days.last().partial) {
+            Text(text = months.last(), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

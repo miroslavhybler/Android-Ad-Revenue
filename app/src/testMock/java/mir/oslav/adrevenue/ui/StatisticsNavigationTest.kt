@@ -1,0 +1,287 @@
+package mir.oslav.adrevenue.ui
+
+import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import dagger.hilt.android.EntryPointAccessors
+import mir.oslav.adrevenue.di.MockEntryPoint
+import mir.oslav.adrevenue.ui.home.HomeViewModel
+import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
+import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.ui.stats.formatStatisticsMoney
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w384dp-h640dp-mdpi")
+class StatisticsNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private val scenario by lazy {
+        EntryPointAccessors.fromApplication(compose.activity.application, MockEntryPoint::class.java).scenario()
+    }
+    private val stats by lazy {
+        compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+    }
+    private val state get() = stats.uiState.value
+    private val list get() = compose.onNodeWithTag("stats-list")
+    private val picker get() = compose.onNodeWithTag("stats-period")
+    private val dates get() = compose.onNodeWithTag("stats-report-dates")
+    private val previous get() = compose.onNodeWithContentDescription("Previous period")
+    private val next get() = compose.onNodeWithContentDescription("Next period")
+    private val top get() = compose.onNodeWithTag("stats-top")
+    private val total get() = compose.onNodeWithTag("stats-total")
+
+    private fun until(condition: () -> Boolean) {
+        compose.waitUntil(30_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun awaitHome() {
+        val home = compose.runOnIdle { ViewModelProvider(compose.activity)[HomeViewModel::class.java] }
+        until {
+            home.uiState.value.run { hasReport && !isRefreshing } &&
+                compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("home-list").assertIsDisplayed()
+    }
+
+    private fun openStatistics() {
+        awaitHome()
+        compose.onNodeWithText("Statistics").performClick()
+        until { !state.isLoading && state.comparison != null }
+    }
+
+    private fun choose(range: StatisticsTimeRange) {
+        // Do not scroll up first. The same picker must be reachable at any depth.
+        picker.assertIsDisplayed().assertIsEnabled().performClick()
+        val choice = compose.onNodeWithTag("stats-period-" + range.name)
+        if (!choice.isDisplayed()) choice.performScrollTo()
+        choice.assertIsDisplayed().performClick()
+        until { state.timeRange == range && state.periodOffset == 0 && !state.isLoading && state.trend != null }
+    }
+
+    private fun androidBack() {
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private fun checkPinned() {
+        val viewport = list.getUnclippedBoundsInRoot()
+        for (control in listOf(picker, previous, next)) {
+            val bounds = control.assertIsDisplayed().getUnclippedBoundsInRoot()
+            check((bounds.right - bounds.left) >= 48.dp && (bounds.bottom - bounds.top) >= 48.dp)
+            check(bounds.bottom <= viewport.top && bounds.left >= 0.dp && bounds.right <= viewport.right) {
+                "Period control outside header: $bounds above $viewport"
+            }
+        }
+        val dateBounds = dates.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val menu = picker.getUnclippedBoundsInRoot()
+        val arrow = previous.getUnclippedBoundsInRoot()
+        check(dateBounds.bottom <= viewport.top)
+        check(dateBounds.top >= menu.bottom || (dateBounds.left >= menu.right && dateBounds.right <= arrow.left))
+        top.assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun deepScrollKeepsOnePickerAndTheSameDayAcrossRefreshAndReturnToTop() {
+        openStatistics()
+        choose(StatisticsTimeRange.Last30)
+        val period = state.period
+        val days = requireNotNull(state.trend).days
+        check(days.size == 30)
+        top.assertDoesNotExist()
+        list.performScrollToNode(hasText("Average"))
+        compose.onNodeWithText("Average").performClick()
+        until { state.showTrend }
+        val tag = "day-" + days[9].dateEpochMillis
+        list.performScrollToNode(hasTestTag(tag))
+        checkPinned()
+        for (date in listOf("Feb 10, 2026", "Mar 11, 2026")) {
+            dates.assert(hasContentDescription(date, substring = true) or hasText(date, substring = true))
+        }
+        next.assertIsNotEnabled()
+        val entry = compose.onNodeWithTag(tag)
+        val anchor = entry.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        scenario.nowMillis += 60_000L
+        compose.onNodeWithContentDescription("Refresh statistics").performClick()
+        until { state.refreshedAtEpochMillis == scenario.now() && !state.isLoading }
+        check(entry.assertIsDisplayed().getUnclippedBoundsInRoot().top == anchor)
+        checkPinned()
+        top.performClick()
+        compose.waitForIdle()
+        total.assertIsDisplayed()
+        top.assertDoesNotExist()
+        check(state.period == period && state.showTrend)
+        list.performScrollToIndex(17)
+        checkPinned()
+        previous.assertIsEnabled().performClick()
+        until { state.periodOffset == -1 && state.trend != null && !state.isLoading }
+        check(state.period.endDateEpochMillis < period.startDateEpochMillis)
+        total.assertIsDisplayed()
+        top.assertDoesNotExist()
+        next.assertIsEnabled().performClick()
+        until { state.period == period && !state.isLoading && state.trend != null }
+        next.assertIsNotEnabled()
+    }
+
+    @Test
+    fun previousYearOpensExactlyItsFebruaryAndAndroidBackRestoresTheYear() {
+        openStatistics()
+        choose(StatisticsTimeRange.Year)
+        check(state.trend?.days?.size == 70)
+        previous.performClick()
+        until { state.periodOffset == -1 && !state.isLoading && state.trend?.days?.size == 365 }
+        val year = state.period
+        val days = requireNotNull(state.trend).days
+        val february = days.subList(31, 59)
+        compose.onNodeWithTag("stats-chart").assertIsDisplayed()
+        val chart = compose.onNodeWithContentDescription("Estimated earnings chart.", substring = true)
+        check(!chart.fetchSemanticsNode().config.contains(SemanticsProperties.HorizontalScrollAxisRange))
+        val month = compose.onNodeWithTag("stats-month-picker")
+        scenario.setOnline(false)
+        until { !state.isOnline }
+        month.assertIsDisplayed().performClick()
+        // Check the presented amounts against independent month boundaries for 2025.
+        var start = 0
+        val lengths = listOf(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+        lengths.forEachIndexed { index, length ->
+            val micros = days.subList(start, start + length).sumOf { requireNotNull(it.earningsMicros) }
+            val amount = formatStatisticsMoney(micros, state.currencyCode)
+            compose.onNodeWithTag("stats-month-" + (index + 1)).assertTextContains(amount, substring = true)
+            start += length
+        }
+        compose.onNodeWithTag("stats-month-2").performClick()
+        until { state.timeRange == StatisticsTimeRange.Month && !state.isLoading && state.trend != null }
+        check(state.trend?.days == february)
+        check(state.period.startDateEpochMillis == february.first().dateEpochMillis)
+        check(state.period.endDateEpochMillis == february.last().dateEpochMillis)
+        dates.assertTextContains("Feb 1, 2025", substring = true)
+        val monthPeriod = state.period
+        compose.onNodeWithTag("stats-breakdown").performClick()
+        val app = "ca-app-pub-mock~1"
+        list.performScrollToNode(hasTestTag("stats-app-$app"))
+        compose.onNodeWithTag("stats-app-$app").performClick()
+        until { state.appId == app && state.trend != null }
+        check(!state.isOnline && state.period == monthPeriod && state.trend?.days?.size == 28)
+        androidBack()
+        until { state.appId == null && state.period == monthPeriod && state.trend?.days == february }
+        val tag = "day-" + february.last().dateEpochMillis
+        list.performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertTextContains("Feb 28, 2025").performClick()
+        compose.onNodeWithText("Impressions ·", substring = true).assertExists()
+        androidBack()
+        until { state.timeRange == StatisticsTimeRange.Year && !state.isLoading && state.period == year }
+        check(state.trend?.days == days)
+        month.assertIsDisplayed()
+        scenario.setOnline(true)
+        until { state.isOnline && !state.isLoading }
+        list.performScrollToIndex(220)
+        checkPinned()
+        choose(StatisticsTimeRange.Today)
+        total.assertIsDisplayed()
+        top.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w384dp-h640dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun expandedDateCountsOnlyTheDistanceScrolled() {
+        awaitHome()
+        val home = compose.runOnIdle { ViewModelProvider(compose.activity)[HomeViewModel::class.java] }
+        scenario.appCount = 20
+        scenario.nowMillis += 60_000L
+        compose.onNodeWithTag("home-refresh").performClick()
+        until { home.uiState.value.refreshedAtEpochMillis == scenario.now() && !home.uiState.value.isRefreshing }
+        compose.onNodeWithTag("home-history").performClick()
+        until { !state.isLoading && state.trend?.days?.size == 1 }
+        compose.onNodeWithTag("day-" + state.period.startDateEpochMillis).performClick()
+        list.performScrollToIndex(1)
+        top.assertDoesNotExist()
+        repeat(2) { list.performTouchInput { swipeUp() } }
+        top.assertIsDisplayed().performClick()
+        total.assertIsDisplayed()
+        top.assertDoesNotExist()
+    }
+
+    @Test
+    fun appScopeAndExpandedHistoryKeepIndependentPinnedControls() {
+        awaitHome()
+        compose.onNodeWithTag("home-app-ca-app-pub-mock~1").performClick()
+        until { !state.isLoading && state.appId == "ca-app-pub-mock~1" && state.trend != null }
+        top.assertDoesNotExist()
+        choose(StatisticsTimeRange.Last30)
+        val period = state.period
+        list.performScrollToIndex(18)
+        checkPinned()
+        top.performClick()
+        compose.waitForIdle()
+        total.assertIsDisplayed()
+        check(state.period == period && state.appId == "ca-app-pub-mock~1" && state.showBreakdown)
+        androidBack()
+        awaitHome()
+        compose.onNodeWithTag("home-history").performClick()
+        until { !state.isLoading && state.appId == null && state.trend?.days?.size == 1 }
+        val tag = "day-" + state.period.startDateEpochMillis
+        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Trail Notes", substring = true).assertExists()
+        top.assertDoesNotExist()
+        choose(StatisticsTimeRange.Last30)
+        list.performScrollToIndex(18)
+        checkPinned()
+        choose(StatisticsTimeRange.Today)
+        top.assertDoesNotExist()
+        compose.onNodeWithTag(tag).assertIsDisplayed()
+        androidBack()
+        awaitHome()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w640dp-h384dp-land-mdpi", fontScale = 1.5f)
+    fun enlargedLandscapeKeepsTimeControlsAtTheTopAfterActivityRecreation() {
+        openStatistics()
+        choose(StatisticsTimeRange.Last30)
+        val period = state.period
+        list.performScrollToIndex(17)
+        checkPinned()
+        compose.activityRule.scenario.recreate()
+        until { compose.onAllNodesWithTag("stats-top").fetchSemanticsNodes().isNotEmpty() }
+        checkPinned()
+        check(state.period == period)
+        top.performClick()
+        compose.waitForIdle()
+        top.assertDoesNotExist()
+        total.assertIsDisplayed()
+    }
+}

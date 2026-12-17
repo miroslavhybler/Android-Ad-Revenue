@@ -17,4 +17,5 @@
     <string name="stats_unknown_app">Unknown app</string>
     <string name="stats_unknown_unit">Unknown ad unit</string>
     <string name="stats_unknown_format">Unknown ad format</string>
+    <string name="stats_return_top">Return to summary</string>
 </resources>

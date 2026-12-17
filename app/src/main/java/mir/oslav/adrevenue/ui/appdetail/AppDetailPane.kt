@@ -10,6 +10,7 @@ import mir.oslav.adrevenue.ui.stats.StatsViewModel
 fun AppDetailPane(
     appName: String,
     onBack: () -> Unit,
+    onMonthSelected: (Long) -> Unit,
     entry: StatisticsEntry,
     onAuthorizationRequested: () -> Unit,
     viewModel: StatsViewModel,
@@ -18,6 +19,7 @@ fun AppDetailPane(
         appTitle = appName,
         entry = entry,
         onBack = onBack,
+        onMonthSelected = onMonthSelected,
         onAuthorizationRequested = onAuthorizationRequested,
         viewModel = viewModel,
     )
