@@ -42,9 +42,12 @@ data class RevenueTrend(val days: List<RevenueDay>) {
 }
 
 data class WeekComparison(
-    val earningsPercent: Double,
-    val impressionsPercent: Double,
-    val ecpmPercent: Double,
+    val earningsPercent: Double?,
+    val impressionsPercent: Double?,
+    val ecpmPercent: Double?,
+    val earningsChangeMicros: Long,
+    val appChanges: Map<String, Long> = emptyMap(),
+    val leadingAppIds: Set<String> = emptySet(),
 )
 
 /** Reconcile the account before narrowing to an app, so disagreements follow the affected dates. */
@@ -106,14 +109,16 @@ internal fun StatisticsPeriod.previousSevenDays(): StatisticsPeriod {
     return copy(startDateEpochMillis = calendar.shiftDays(-6), endDateEpochMillis = end)
 }
 
-internal fun compareWeeks(
+private fun comparableTrends(
     current: CachedStatisticsReport,
     previous: CachedStatisticsReport,
     nowEpochMillis: Long,
-    appId: String? = null,
-): WeekComparison? {
+    appId: String?,
+): Pair<RevenueTrend, RevenueTrend>? {
     val zone = current.reportingTimeZone
     if (
+        appId?.isBlank() == true || current.refreshFailed || previous.refreshFailed ||
+        current.summaryRows == null || previous.summaryRows == null ||
         current.accountName.isBlank() || current.accountName != previous.accountName ||
         zone.isBlank() || previous.reportingTimeZone != zone ||
         current.report.reportingTimeZone != zone || previous.report.reportingTimeZone != zone ||
@@ -133,13 +138,80 @@ internal fun compareWeeks(
 
     val after = revenueTrend(period, current.report, appId, summaryRows = current.summaryRows)
     val before = revenueTrend(previous.period(), previous.report, appId, summaryRows = previous.summaryRows)
-    if (before.partial || after.partial || before.totalMicros == after.totalMicros) return null
-    return WeekComparison(
-        earningsPercent = changePercent(after.totalMicros, before.totalMicros) ?: return null,
-        impressionsPercent = changePercent(after.impressions, before.impressions) ?: return null,
-        ecpmPercent = changePercent(after.ecpmMicros, before.ecpmMicros) ?: return null,
+    if (after.mismatch || before.mismatch) return null
+    return after to before
+}
+
+internal fun compareWeeks(
+    current: CachedStatisticsReport,
+    previous: CachedStatisticsReport,
+    nowEpochMillis: Long,
+    appId: String? = null,
+): WeekComparison? {
+    val (after, before) = comparableTrends(current, previous, nowEpochMillis, appId) ?: return null
+    if (before.partial || after.partial || before.totalMicros == null || after.totalMicros == null) return null
+    val delta = differenceMicros(after.totalMicros, before.totalMicros) ?: return null
+    val comparison = WeekComparison(
+        earningsPercent = changePercent(after.totalMicros, before.totalMicros),
+        impressionsPercent = changePercent(after.impressions, before.impressions),
+        ecpmPercent = changePercent(after.ecpmMicros, before.ecpmMicros),
+        earningsChangeMicros = delta,
+    )
+    if (appId != null) return comparison
+
+    val currentApps = current.report.weeklyAppTotals(days = after.days)
+    val previousApps = previous.report.weeklyAppTotals(days = before.days)
+    val changes = currentApps.changesSince(previousApps)
+    // Keep individual changes when a contributor is absent or sparse, but don't rank a subset.
+    val complete = changes.size == currentApps.size && changes.size == previousApps.size
+    return comparison.copy(
+        appChanges = changes,
+        leadingAppIds = if (complete) changes.leadingApps(delta) else emptySet(),
     )
 }
+
+/** A missing earnings metric on another app should not erase a fully reported app's change. */
+internal fun comparableAppChanges(
+    current: CachedStatisticsReport,
+    previous: CachedStatisticsReport,
+    nowEpochMillis: Long,
+): Map<String, Long> {
+    val (after, before) = comparableTrends(current, previous, nowEpochMillis, appId = null) ?: return emptyMap()
+    fun RevenueTrend.hasGap() = days.any { !it.reported || (it.partial && !it.missingMetric) }
+    if (after.hasGap() || before.hasGap()) return emptyMap()
+    return current.report.weeklyAppTotals(days = after.days)
+        .changesSince(previous.report.weeklyAppTotals(days = before.days))
+}
+
+private fun Map<String, Long?>.changesSince(previousApps: Map<String, Long?>): Map<String, Long> = buildMap {
+    for ((id, amount) in this@changesSince) {
+        val baseline = previousApps[id] ?: continue
+        val change = differenceMicros(amount ?: continue, baseline) ?: continue
+        put(id, change)
+    }
+}
+
+/** Group once by stable ID, combining every ad unit and format within the same week. */
+private fun AdMobNetworkReport.weeklyAppTotals(days: List<RevenueDay>): Map<String, Long?> {
+    val expectedDates = days.mapTo(mutableSetOf()) { it.dateEpochMillis }
+    return rows.groupBy { it.appId.orEmpty() }.mapValues { (id, entries) ->
+        if (id.isBlank() || entries.mapTo(mutableSetOf()) { it.dateEpochMillis } != expectedDates) null
+        else entries.completeSum { it.estimatedEarningsMicros }
+    }
+}
+
+private fun Map<String, Long>.leadingApps(accountChange: Long): Set<String> {
+    val rise = values.maxOrNull()?.takeIf { accountChange >= 0L && it > 0L }
+    val fall = values.minOrNull()?.takeIf { accountChange <= 0L && it < 0L }
+    return filterValues { it == rise || it == fall }.keys
+}
+
+private fun differenceMicros(current: Long, previous: Long): Long? =
+    try {
+        Math.subtractExact(current, previous)
+    } catch (_: ArithmeticException) {
+        null
+    }
 
 private fun CachedStatisticsReport.period() =
     StatisticsPeriod(startDateEpochMillis, endDateEpochMillis, reportingTimeZone)
@@ -148,7 +220,8 @@ private fun changePercent(current: Number?, previous: Number?): Double? {
     val baseline = previous?.toDouble() ?: return null
     val value = current?.toDouble() ?: return null
     if (baseline <= 0.0 || value < 0.0) return null
-    return (value - baseline) * 100.0 / baseline
+    val difference = if (current is Long && previous is Long) (current - previous).toDouble() else value - baseline
+    return difference * 100.0 / baseline
 }
 
 private fun ecpm(earningsMicros: Long?, impressions: Long?): Double? =

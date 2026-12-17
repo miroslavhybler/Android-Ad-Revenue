@@ -42,6 +42,14 @@ object MockAdMobFixtures {
     private val cents = listOf(834, 1184, 1318, 1567, 1037, 1363, 1014, 1317, 1536, 1411, 1308, 1629, 1425, 1363, 1328)
     private val hundreds = listOf(97, 147, 164, 169, 141, 161, 153, 165, 150, 146, 134, 144, 139, 145, 142)
 
+    // Two-app fixture in the same date order. Trail Notes earns $65 after $60,
+    // leaving Focus Timer $23 after $40. Preserve the account readings on every date.
+    private val firstAppCents = listOf(
+        556,
+        900, 1000, 1200, 800, 900, 700, 1000,
+        900, 800, 800, 1000, 900, 800, 800,
+    )
+
     fun report(
         scenario: MockScenario,
         account: AdMobAccount,
@@ -94,6 +102,10 @@ object MockAdMobFixtures {
                         apps = if (scenario.reverseEarnings) apps.asReversed() else apps,
                         skipFirst = scenario.sparseApp && ago % 2 != 0,
                         zeroFirst = scenario.zeroApp,
+                        weights = if (scenario.weeklyChanges && apps.size == 2) {
+                            val first = firstAppCents[index]
+                            listOf(first, cents[index] - first)
+                        } else apps.indices.map { apps.size - it },
                     )
                     if (includeAppDimension) {
                         detail.forEach { row ->
@@ -131,8 +143,8 @@ object MockAdMobFixtures {
         apps: List<AdMobApp>,
         skipFirst: Boolean,
         zeroFirst: Boolean,
+        weights: List<Int>,
     ): List<AdMobReportRow> = buildList {
-        val weights = apps.indices.map { apps.size - it }
         val total = weights.sum() * 10
         var position = 0
         apps.forEachIndexed { index, app ->

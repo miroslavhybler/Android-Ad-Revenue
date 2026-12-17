@@ -5,7 +5,16 @@
     <string name="stats_cached">Cached %1$s</string>
     <string name="stats_average">Average</string>
     <string name="stats_breakdown">Breakdown</string>
-    <string name="stats_comparison">Earnings %1$s vs. previous 7 days</string>
+    <string name="stats_comparison">%1$s (%2$s) vs. previous 7 days</string>
+    <string name="stats_change_only">%1$s vs. previous 7 days</string>
+    <string name="stats_largest_gain">Largest increase</string>
+    <string name="stats_largest_loss">Largest decrease</string>
+    <string name="stats_no_prior">Change unavailable</string>
+    <string name="stats_above">%1$s above target</string>
+    <string name="stats_below">%1$s below target</string>
+    <string name="stats_app_change">Earnings and change vs. previous 7 days</string>
+    <string name="stats_less_than">Less than %1$s</string>
+    <string name="stats_on_target">On target</string>
     <string name="stats_previous_dates">Compared with %1$s</string>
     <string name="stats_comparison_metrics">Impressions %1$s · eCPM %2$s</string>
     <string name="stats_positive">+%1$s</string>

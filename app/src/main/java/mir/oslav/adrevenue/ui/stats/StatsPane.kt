@@ -258,10 +258,10 @@ private fun StatsPaneImpl(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "summary") { EarningsSummary(state = state) }
+                item(key = "summary") { EarningsSummary(state = state, history = history) }
                 val trend = state.trend?.takeUnless { it.empty } ?: return@LazyColumn
                 state.comparison?.let { comparison ->
-                    item { ComparisonDetails(comparison = comparison, period = state.period) }
+                    item { ComparisonDetails(comparison = comparison, period = state.period, currency = state.currencyCode) }
                 }
                 val hasChart = state.timeRange == StatisticsTimeRange.Year ||
                     (trend.days.size > 1 && trend.days.any { it.chartMicros != null })
@@ -303,6 +303,15 @@ private fun StatsPaneImpl(
                             ),
                         )
                     }
+                    if (state.contributions.any { it.showChange }) {
+                        item(key = "change-label") {
+                            Text(
+                                text = stringResource(R.string.stats_app_change),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     items(items = state.contributions) { item ->
                         val contribution = item.copy(label = state.breakdownDimension.displayLabel(item.label))
                         val id = contribution.appId
@@ -336,7 +345,7 @@ private fun StatsPaneImpl(
 }
 
 @Composable
-private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) {
+private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, history: Boolean) {
     val trend = state.trend
     val total = state.legacySummary?.totalMicros ?: trend?.totalMicros
     Column(modifier = modifier.fillMaxWidth()) {
@@ -376,6 +385,20 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) 
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            state.targetDifferenceMicros?.takeUnless { history }?.let { delta ->
+                val difference = if (delta in -9_999..9_999) {
+                    stringResource(R.string.stats_less_than, formatStatisticsMoney(10_000L, state.currencyCode))
+                } else signedMoney(delta, state.currencyCode)
+                Text(
+                    text = when {
+                        delta == 0L -> stringResource(R.string.stats_on_target)
+                        delta > 0L -> stringResource(R.string.stats_above, difference)
+                        else -> stringResource(R.string.stats_below, difference)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("stats-target-progress"),
                 )
             }
             if (trend.days.size == 1 && !trend.partial) {
@@ -429,6 +452,7 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) 
 private fun ComparisonDetails(
     modifier: Modifier = Modifier,
     comparison: WeekComparison,
+    currency: String,
     period: StatisticsPeriod,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -449,7 +473,9 @@ private fun ComparisonDetails(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.stats_comparison, signedPercent(comparison.earningsPercent)),
+                text = comparison.earningsPercent?.let { percent ->
+                    stringResource(R.string.stats_comparison, signedMoney(comparison.earningsChangeMicros, currency), signedPercent(percent))
+                } ?: stringResource(R.string.stats_change_only, signedMoney(comparison.earningsChangeMicros, currency)),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.onSecondaryContainer,
@@ -469,8 +495,8 @@ private fun ComparisonDetails(
             Text(
                 text = stringResource(
                     R.string.stats_comparison_metrics,
-                    signedPercent(comparison.impressionsPercent),
-                    signedPercent(comparison.ecpmPercent),
+                    comparison.impressionsPercent?.let { signedPercent(it) } ?: stringResource(R.string.day_missing_metric),
+                    comparison.ecpmPercent?.let { signedPercent(it) } ?: stringResource(R.string.day_missing_metric),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSecondaryContainer,
@@ -481,7 +507,24 @@ private fun ComparisonDetails(
 }
 
 @Composable
-private fun signedPercent(value: Double): String {
+internal fun signedMoney(micros: Long, currency: String): String {
+    val magnitude = abs(micros.toDouble())
+    if (magnitude > 0 && magnitude < 10_000) {
+        return stringResource(
+            if (micros > 0L) R.string.stats_small_gain else R.string.stats_small_drop,
+            formatStatisticsMoney(10_000L, currency),
+        )
+    }
+    val amount = formatStatisticsMoney(magnitude, currency)
+    return when {
+        micros < 0L -> stringResource(R.string.stats_negative, amount)
+        micros > 0L -> stringResource(R.string.stats_positive, amount)
+        else -> amount
+    }
+}
+
+@Composable
+internal fun signedPercent(value: Double): String {
     val format = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 1 }
     val absolute = abs(value)
     if (absolute > 0 && absolute < 0.1) {
@@ -558,7 +601,30 @@ private fun ContributionRow(
                 }
             }
         }
-        if (LocalDensity.current.fontScale > 1.25f || value.length > 12) {
+        if (contribution.showChange) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(text = contribution.label, style = MaterialTheme.typography.bodyLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(text = value, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = contribution.changeMicros?.let { signedMoney(it, currencyCode) }
+                            ?: stringResource(R.string.stats_no_prior),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (contribution.leading) {
+                    Text(
+                        text = stringResource(
+                            if (checkNotNull(contribution.changeMicros) > 0) R.string.stats_largest_gain
+                            else R.string.stats_largest_loss,
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        } else if (LocalDensity.current.fontScale > 1.25f || value.length > 12) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = contribution.label, style = MaterialTheme.typography.bodyLarge)
                 Text(text = value, style = MaterialTheme.typography.titleMedium)
@@ -603,7 +669,7 @@ private fun StatsPanePreview() {
                 ),
                 currencyCode = "USD",
                 trend = RevenueTrend(days),
-                comparison = WeekComparison(earningsPercent = -12.0, impressionsPercent = 10.0, ecpmPercent = -20.0),
+                comparison = WeekComparison(earningsChangeMicros = -12_000_000L, earningsPercent = -12.0, impressionsPercent = 10.0, ecpmPercent = -20.0),
                 refreshedAtEpochMillis = days.last().dateEpochMillis + 86_400_000L,
             ),
             onTimeRangeSelected = {},

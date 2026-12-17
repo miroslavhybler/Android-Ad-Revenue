@@ -47,6 +47,7 @@ class MockAdMobBackend @Inject constructor(
         endDateEpochMillis: Long?,
         includeAppDimension: Boolean,
     ): AdMobNetworkReport {
+        scenario.beforeReport?.invoke(startDateEpochMillis)
         if (scenario.fail || !scenario.isOnline.value) throw IOException()
         return MockAdMobFixtures.report(
             scenario = scenario,

@@ -16,7 +16,9 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CompletableDeferred
 import mir.oslav.adrevenue.di.MockEntryPoint
+import mir.oslav.adrevenue.ui.stats.previousSevenDays
 import mir.oslav.adrevenue.ui.stats.StatisticsBreakdownDimension
 import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
 import mir.oslav.adrevenue.ui.stats.StatsUiState
@@ -90,12 +92,107 @@ class StatisticsJourneyTest {
     }
 
     @Test
+    fun onlyCompletedCalendarWeeksHaveAdjacentComparisonsAndTargetProgress() {
+        openStatistics()
+        compose.runOnIdle { stats.setRevenueTarget(300_000_000L, 30) }
+        until { state.targetDifferenceMicros == 18_000_000L }
+        compose.onNodeWithTag("stats-target-progress").assertTextContains("+$18.00 above target")
+        choose(StatisticsTimeRange.Week)
+        check(state.comparison == null && state.targetDifferenceMicros == null)
+        compose.onNodeWithContentDescription("Previous period").performClick()
+        until { state.periodOffset == -1 && !state.isLoading && state.comparison != null }
+        check(state.comparison?.appChanges?.size == 5 && state.targetDifferenceMicros != null)
+        scenario.omitDay = 4
+        check(refresh().targetDifferenceMicros == null)
+        check(state.comparison == null)
+        scenario.omitDay = null
+        check(refresh().targetDifferenceMicros != null)
+    }
+
+    @Test
+    fun largestDecreaseBelongsToTheSecondAppAndBothRowsOpenTheirOwnWeek() {
+        openStatistics()
+        scenario.appCount = 2
+        scenario.weeklyChanges = true
+        val week = refresh().period
+        val comparison = compose.onNodeWithTag("stats-comparison")
+        comparison.assertIsDisplayed().assertTextContains("−$12.00 (−12%) vs. previous 7 days").performClick()
+        comparison.assertTextContains("Compared with Feb 25, 2026 – Mar 3, 2026")
+            .assertTextContains("Impressions +10% · eCPM −20%").performClick()
+        // The breakdown and both app views can reuse the two reports already loaded.
+        scenario.fail = true
+        list.performScrollToNode(hasTestTag("stats-breakdown"))
+        compose.onNodeWithTag("stats-breakdown").performClick()
+        until { state.showBreakdown && state.contributions.size == 2 }
+        val firstTag = "stats-app-ca-app-pub-mock~1"
+        val secondTag = "stats-app-ca-app-pub-mock~2"
+        list.performScrollToNode(hasTestTag(firstTag))
+        compose.onNodeWithTag(firstTag).assertIsDisplayed()
+            .assertTextContains("Trail Notes").assertTextContains("$65.00").assertTextContains("+$5.00")
+        list.performScrollToNode(hasTestTag(secondTag))
+        compose.onNodeWithTag(secondTag).assertIsDisplayed()
+            .assertTextContains("Focus Timer").assertTextContains("$23.00").assertTextContains("−$17.00")
+            .assertTextContains("Largest decrease")
+
+        fun checkDetail(id: String, amount: String, change: String) {
+            val tag = "stats-app-" + id
+            list.performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).performClick()
+            until { state.appId == id && !state.isLoading && state.comparison != null }
+            check(state.period == week && state.message == null)
+            compose.onNodeWithTag("stats-total").assertTextContains(amount)
+            comparison.assertTextContains(change, substring = true)
+            compose.onNodeWithContentDescription("Back").performClick()
+            until { state.appId == null && !state.isLoading && state.comparison != null }
+            check(state.period == week && state.showBreakdown && state.message == null)
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertTextContains(change)
+        }
+        checkDetail(id = "ca-app-pub-mock~2", amount = "$23.00", change = "−$17.00")
+        checkDetail(id = "ca-app-pub-mock~1", amount = "$65.00", change = "+$5.00")
+        scenario.fail = false
+    }
+
+    @Test
+    fun refreshingWaitsForBothWeeksBeforeReplacingTheExpandedComparison() {
+        openStatistics()
+        val comparison = requireNotNull(state.comparison)
+        val saved = state.refreshedAtEpochMillis
+        val label = compose.onNodeWithTag("stats-comparison")
+        label.performClick()
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val priorStart = state.period.previousSevenDays().startDateEpochMillis
+        scenario.beforeReport = { start ->
+            if (start == priorStart) {
+                started.complete(Unit)
+                resume.await()
+            }
+        }
+        try {
+            scenario.appCount = 2
+            scenario.weeklyChanges = true
+            scenario.nowMillis += 60_000
+            compose.onNodeWithContentDescription("Refresh statistics").performClick()
+            until { started.isCompleted && state.isLoading }
+            check(state.comparison == comparison && state.refreshedAtEpochMillis == saved)
+            check(state.contributions.size == 5)
+            label.assertTextContains("Impressions +10% · eCPM −20%")
+        } finally {
+            scenario.beforeReport = null
+            resume.complete(Unit)
+        }
+        until { !state.isLoading && state.refreshedAtEpochMillis == scenario.now() }
+        check(state.contributions.size == 2 && state.comparison?.appChanges?.size == 2)
+        label.assertTextContains("Impressions +10% · eCPM −20%")
+    }
+
+    @Test
     fun repeatedRefreshGapFailureAndRecoveryKeepExactDailyValues() {
         openStatistics()
         val week = state.period
         val initial = requireNotNull(state.trend)
         val observation = compose.onNodeWithTag("stats-comparison")
-        observation.assertTextContains("Earnings −12% vs. previous 7 days").performClick()
+        observation.assertTextContains("−$12.00 (−12%) vs. previous 7 days").performClick()
         observation.assertTextContains("Impressions +10% · eCPM −20%").performClick()
         repeat(3) {
             check(refresh().trend == initial && state.period == week)

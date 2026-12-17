@@ -18,6 +18,14 @@ class RevenueTrendTest {
     private val current = report((4..9).map { row(it) } + row(10, 28_000_000L, 50_000L))
     private val summary = current.rows.map { it.copy(appId = null) }
     private val prior = report((-3..2).map { row(it) } + row(3, 40_000_000L, 40_000L))
+    private val expected = WeekComparison(
+        earningsPercent = -12.0,
+        impressionsPercent = 10.0,
+        ecpmPercent = -20.0,
+        earningsChangeMicros = -12_000_000L,
+        appChanges = mapOf("selected" to -12_000_000L),
+        leadingAppIds = setOf("selected"),
+    )
 
     @Test
     fun springTimeChange_keepsAllLocalDatesAndCalendarBoundaries() {
@@ -66,11 +74,12 @@ class RevenueTrendTest {
             val disputed = after.copy(report = detail)
             assertNull(compareWeeks(disputed, before, date(11)))
             assertNull(compareWeeks(disputed, before, date(11), appId = "selected"))
+            assertTrue(comparableAppChanges(disputed, before, date(11)).isEmpty())
         }
         val recovered = revenueTrend(week, current, summaryRows = summary)
         assertFalse(recovered.partial || recovered.mismatch || recovered.subtotal)
         assertEquals(7, recovered.days.count { it.chartMicros != null })
-        assertEquals(WeekComparison(-12.0, 10.0, -20.0), compareWeeks(after, before, date(11)))
+        assertEquals(expected, compareWeeks(after, before, date(11)))
     }
 
     @Test
@@ -82,6 +91,7 @@ class RevenueTrendTest {
         assertTrue(trend.mismatch)
         assertEquals(2, trend.days.count { it.chartMicros == null })
         assertNull(compareWeeks(cache(week, current), before.copy(report = altered), date(11)))
+        assertTrue(comparableAppChanges(cache(week, current), before.copy(report = altered), date(11)).isEmpty())
     }
 
     @Test
@@ -119,7 +129,10 @@ class RevenueTrendTest {
         val after = cache(week, detail).copy(summaryRows = totals)
         val before = cache(week.previousSevenDays(), prior)
         assertNull(compareWeeks(after, before, date(11)))
-        assertEquals(WeekComparison(-12.0, 10.0, -20.0), compareWeeks(after, before, date(11), "selected"))
+        assertEquals(
+            expected.copy(appChanges = emptyMap(), leadingAppIds = emptySet()),
+            compareWeeks(after, before, date(11), "selected"),
+        )
     }
 
     @Test
@@ -180,7 +193,7 @@ class RevenueTrendTest {
 
     @Test
     fun comparesAggregatesAcrossDst_insteadOfAveragingDailyRates() {
-        assertEquals(WeekComparison(-12.0, 10.0, -20.0), compare())
+        assertEquals(expected, compare())
         val trend = revenueTrend(week, current, summaryRows = summary)
         assertEquals(110_000L, trend.impressions)
         assertEquals(800_000.0, trend.ecpmMicros)
@@ -188,8 +201,9 @@ class RevenueTrendTest {
     }
 
     @Test
-    fun missingDaysOrMetrics_andZeroDenominators_suppressComparison() {
+    fun missingDatesOrInvalidSummary_suppressComparison() {
         assertNull(compare(after = report(current.rows.dropLast(1))))
+        assertNull(compare(before = report(prior.rows.dropLast(1))))
         assertNull(compare(before = report(prior.rows + row(2, null))))
         val missing = report(current.rows + row(5, impressions = null).copy(clicks = null))
         assertNull(compare(after = missing))
@@ -198,9 +212,104 @@ class RevenueTrendTest {
         assertNull(day.clicks)
         assertNull(day.ecpmMicros)
         assertEquals(0.75, day.matchRate)
-        assertNull(compare(after = report(current.rows.map { it.copy(impressions = 0L) })))
-        assertNull(compare(before = report(prior.rows.map { it.copy(impressions = 0L) })))
-        assertNull(compare(before = report(prior.rows.map { it.copy(estimatedEarningsMicros = 0L) })))
+    }
+
+    @Test
+    fun missingImpressionsAndZeroDenominators_onlySuppressUnsupportedMetrics() {
+        val earningsOnly = expected.copy(impressionsPercent = null, ecpmPercent = null)
+        val missing = report(current.rows.dropLast(1) + current.rows.last().copy(impressions = null))
+        assertEquals(earningsOnly, compare(after = missing))
+        assertEquals(earningsOnly, compare(before = report(prior.rows.map { it.copy(impressions = 0L) })))
+        assertEquals(
+            earningsOnly.copy(impressionsPercent = -100.0),
+            compare(after = report(current.rows.map { it.copy(impressions = 0L) })),
+        )
+        val zero = report(prior.rows.map { it.copy(estimatedEarningsMicros = 0L) })
+        val growth = requireNotNull(compare(before = zero))
+        assertEquals(88_000_000L, growth.earningsChangeMicros)
+        assertEquals(88_000_000L, growth.appChanges["selected"])
+        assertNull(growth.earningsPercent)
+        assertNull(growth.ecpmPercent)
+        assertEquals(10.0, growth.impressionsPercent)
+    }
+
+    @Test
+    fun accountDecline_matchesDuplicateNamesByIdAcrossMultipleUnitsAndOpposingChanges() {
+        val before = appWeek(week.previousSevenDays(), "a" to 60_000_000L, "b" to 40_000_000L)
+        val after = appWeek(week, "b" to 23_000_000L, "a" to 65_000_000L)
+        val changes = mapOf("a" to 5_000_000L, "b" to -17_000_000L)
+        assertEquals(
+            expected.copy(appChanges = changes, leadingAppIds = setOf("b")),
+            compareWeeks(after, before, date(11)),
+        )
+        val scoped = requireNotNull(compareWeeks(after, before, date(11), appId = "a"))
+        assertEquals(5_000_000L, scoped.earningsChangeMicros)
+        assertTrue(scoped.appChanges.isEmpty() && scoped.leadingAppIds.isEmpty())
+    }
+
+    @Test
+    fun missingSiblingMetricInEitherWeek_keepsOnlyTheCompleteAppsChangeWithoutRanking() {
+        val before = appWeek(week.previousSevenDays(), "a" to 60_000_000L, "b" to 40_000_000L)
+        val after = appWeek(week, "b" to 23_000_000L, "a" to 65_000_000L)
+        fun CachedStatisticsReport.withMissingMetric() = copy(
+            report = report.copy(rows = report.rows.map {
+                if (it.appId == "b" && it.dateEpochMillis == startDateEpochMillis && it.adFormat == "Banner")
+                    it.copy(estimatedEarningsMicros = null) else it
+            }),
+        )
+        val remaining = mapOf("a" to 5_000_000L)
+        assertNull(compareWeeks(after.withMissingMetric(), before, date(11)))
+        assertNull(compareWeeks(after, before.withMissingMetric(), date(11)))
+        assertEquals(remaining, comparableAppChanges(after.withMissingMetric(), before, date(11)))
+        assertEquals(remaining, comparableAppChanges(after, before.withMissingMetric(), date(11)))
+        assertTrue(comparableAppChanges(after, before.copy(accountName = "another"), date(11)).isEmpty())
+        assertTrue(comparableAppChanges(after, before.copy(refreshFailed = true), date(11)).isEmpty())
+        assertTrue(comparableAppChanges(after, before.copy(summaryRows = emptyList()), date(11)).isEmpty())
+        assertTrue(comparableAppChanges(after, before, date(10)).isEmpty())
+    }
+
+    @Test
+    fun flatAccount_keepsOpposingLeadersButNeverHighlightsUnchangedApps() {
+        val before = appWeek(week.previousSevenDays(), "a" to 60_000_000L, "b" to 40_000_000L)
+        val after = appWeek(week, "a" to 65_000_000L, "b" to 35_000_000L)
+        val flat = requireNotNull(compareWeeks(after, before, date(11)))
+        assertEquals(0L, flat.earningsChangeMicros)
+        assertEquals(0.0, flat.earningsPercent)
+        assertEquals(mapOf("a" to 5_000_000L, "b" to -5_000_000L), flat.appChanges)
+        assertEquals(setOf("a", "b"), flat.leadingAppIds)
+        val unchanged = requireNotNull(compare(after = report(current.rows.dropLast(1) + row(10, 40_000_000L))))
+        assertEquals(0L, unchanged.earningsChangeMicros)
+        assertEquals(mapOf("selected" to 0L), unchanged.appChanges)
+        assertTrue(unchanged.leadingAppIds.isEmpty())
+    }
+
+    @Test
+    fun tiedLargestGainsUseExactMicrosBeforeCurrencyRounding() {
+        val before = appWeek(week.previousSevenDays(), "a" to 0L, "b" to 0L, "c" to 10_000_000L)
+        val after = appWeek(week, "a" to 2L, "b" to 2L, "c" to 10_000_001L)
+        val rise = requireNotNull(compareWeeks(after, before, date(11)))
+        assertEquals(5L, rise.earningsChangeMicros)
+        assertEquals(mapOf("a" to 2L, "b" to 2L, "c" to 1L), rise.appChanges)
+        assertEquals(setOf("a", "b"), rise.leadingAppIds)
+    }
+
+    @Test
+    fun newAbsentAndSparseApps_areNotZeroAndCannotSupportALeaderClaim() {
+        val before = appWeek(week.previousSevenDays(), "a" to 60_000_000L, "b" to 40_000_000L)
+        val changed = appWeek(week, "a" to 65_000_000L, "new" to 23_000_000L)
+        val zero = appWeek(week, "a" to 65_000_000L, "b" to 0L)
+        val sparse = zero.copy(
+            report = report(zero.report.rows.filterNot { it.appId == "b" && it.dateEpochMillis == date(8) }),
+        )
+        for (after in listOf(changed, sparse)) {
+            val comparison = requireNotNull(compareWeeks(after, before, date(11)))
+            assertEquals(mapOf("a" to 5_000_000L), comparison.appChanges)
+            assertTrue(comparison.leadingAppIds.isEmpty())
+            assertNull(compareWeeks(after, before, date(11), appId = "b"))
+        }
+        val confirmed = requireNotNull(compareWeeks(zero, before, date(11)))
+        assertEquals(-40_000_000L, confirmed.appChanges["b"])
+        assertEquals(setOf("b"), confirmed.leadingAppIds)
     }
 
     @Test
@@ -214,16 +323,43 @@ class RevenueTrendTest {
     }
 
     @Test
-    fun incompleteToday_mismatchedPeriodsPublishersUnits_andUnchangedEarnings_areSuppressed() {
+    fun incompleteToday_failedRefreshAndMismatchedScopes_areSuppressed() {
         val after = cache(week, current)
         val before = cache(week.previousSevenDays(), prior)
         assertNull(compareWeeks(after, before, nowEpochMillis = date(10) + 60_000L))
         assertNull(compareWeeks(after, before.copy(accountName = "another"), date(11)))
         assertNull(compareWeeks(after, before.copy(endDateEpochMillis = date(2)), date(11)))
         assertNull(compareWeeks(after, before.copy(reportingTimeZone = "UTC"), date(11)))
+        assertNull(compareWeeks(after, before.copy(includesAdUnits = false), date(11)))
+        assertNull(compareWeeks(after.copy(refreshFailed = true), before, date(11)))
+        assertNull(compareWeeks(after, before.copy(refreshFailed = true), date(11)))
         assertNull(compare(before = prior.copy(currencyCode = "EUR")))
         assertNull(compare(after = current.copy(reportingTimeZone = "UTC")))
-        assertNull(compare(after = report(current.rows.dropLast(1) + row(10, 40_000_000L))))
+    }
+
+    private fun appWeek(period: StatisticsPeriod, vararg totals: Pair<String, Long>): CachedStatisticsReport {
+        val base = if (period == week) current else prior
+        val rows = base.rows.flatMapIndexed { index, day ->
+            totals.flatMap { (id, total) ->
+                val value = total / 7 + if (index == 6) total % 7 else 0L
+                listOf("Banner" to value / 2, "Rewarded" to value - value / 2).map { (format, amount) ->
+                    day.copy(
+                        appId = id,
+                        appName = "Same name",
+                        adUnitId = id + format,
+                        adFormat = format,
+                        estimatedEarningsMicros = amount,
+                        impressions = requireNotNull(day.impressions) / (totals.size * 2),
+                    )
+                }
+            }
+        }
+        val summaries = base.rows.map { day ->
+            val amount = rows.filter { it.dateEpochMillis == day.dateEpochMillis }
+                .sumOf { requireNotNull(it.estimatedEarningsMicros) }
+            day.copy(appId = null, estimatedEarningsMicros = amount)
+        }
+        return cache(period, report(rows)).copy(summaryRows = summaries)
     }
 
     private fun compare(after: AdMobNetworkReport = current, before: AdMobNetworkReport = prior) =

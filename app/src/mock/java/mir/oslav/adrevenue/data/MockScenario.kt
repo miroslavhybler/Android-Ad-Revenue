@@ -27,10 +27,12 @@ class MockScenario @Inject constructor() : PublisherClock, NetworkMonitor {
     @Volatile var omitDay: Int? = null // Number of calendar days before today.
     @Volatile var sparseApp = false
     @Volatile var reverseEarnings = false
+    @Volatile var weeklyChanges = false
     @Volatile var zeroApp = false
     @Volatile var missingMetric = false
     @Volatile var empty = false
     @Volatile var fail = false
+    @Volatile var beforeReport: (suspend (start: Long?) -> Unit)? = null
 
     private val _online = MutableStateFlow(true)
     override val isOnline = _online.asStateFlow()

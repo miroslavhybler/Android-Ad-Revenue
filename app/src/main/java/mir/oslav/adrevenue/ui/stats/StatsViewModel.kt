@@ -63,7 +63,12 @@ class StatsViewModel @Inject constructor(
         val period = selectedPeriod.toPeriod(
             reportingTimeZone = snapshot.selectedAccount?.reportingTimeZone.orEmpty(),
         )
-        val cachedReport = snapshot.resolveReport(period, selectedPeriod.sourceYear)
+        // While both weeks are reloading, keep the last pair on screen as one unit.
+        val reports = operation.savedWeeks?.takeIf {
+            operation.isLoading && online && operation.comparedPeriod == period &&
+                it.selectedAccount == snapshot.selectedAccount
+        } ?: snapshot
+        val cachedReport = reports.resolveReport(period, selectedPeriod.sourceYear)
         val legacySummary = if (cachedReport != null && cachedReport.summaryRows == null && selectedPeriod.appId == null) {
             snapshot.savedAccountEstimate(period.startDateEpochMillis..period.endDateEpochMillis)
         } else null
@@ -105,14 +110,15 @@ class StatsViewModel @Inject constructor(
         val trend = cachedReport?.let {
             revenueTrend(period = period, report = it.report, appId = selectedPeriod.appId, summaryRows = it.summaryRows)
         }
-        val comparison = if (
-            selectedPeriod.timeRange == StatisticsTimeRange.SevenDays && cachedReport != null &&
-            operation.comparedPeriod == period && online && message == null
-        ) {
-            snapshot.findStatisticsReport(period.previousSevenDays())?.takeUnless { it.refreshFailed }?.let { previous ->
-                compareWeeks(cachedReport, previous, clock.now(), selectedPeriod.appId)
-            }
+        val previous = if (selectedPeriod.compareWeek && operation.comparedPeriod == period && online && message == null) {
+            reports.findStatisticsReport(period.previousSevenDays())?.takeUnless { it.refreshFailed }
         } else null
+        val comparison = if (cachedReport != null && previous != null) {
+            compareWeeks(cachedReport, previous, clock.now(), selectedPeriod.appId)
+        } else null
+        val changes = comparison?.appChanges ?: if (
+            selectedPeriod.appId == null && cachedReport != null && previous != null
+        ) comparableAppChanges(cachedReport, previous, clock.now()) else emptyMap()
         val currencyCode = cachedReport?.report?.currencyCode
             ?.takeIf { code -> code.isNotBlank() }
             ?: snapshot.selectedAccount?.currencyCode.orEmpty()
@@ -141,7 +147,21 @@ class StatsViewModel @Inject constructor(
             refreshedAtEpochMillis = cachedReport?.refreshedAtEpochMillis,
             dailyBreakdown = breakdown,
             chartBreakdown = breakdown.takeIf { selectedPeriod.showBreakdown && rows.isNotEmpty() },
-            contributions = contributions,
+            contributions = contributions.map { row ->
+                val appId = row.appId
+                if (appId == null || comparison == null && changes.isEmpty()) row else row.copy(
+                    changeMicros = changes[appId],
+                    leading = comparison?.leadingAppIds?.contains(appId) == true,
+                    showChange = true,
+                )
+            },
+            targetDifferenceMicros = if (selectedPeriod.appId == null && online && message == null &&
+                cachedReport?.summaryRows != null && trend != null
+            ) {
+                snapshot.findRevenueTarget()?.differenceMicros(
+                    trend, period, selectedPeriod.timeRange, cachedReport.refreshedAtEpochMillis, clock.now(),
+                )
+            } else null,
             revenueTarget = snapshot.findRevenueTarget().takeIf { selectedPeriod.appId == null },
         )
     }
@@ -171,7 +191,7 @@ class StatsViewModel @Inject constructor(
                     ),
                     accountName = account?.name?.takeIf { it == selected.entry?.publisher },
                     sourceYear = selected.sourceYear,
-                    compare = selected.timeRange == StatisticsTimeRange.SevenDays,
+                    compare = selected.compareWeek,
                     accessToken = accessToken,
                     isOnline = online,
                     isPaneActive = paneActive,
@@ -391,7 +411,11 @@ class StatsViewModel @Inject constructor(
                 isLoading = true,
                 isAuthorizing = false,
                 needsAuthorization = false,
-                comparedPeriod = null,
+                savedWeeks = repository.snapshot.value.takeIf { saved ->
+                    request.compare && it.comparedPeriod == request.period &&
+                        saved.selectedAccountName == request.accountName
+                },
+                comparedPeriod = it.comparedPeriod.takeIf { compared -> compared == request.period },
                 message = null,
             )
         }
@@ -428,6 +452,8 @@ class StatsViewModel @Inject constructor(
                 it.copy(
                     isLoading = false,
                     isAuthorizing = false,
+                    comparedPeriod = null,
+                    savedWeeks = null,
                     message = UiMessage.fromThrowable(
                         throwable = throwable,
                         fallbackKind = UiMessageKind.RefreshFailed,
@@ -473,6 +499,7 @@ data class StatsUiState(
     val dailyBreakdown: StatisticsChartBreakdown? = null,
     val chartBreakdown: StatisticsChartBreakdown? = null,
     val revenueTarget: CachedRevenueTarget? = null,
+    val targetDifferenceMicros: Long? = null,
     val contributions: List<StatisticsContribution> = emptyList(),
 ) {
     val canShowNextPeriod: Boolean
@@ -484,6 +511,9 @@ data class StatsUiState(
 
 data class StatisticsContribution(
     val label: String,
+    val showChange: Boolean = false,
+    val leading: Boolean = false,
+    val changeMicros: Long? = null,
     val iconUrl: String? = null,
     val estimatedEarningsMicros: Long?,
     val partial: Boolean = false,
@@ -503,6 +533,9 @@ private data class StatisticsSelection(
     val showBreakdown: Boolean = false,
     val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,
 ) {
+    val compareWeek: Boolean
+        get() = timeRange == StatisticsTimeRange.SevenDays || (timeRange == StatisticsTimeRange.Week && periodOffset < 0)
+
     val sourceYear get() = entry?.sourceYear?.takeIf { timeRange == StatisticsTimeRange.Month && entry.period == pinnedPeriod }
 
     val periodOffset: Int
@@ -519,6 +552,7 @@ private data class StatisticsSelection(
 }
 
 private data class StatisticsOperationState(
+    val savedWeeks: CachedAdMobSnapshot? = null,
     val comparedPeriod: StatisticsPeriod? = null,
     val isLoading: Boolean = false,
     val isAuthorizing: Boolean = false,

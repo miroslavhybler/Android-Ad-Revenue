@@ -1,5 +1,7 @@
 package mir.oslav.adrevenue.ui.stats
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Calendar
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
@@ -30,6 +32,30 @@ internal fun projectRevenueTarget(
         selectedRangeAmountMicros = dailyTargetMicros * fullRangeDays,
         chartLineAmountMicros = dailyTargetMicros * displayedDays / barCount,
     )
+}
+
+/** Compare completed dates only. Round once, after prorating the entire period. */
+internal fun CachedRevenueTarget.differenceMicros(
+    trend: RevenueTrend,
+    period: StatisticsPeriod,
+    range: StatisticsTimeRange,
+    refreshedAt: Long,
+    now: Long,
+): Long? {
+    val total = trend.totalMicros ?: return null
+    if (trend.partial || amountMicros <= 0 || rangeDays <= 0 ||
+        expandStatisticsPeriodForChart(range, period) != period
+    ) return null
+    val current = calculateStatisticsPeriod(StatisticsTimeRange.Today, 0, minOf(now, refreshedAt), period.reportingTimeZone)
+    if (period.endDateEpochMillis >= current.startDateEpochMillis) return null
+    val goal = BigDecimal.valueOf(amountMicros)
+        .multiply(BigDecimal.valueOf(statisticsPeriodDays(period).toLong()))
+        .divide(BigDecimal.valueOf(rangeDays.toLong()), 0, RoundingMode.HALF_UP)
+    return try {
+        BigDecimal.valueOf(total).subtract(goal).longValueExact()
+    } catch (_: ArithmeticException) {
+        null
+    }
 }
 
 private fun statisticsPeriodDays(period: StatisticsPeriod): Int {
