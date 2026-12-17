@@ -20,6 +20,7 @@ data class RevenueDay(
     val mismatch: Boolean = false,
     val missingMetric: Boolean = false,
     val subtotal: Boolean = partial,
+    val adRequests: Long? = null,
 ) {
     // Keep an unreliable reading in history without drawing a false dip.
     val chartMicros: Long? = earningsMicros.takeUnless { partial }
@@ -37,7 +38,7 @@ data class RevenueTrend(val days: List<RevenueDay>) {
     val subtotal: Boolean = totalMicros != null && days.any { it.subtotal || it.earningsMicros == null }
     val partial: Boolean = !empty && (subtotal || days.any { it.chartMicros == null })
     val averageMicros = days.mapNotNull { it.chartMicros }.takeIf { it.isNotEmpty() }?.average()
-    val impressions: Long? = days.completeSum { it.impressions }
+    val impressions: Long? = days.completeCount { day -> day.impressions.takeIf { day.reported } }
     val ecpmMicros: Double? = ecpm(totalMicros.takeUnless { partial }, impressions)
 }
 
@@ -68,7 +69,7 @@ internal fun revenueTrend(
         // Use a single report for metrics. An absent app has no reading, even on a reported day.
         val rows = when {
             appId != null -> day.detailRows.filter { it.appId == appId }
-            day.summaryRow != null -> listOf(day.summaryRow)
+            summaryRows != null -> listOfNotNull(day.summaryRow)
             else -> day.detailRows
         }
         val account = appId == null
@@ -87,8 +88,8 @@ internal fun revenueTrend(
             reported = reported,
             earningsMicros = amount,
             partial = partial,
-            impressions = rows.completeSum { it.impressions },
-            clicks = rows.completeSum { it.clicks },
+            impressions = rows.completeCount { it.impressions },
+            clicks = rows.completeCount { it.clicks },
             // Without request counts a combined rate is known only if every rate agrees.
             matchRate = rows.firstOrNull()?.matchRate?.takeIf { rate ->
                 rate in 0.0..1.0 && rows.all { it.matchRate == rate }
@@ -97,6 +98,7 @@ internal fun revenueTrend(
             mismatch = mismatch,
             missingMetric = missing,
             subtotal = if (account) day.subtotal else partial && amount != null,
+            adRequests = rows.completeCount { it.adRequests },
         )
     }
     return RevenueTrend(days = days)
@@ -228,9 +230,16 @@ private fun ecpm(earningsMicros: Long?, impressions: Long?): Double? =
     if (earningsMicros == null || impressions == null || impressions <= 0L) null
     else earningsMicros * 1_000.0 / impressions
 
-private inline fun <T> List<T>.completeSum(value: (T) -> Long?): Long? {
+internal inline fun <T> List<T>.completeCount(value: (T) -> Long?): Long? =
+    completeSum { item -> value(item)?.takeIf { it >= 0L } }
+
+internal inline fun <T> List<T>.completeSum(value: (T) -> Long?): Long? {
     if (isEmpty()) return null
-    return sumOf { value(it) ?: return null }
+    return try {
+        fold(0L) { total, item -> Math.addExact(total, value(item) ?: return null) }
+    } catch (_: ArithmeticException) {
+        null
+    }
 }
 
 private inline fun <T> List<T>.knownSum(value: (T) -> Long?): Long? {

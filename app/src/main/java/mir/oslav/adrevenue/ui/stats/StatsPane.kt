@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -111,6 +112,8 @@ fun StatsPane(
         onPreviousPeriod = viewModel::showPreviousPeriod,
         onNextPeriod = viewModel::showNextPeriod,
         onShowTrendChanged = viewModel::setShowTrend,
+        onCompareMetrics = viewModel::setCompareMetrics,
+        onCountChanged = viewModel::selectCountMetric,
         onShowBreakdownChanged = viewModel::setShowBreakdown,
         onBreakdownDimensionSelected = viewModel::selectBreakdownDimension,
         onRefresh = viewModel::refresh,
@@ -140,6 +143,8 @@ private fun StatsPaneImpl(
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onShowTrendChanged: (Boolean) -> Unit,
+    onCompareMetrics: (Boolean) -> Unit,
+    onCountChanged: (ReportMetric) -> Unit,
     onShowBreakdownChanged: (Boolean) -> Unit,
     onBreakdownDimensionSelected: (StatisticsBreakdownDimension) -> Unit,
     onRefresh: () -> Unit,
@@ -261,37 +266,27 @@ private fun StatsPaneImpl(
                 item(key = "summary") { EarningsSummary(state = state, history = history) }
                 val trend = state.trend?.takeUnless { it.empty } ?: return@LazyColumn
                 state.comparison?.let { comparison ->
-                    item { ComparisonDetails(comparison = comparison, period = state.period, currency = state.currencyCode) }
+                    item(key = "comparison") { ComparisonDetails(comparison = comparison, period = state.period, currency = state.currencyCode) }
                 }
                 val hasChart = state.timeRange == StatisticsTimeRange.Year ||
                     (trend.days.size > 1 && trend.days.any { it.chartMicros != null })
-                if (hasChart) {
-                    item {
-                        RevenueChart(
-                            modifier = Modifier.testTag("stats-chart"),
+                val lines = state.metrics?.available == true
+                if (hasChart || !history) {
+                    item(key = "visualization") {
+                        StatisticsVisualization(
                             state = state,
+                            hasChart = hasChart,
+                            history = history,
                             onMonthSelected = onMonthSelected,
+                            onShowTrendChanged = onShowTrendChanged,
+                            onShowBreakdownChanged = onShowBreakdownChanged,
+                            onCompareMetrics = onCompareMetrics,
+                            onCountChanged = onCountChanged,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = state.showTrend,
-                                enabled = (state.monthlyTrend ?: trend).averageMicros != null,
-                                onClick = { onShowTrendChanged(!state.showTrend) },
-                                label = { Text(text = stringResource(R.string.stats_average)) },
-                            )
-                            if (!history) {
-                                FilterChip(
-                                    selected = state.showBreakdown,
-                                    modifier = Modifier.testTag("stats-breakdown"),
-                                    onClick = { onShowBreakdownChanged(!state.showBreakdown) },
-                                    label = { Text(text = stringResource(R.string.stats_breakdown)) },
-                                )
-                            }
-                        }
                     }
                 }
                 // Daily history reveals contributors inside each date, never ahead of the dates.
-                if (!history && (!hasChart || state.showBreakdown)) {
+                if (!history && !lines && (!hasChart || state.showBreakdown)) {
                     item {
                         StatisticsBreakdownSelector(
                             selectedDimension = state.breakdownDimension,
@@ -341,6 +336,76 @@ private fun StatsPaneImpl(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StatisticsVisualization(
+    state: StatsUiState,
+    hasChart: Boolean,
+    history: Boolean,
+    onMonthSelected: (Long) -> Unit,
+    onShowTrendChanged: (Boolean) -> Unit,
+    onShowBreakdownChanged: (Boolean) -> Unit,
+    onCompareMetrics: (Boolean) -> Unit,
+    onCountChanged: (ReportMetric) -> Unit,
+) {
+    val metrics = state.metrics
+    val lines = metrics?.available == true
+    if (!lines && hasChart) {
+        RevenueChart(
+            modifier = Modifier.testTag("stats-chart"),
+            state = state,
+            onMonthSelected = onMonthSelected,
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!lines && hasChart) {
+            FilterChip(
+                selected = state.showTrend,
+                enabled = (state.monthlyTrend ?: state.trend)?.averageMicros != null,
+                onClick = { onShowTrendChanged(!state.showTrend) },
+                label = { Text(text = stringResource(R.string.stats_average)) },
+            )
+            if (!history) {
+                FilterChip(
+                    selected = state.showBreakdown,
+                    modifier = Modifier.testTag("stats-breakdown"),
+                    onClick = { onShowBreakdownChanged(!state.showBreakdown) },
+                    label = { Text(text = stringResource(R.string.stats_breakdown)) },
+                )
+            }
+        }
+        if (lines) {
+            OutlinedButton(
+                modifier = Modifier.testTag("stats-metrics"),
+                onClick = { onCompareMetrics(false) },
+            ) {
+                Text(text = stringResource(R.string.stats_bars))
+            }
+        } else if (!history) {
+            FilterChip(
+                selected = metrics != null,
+                modifier = Modifier.testTag("stats-metrics"),
+                onClick = { onCompareMetrics(metrics == null) },
+                label = { Text(text = stringResource(R.string.stats_compare_metrics)) },
+            )
+        }
+    }
+    if (metrics != null && lines) {
+        MetricChart(
+            model = metrics,
+            period = state.period,
+            currency = state.currencyCode,
+            monthly = state.monthlyTrend != null,
+            onCountChanged = onCountChanged,
+        )
+    } else if (metrics != null) {
+        Text(
+            text = stringResource(R.string.stats_metrics_unavailable),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("stats-metrics-unavailable"),
+        )
     }
 }
 
@@ -676,6 +741,8 @@ private fun StatsPanePreview() {
             onPreviousPeriod = {},
             onNextPeriod = {},
             onShowTrendChanged = {},
+            onCompareMetrics = {},
+            onCountChanged = {},
             onShowBreakdownChanged = {},
             onBreakdownDimensionSelected = {},
             onRefresh = {},

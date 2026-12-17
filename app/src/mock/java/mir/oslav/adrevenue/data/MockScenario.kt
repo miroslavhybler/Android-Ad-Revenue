@@ -25,6 +25,10 @@ class MockScenario @Inject constructor() : PublisherClock, NetworkMonitor {
     @Volatile var multiplePublishers = false
     @Volatile var detailDeltaMicros = 0L
     @Volatile var omitDay: Int? = null // Number of calendar days before today.
+    @Volatile var omitRequestsDay: Int? = null // Calendar days before the fixed March 11 anchor.
+    @Volatile var legacyRequests = false
+    @Volatile var zeroImpressions = false
+    @Volatile var metricExample = false
     @Volatile var sparseApp = false
     @Volatile var reverseEarnings = false
     @Volatile var weeklyChanges = false

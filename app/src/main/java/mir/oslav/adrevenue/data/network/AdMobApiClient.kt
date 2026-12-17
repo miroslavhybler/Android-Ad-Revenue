@@ -211,6 +211,8 @@ class AdMobApiClient @Inject constructor(
                     appId = appId,
                     estimatedEarningsMicros = metricValues["ESTIMATED_EARNINGS"].asObjectOrNull()
                         ?.asLongValue(),
+                    adRequests = metricValues["AD_REQUESTS"].asObjectOrNull()
+                        ?.stringValue("integerValue")?.toLongOrNull()?.takeIf { it >= 0L },
                     impressions = metricValues["IMPRESSIONS"].asObjectOrNull()?.asLongValue(),
                     clicks = metricValues["CLICKS"].asObjectOrNull()?.asLongValue(),
                     matchRate = metricValues["MATCH_RATE"].asObjectOrNull()?.asDoubleValue(),
@@ -379,8 +381,8 @@ private data class AdMobAccountDto(
 
 @Keep
 @Serializable
-private data class NetworkReportRequest(
-    val reportSpec: NetworkReportSpec,
+internal class NetworkReportRequest private constructor(
+    private val reportSpec: NetworkReportSpec,
 ) {
     companion object {
         fun lastThirtyDays(reportingTimeZone: String): NetworkReportRequest {

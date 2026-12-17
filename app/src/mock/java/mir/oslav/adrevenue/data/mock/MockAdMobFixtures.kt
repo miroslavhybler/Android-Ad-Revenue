@@ -41,8 +41,33 @@ object MockAdMobFixtures {
     // $88 on 110,000 impressions and $100 on 100,000 impressions respectively.
     private val cents = listOf(834, 1184, 1318, 1567, 1037, 1363, 1014, 1317, 1536, 1411, 1308, 1629, 1425, 1363, 1328)
     private val hundreds = listOf(97, 147, 164, 169, 141, 161, 153, 165, 150, 146, 134, 144, 139, 145, 142)
+    private val requests = listOf(
+        13_050L,
+        19_325L, 21_875L, 20_600L, 17_140L, 21_045L, 18_532L, 20_300L,
+        18_800L, 19_090L, 17_835L, 19_765L, 18_070L, 18_740L, 18_260L,
+    )
 
-    // Two-app fixture in the same date order. Trail Notes earns $65 after $60,
+    // March 4–10, 2026 in the USD publisher's calendar. Vary the first app's share
+    // of earnings and traffic separately so its trend and eCPM differ from the account.
+    private data class MetricDay(
+        val cents: Int,
+        val requests: Long,
+        val impressions: Long,
+        val firstEarningsPercent: Int,
+        val firstTrafficPercent: Int,
+    )
+
+    private val metricWeek = listOf(
+        MetricDay(1_000, 12_500, 10_000, 51, 60),
+        MetricDay(1_026, 13_125, 10_800, 52, 58),
+        MetricDay(1_035, 14_625, 11_500, 54, 57),
+        MetricDay(945, 13_750, 10_500, 55, 55),
+        MetricDay(935, 14_375, 11_000, 58, 53),
+        MetricDay(920, 15_000, 11_500, 59, 52),
+        MetricDay(880, 15_625, 11_000, 60, 44),
+    )
+
+    // Two-app fixture indexed like cents. Trail Notes earns $65 after $60,
     // leaving Focus Timer $23 after $40. Preserve the account readings on every date.
     private val firstAppCents = listOf(
         556,
@@ -86,13 +111,21 @@ object MockAdMobFixtures {
                 val ordinal = dayNumber(date)
                 val ago = (today - ordinal).toInt()
                 if (ago != scenario.omitDay) {
-                    val index = Math.floorMod((anchorDay - ordinal).toInt(), cents.size)
+                    val daysBeforeAnchor = (anchorDay - ordinal).toInt()
+                    val index = Math.floorMod(daysBeforeAnchor, cents.size)
+                    val example = if (scenario.metricExample && account == MockAdMobFixtures.account) {
+                        metricWeek.getOrNull(metricWeek.size - daysBeforeAnchor)
+                    } else null
                     val scale = if (account == secondAccount) 2L else 1L
                     val daily = AdMobReportRow(
                         dateEpochMillis = date,
                         dateLabel = label.format(day.time),
-                        estimatedEarningsMicros = cents[index] * 10_000L * scale,
-                        impressions = hundreds[index] * 100L * scale,
+                        estimatedEarningsMicros = (example?.cents ?: cents[index]) * 10_000L * scale,
+                        adRequests = if (scenario.legacyRequests || daysBeforeAnchor == scenario.omitRequestsDay) {
+                            null
+                        } else (example?.requests ?: requests[index]) * scale,
+                        impressions = if (scenario.zeroImpressions) 0L
+                            else (example?.impressions ?: (hundreds[index] * 100L)) * scale,
                         clicks = hundreds[index] * scale,
                         matchRate = 0.95,
                         impressionRpmMicros = null,
@@ -102,6 +135,7 @@ object MockAdMobFixtures {
                         apps = if (scenario.reverseEarnings) apps.asReversed() else apps,
                         skipFirst = scenario.sparseApp && ago % 2 != 0,
                         zeroFirst = scenario.zeroApp,
+                        example = example,
                         weights = if (scenario.weeklyChanges && apps.size == 2) {
                             val first = firstAppCents[index]
                             listOf(first, cents[index] - first)
@@ -120,6 +154,7 @@ object MockAdMobFixtures {
                         add(
                             daily.copy(
                                 estimatedEarningsMicros = detail.sumOf { requireNotNull(it.estimatedEarningsMicros) },
+                                adRequests = daily.adRequests?.let { detail.sumOf { requireNotNull(it.adRequests) } },
                                 impressions = detail.sumOf { requireNotNull(it.impressions) },
                                 clicks = detail.sumOf { requireNotNull(it.clicks) },
                             ).withEcpm(),
@@ -143,31 +178,46 @@ object MockAdMobFixtures {
         apps: List<AdMobApp>,
         skipFirst: Boolean,
         zeroFirst: Boolean,
+        example: MetricDay?,
         weights: List<Int>,
     ): List<AdMobReportRow> = buildList {
-        val total = weights.sum() * 10
-        var position = 0
-        apps.forEachIndexed { index, app ->
-            for ((format, weight) in listOf("Banner" to 6, "Rewarded" to 4)) {
-                val next = position + weights[index] * weight
-                // Split cumulative totals so rounding cannot discard micros or impressions.
-                fun share(value: Long) = value * next / total - value * position / total
-                if (index != 0 || !skipFirst) {
-                    add(
-                        daily.copy(
-                            appName = app.displayName,
-                            appId = app.appId,
-                            adFormat = format,
-                            adUnitId = "${app.appId}/$format",
-                            adUnitName = "${app.displayName} $format",
-                            estimatedEarningsMicros = if (index == 0 && zeroFirst) 0L
-                                else share(requireNotNull(daily.estimatedEarningsMicros)),
-                            impressions = share(requireNotNull(daily.impressions)),
-                            clicks = share(requireNotNull(daily.clicks)),
-                        ),
-                    )
+        val formats = listOf("Banner" to 6, "Rewarded" to 4)
+        // Split cumulative totals so rounding cannot discard micros or counts.
+        fun split(value: Long, firstPercent: Int?): List<Long> {
+            val shares = if (firstPercent == null || apps.size < 2) weights else {
+                List(apps.size) { if (it == 0) firstPercent * (apps.size - 1) else 100 - firstPercent }
+            }
+            val total = shares.sum() * formats.sumOf { it.second }
+            var position = 0
+            return shares.flatMap { share ->
+                formats.map { (_, weight) ->
+                    val previous = value * position / total
+                    position += share * weight
+                    value * position / total - previous
                 }
-                position = next
+            }
+        }
+        val earnings = split(requireNotNull(daily.estimatedEarningsMicros), example?.firstEarningsPercent)
+        val impressions = split(requireNotNull(daily.impressions), example?.firstTrafficPercent)
+        val clicks = split(requireNotNull(daily.clicks), example?.firstTrafficPercent)
+        val requests = daily.adRequests?.let { split(it, example?.firstTrafficPercent) }
+        apps.forEachIndexed { index, app ->
+            if (index == 0 && skipFirst) return@forEachIndexed
+            formats.forEachIndexed { offset, (format, _) ->
+                val unit = index * formats.size + offset
+                add(
+                    daily.copy(
+                        appName = app.displayName,
+                        appId = app.appId,
+                        adFormat = format,
+                        adUnitId = "${app.appId}/$format",
+                        adUnitName = "${app.displayName} $format",
+                        estimatedEarningsMicros = if (index == 0 && zeroFirst) 0L else earnings[unit],
+                        adRequests = requests?.get(unit),
+                        impressions = impressions[unit],
+                        clicks = clicks[unit],
+                    ),
+                )
             }
         }
     }

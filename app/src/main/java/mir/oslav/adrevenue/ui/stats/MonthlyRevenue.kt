@@ -38,13 +38,13 @@ internal fun RevenueTrend.monthly(
             earningsMicros = totals.totalMicros,
             partial = !closed || readings.any { it.chartMicros == null },
             impressions = totals.impressions.takeIf { closed },
-            clicks = readings.takeIf { closed && it.all { day -> day.clicks != null } }
-                ?.sumOf { checkNotNull(it.clicks) },
+            clicks = readings.completeCount { day -> day.clicks.takeIf { closed && day.reported } },
             matchRate = null,
             detailMicros = totals.detailMicros,
             mismatch = totals.mismatch,
             missingMetric = totals.missingMetric,
             subtotal = totals.subtotal || (!closed && totals.totalMicros != null),
+            adRequests = readings.completeCount { day -> day.adRequests.takeIf { closed && day.reported } },
         )
     }
     return RevenueTrend(days = months)

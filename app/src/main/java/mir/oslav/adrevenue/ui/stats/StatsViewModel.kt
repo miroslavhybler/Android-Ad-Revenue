@@ -110,6 +110,20 @@ class StatsViewModel @Inject constructor(
         val trend = cachedReport?.let {
             revenueTrend(period = period, report = it.report, appId = selectedPeriod.appId, summaryRows = it.summaryRows)
         }
+        val monthly = if (selectedPeriod.timeRange == StatisticsTimeRange.Year) {
+            trend?.monthly(period, cachedReport.refreshedAtEpochMillis)
+        } else null
+        val metrics = if (selectedPeriod.compareMetrics && trend != null) {
+            metricComparison(
+                trend = monthly ?: trend,
+                period = period,
+                monthly = monthly != null,
+                refreshedAt = minOf(cachedReport.refreshedAtEpochMillis, clock.now()),
+                countMetric = selectedPeriod.countMetric,
+                preferredReference = selectedPeriod.preferredReference,
+            )
+        } else null
+        val lines = metrics?.available == true
         val previous = if (selectedPeriod.compareWeek && operation.comparedPeriod == period && online && message == null) {
             reports.findStatisticsReport(period.previousSevenDays())?.takeUnless { it.refreshFailed }
         } else null
@@ -140,13 +154,12 @@ class StatsViewModel @Inject constructor(
             currencyCode = currencyCode,
             report = cachedReport?.report,
             trend = trend,
-            monthlyTrend = if (selectedPeriod.timeRange == StatisticsTimeRange.Year) {
-                trend?.monthly(period, cachedReport.refreshedAtEpochMillis)
-            } else null,
+            monthlyTrend = monthly,
+            metrics = metrics,
             comparison = comparison,
             refreshedAtEpochMillis = cachedReport?.refreshedAtEpochMillis,
             dailyBreakdown = breakdown,
-            chartBreakdown = breakdown.takeIf { selectedPeriod.showBreakdown && rows.isNotEmpty() },
+            chartBreakdown = breakdown.takeIf { !lines && selectedPeriod.showBreakdown && rows.isNotEmpty() },
             contributions = contributions.map { row ->
                 val appId = row.appId
                 if (appId == null || comparison == null && changes.isEmpty()) row else row.copy(
@@ -155,7 +168,7 @@ class StatsViewModel @Inject constructor(
                     showChange = true,
                 )
             },
-            targetDifferenceMicros = if (selectedPeriod.appId == null && online && message == null &&
+            targetDifferenceMicros = if (!lines && selectedPeriod.appId == null && online && message == null &&
                 cachedReport?.summaryRows != null && trend != null
             ) {
                 snapshot.findRevenueTarget()?.differenceMicros(
@@ -302,6 +315,8 @@ class StatsViewModel @Inject constructor(
         selection.update {
             it.copy(
                 timeRange = timeRange,
+                compareMetrics = false,
+                preferredReference = null,
                 pinnedPeriod = null,
                 relativeOffset = 0,
                 anchorEpochMillis = clock.now(),
@@ -320,9 +335,23 @@ class StatsViewModel @Inject constructor(
             val current = selected.copy(anchorEpochMillis = now)
             val adjacent = current.toPeriod(zone).adjacent(timeRange = current.timeRange, step = step)
             current.copy(
+                preferredReference = null,
                 relativeOffset = 0,
                 pinnedPeriod = adjacent.takeIf { it.offsetFromLatest(current.timeRange, now) < 0 },
             )
+        }
+    }
+
+    fun setCompareMetrics(enabled: Boolean) {
+        selection.update { it.copy(compareMetrics = enabled) }
+    }
+
+    fun selectCountMetric(metric: ReportMetric) {
+        if (metric != ReportMetric.Requests && metric != ReportMetric.Impressions) return
+        val state = uiState.value
+        selection.update { selected ->
+            if (selected.entry != state.entry || !selected.compareMetrics) selected
+            else selected.copy(countMetric = metric, preferredReference = state.metrics?.reference)
         }
     }
 
@@ -493,6 +522,7 @@ data class StatsUiState(
     val report: AdMobNetworkReport? = null,
     val trend: RevenueTrend? = null,
     val monthlyTrend: RevenueTrend? = null,
+    val metrics: MetricComparison? = null,
     val legacySummary: CachedHomeReport? = null,
     val refreshedAtEpochMillis: Long? = null,
     val comparison: WeekComparison? = null,
@@ -527,6 +557,9 @@ private data class StatisticsSelection(
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
     val relativeOffset: Int = 0,
     val anchorEpochMillis: Long,
+    val compareMetrics: Boolean = false,
+    val countMetric: ReportMetric = ReportMetric.Requests,
+    val preferredReference: Long? = null,
     val pinnedPeriod: StatisticsPeriod? = null,
     val refreshGeneration: Long = 0L,
     val showTrend: Boolean = false,

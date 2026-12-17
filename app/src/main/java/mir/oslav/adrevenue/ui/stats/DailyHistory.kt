@@ -80,6 +80,7 @@ internal fun LazyListScope.dailyHistory(
                 val counts = NumberFormat.getIntegerInstance()
                 val rate = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 2 }
                 listOf(
+                    R.string.stats_requests to day.adRequests?.let { counts.format(it) },
                     R.string.home_metric_impressions to day.impressions?.let { counts.format(it) },
                     R.string.home_metric_clicks to day.clicks?.let { counts.format(it) },
                     R.string.home_metric_match_rate to day.matchRate?.let { rate.format(it) },
@@ -127,7 +128,7 @@ internal fun LazyListScope.dailyHistory(
 }
 
 // Keep sub-cent amounts distinguishable from confirmed zero in the expanded breakdown.
-private fun seriesMoneyFormat(currencyCode: String): NumberFormat {
+internal fun seriesMoneyFormat(currencyCode: String): NumberFormat {
     val unit = runCatching { Currency.getInstance(currencyCode) }.getOrNull()
     val format = if (unit == null) NumberFormat.getNumberInstance()
     else NumberFormat.getCurrencyInstance().apply { currency = unit }

@@ -36,4 +36,5 @@ data class AdMobReportRow(
     val adFormat: String? = null,
     val adUnitId: String? = null,
     val adUnitName: String? = null,
+    val adRequests: Long? = null,
 )

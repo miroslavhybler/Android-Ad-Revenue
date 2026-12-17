@@ -27,6 +27,7 @@ class MonthlyRevenueTest {
                 impressions = 1_000L,
                 clicks = 10L,
                 matchRate = null,
+                adRequests = 1_250L,
             )
         },
     )
@@ -50,6 +51,51 @@ class MonthlyRevenueTest {
         assertEquals(old, snapshot.resolveReport(month, null))
         val fresh = saved(month, nextYear + 3)
         assertEquals(fresh, snapshot.copy(statisticsReports = listOf(fresh, source)).resolveReport(month, year))
+    }
+
+    @Test
+    fun monthlyMetrics_useCompletedPublisherMonthsAndSkipProvisionalDates() {
+        val today = date(3, 11)
+        val period = year.copy(endDateEpochMillis = today)
+        val trend = daily.monthly(period = period, refreshedAtEpochMillis = today)
+        val result = metricComparison(trend = trend, period = period, monthly = true, refreshedAt = today)
+        assertEquals(listOf(date(1), date(2)), result.buckets.map { it.date })
+        assertEquals(date(1), result.reference)
+        assertEquals(1, result.latestIndex)
+        assertEquals(38_750L, result.buckets.first().requests)
+        assertEquals(36_250L, result.buckets.last().requests)
+        assertEquals(29_000L, result.buckets.last().impressions)
+        assertEquals(0.0, result.buckets.last().changes[ReportMetric.Ecpm])
+        val cached = metricComparison(trend = trend, period = period, monthly = true, refreshedAt = date(3) - 1)
+        assertEquals(date(1), cached.buckets.single().date)
+        assertFalse(cached.available)
+    }
+
+    @Test
+    fun monthlyMetrics_gapsAndOverflowOnlyBreakAffectedSeries() {
+        val data = RevenueTrend(
+            days = daily.days.map { day ->
+                when (day.dateEpochMillis) {
+                    date(3, 8) -> day.copy(adRequests = null)
+                    date(4, 10) -> day.copy(reported = false, earningsMicros = null, detailMicros = null)
+                    date(5, 1) -> day.copy(adRequests = Long.MAX_VALUE)
+                    date(6, 1) -> day.copy(impressions = Long.MAX_VALUE)
+                    else -> day
+                }
+            },
+        )
+        val months = data.monthly(period = year, refreshedAtEpochMillis = nextYear)
+        val result = metricComparison(trend = months, period = year, monthly = true, refreshedAt = nextYear)
+        assertEquals(12, result.buckets.size)
+        for (month in listOf(3, 5)) {
+            val bucket = result.buckets[month - 1]
+            assertNull(bucket.requests)
+            assertEquals(setOf(ReportMetric.Earnings, ReportMetric.Ecpm), bucket.changes.keys)
+        }
+        assertTrue(result.buckets[3].values.isEmpty())
+        assertNull(result.buckets[5].impressions)
+        assertEquals(setOf(ReportMetric.Earnings, ReportMetric.Requests), result.buckets[5].changes.keys)
+        assertEquals(result.metrics.toSet(), result.buckets[6].changes.keys)
     }
 
     @Test
