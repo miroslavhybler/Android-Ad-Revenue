@@ -180,10 +180,20 @@ class StatsViewModel @Inject constructor(
     }
 
     val uiState = baseUiState
+        .combine(authSession.reconnectRequired) { state, reconnect ->
+            if (!reconnect) state else state.copy(
+                needsAuthorization = false,
+                reconnectRequired = true,
+                message = UiMessage(UiMessageKind.AuthorizationRequired),
+                comparison = null,
+                targetDifferenceMicros = null,
+                contributions = state.contributions.map { it.copy(showChange = false, leading = false, changeMicros = null) },
+            )
+        }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
             initialValue = initialUiState,
         )
 
@@ -228,7 +238,7 @@ class StatsViewModel @Inject constructor(
                         request.accessToken.isNullOrBlank() -> operationState.update {
                             it.copy(
                                 isLoading = it.isAuthorizing,
-                                needsAuthorization = !it.isAuthorizing,
+                                needsAuthorization = !it.isAuthorizing && !authSession.reconnectRequired.value,
                                 message = null,
                             )
                         }
@@ -291,6 +301,14 @@ class StatsViewModel @Inject constructor(
                 if (current.entry == entry) current.copy(anchorEpochMillis = day) else current
             }
         }
+    }
+
+    fun resetSession() {
+        close()
+        standalone = null
+        handledRefresh = 0L
+        selection.value = StatisticsSelection(anchorEpochMillis = clock.now())
+        operationState.value = StatisticsOperationState()
     }
 
     fun close() {
@@ -403,6 +421,9 @@ class StatsViewModel @Inject constructor(
     }
 
     fun accessTokenAvailable(token: String) {
+        if (authSession.reconnectRequired.value) {
+            selection.update { it.copy(refreshGeneration = it.refreshGeneration + 1) }
+        }
         authSession.setAccessToken(accessToken = token)
         operationState.update {
             it.copy(
@@ -470,13 +491,15 @@ class StatsViewModel @Inject constructor(
                     request.period
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
+                    authSession.rejectIfUnauthorized(accessToken, failure)
                     null
                 }
             } else null
             operationState.value = StatisticsOperationState(comparedPeriod = compared)
         } catch (throwable: Throwable) {
             if (throwable is CancellationException) throw throwable
+            authSession.rejectIfUnauthorized(accessToken, throwable)
             operationState.update {
                 it.copy(
                     isLoading = false,
@@ -505,6 +528,7 @@ data class StatisticsEntry(
 )
 
 data class StatsUiState(
+    val reconnectRequired: Boolean = false,
     val entry: StatisticsEntry? = null,
     val appId: String? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
@@ -642,7 +666,7 @@ internal fun CachedAdMobSnapshot.resolveReport(
 
 // Reuse a recent pair on navigation. Explicit refresh always requests both reports.
 internal fun CachedStatisticsReport.isFresh(now: Long): Boolean {
-    if (summaryRows == null || now - refreshedAtEpochMillis !in 0 until REPORT_REUSE_MILLIS) return false
+    if (refreshFailed || summaryRows == null || now - refreshedAtEpochMillis !in 0 until REPORT_REUSE_MILLIS) return false
     val today = calculateStatisticsPeriod(StatisticsTimeRange.Today, 0, now, reportingTimeZone)
     return refreshedAtEpochMillis >= today.startDateEpochMillis
 }

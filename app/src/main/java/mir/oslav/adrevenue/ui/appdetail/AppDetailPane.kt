@@ -12,7 +12,7 @@ fun AppDetailPane(
     onBack: () -> Unit,
     onMonthSelected: (Long) -> Unit,
     entry: StatisticsEntry,
-    onAuthorizationRequested: () -> Unit,
+    onAuthorizationRequested: (interactive: Boolean) -> Unit,
     viewModel: StatsViewModel,
 ) {
     StatsPane(

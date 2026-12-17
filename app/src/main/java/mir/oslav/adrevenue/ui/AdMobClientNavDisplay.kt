@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -22,9 +24,17 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,14 +63,29 @@ fun MainScreen(
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
     statsViewModel: StatsViewModel,
+    onSignOut: () -> Unit,
+    onReauthorize: (String) -> Unit,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
-    onRefreshClick: () -> Unit,
-    onStatisticsAuthorizationRequested: () -> Unit,
+    onRefreshClick: (interactive: Boolean) -> Unit,
+    onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
 ) {
     val authState = authViewModel.uiState.collectAsStateWithLifecycle()
     val homeState = homeViewModel.uiState.collectAsStateWithLifecycle()
     val backStack = rememberNavBackStack(Destination.Auth)
+    var dismissed by rememberSaveable(homeState.value.clearFailed) { mutableStateOf(false) }
+    if (homeState.value.clearFailed && !dismissed) {
+        AlertDialog(
+            onDismissRequest = { dismissed = true },
+            text = { Text(stringResource(R.string.account_clear_failed)) },
+            confirmButton = {
+                TextButton(onClick = onSignOut) { Text(stringResource(R.string.account_retry_clear)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { dismissed = true }) { Text(stringResource(R.string.home_close)) }
+            },
+        )
+    }
 
     LaunchedEffect(key1 = authState.value.shouldShowAuth, key2 = homeState.value.shouldShowHome) {
         when {
@@ -94,6 +119,8 @@ fun MainScreen(
             statsViewModel = statsViewModel,
             onNavigate = backStack::navigate,
             onBack = backStack::navigateBack,
+            onSignOut = onSignOut,
+            onReauthorize = onReauthorize,
             onSignInClick = onSignInClick,
             onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
             onRefreshClick = onRefreshClick,
@@ -101,7 +128,14 @@ fun MainScreen(
         )
     }
 
-    if (authState.value.isRestoring) {
+    if (homeState.value.signingOut) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = stringResource(R.string.account_signing_out),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    } else if (authState.value.isRestoring || (authState.value.shouldShowAuth && currentDestination != Destination.Auth)) {
         // Do not compose AuthPane while the persisted session is being restored.
         // This prevents a signed-in user from seeing a one-frame auth screen.
         Box(modifier = Modifier.fillMaxSize())
@@ -198,10 +232,12 @@ private fun AdMobClientNavDisplay(
     statsViewModel: StatsViewModel,
     onNavigate: (Destination) -> Unit,
     onBack: () -> Unit,
+    onSignOut: () -> Unit,
+    onReauthorize: (String) -> Unit,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
-    onRefreshClick: () -> Unit,
-    onStatisticsAuthorizationRequested: () -> Unit,
+    onRefreshClick: (interactive: Boolean) -> Unit,
+    onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
 ) {
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
 
@@ -279,6 +315,7 @@ private fun AdMobClientNavDisplay(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
                 AuthPane(
+                    onReauthorize = onReauthorize,
                     onNavigate = onNavigate,
                     onSignInClick = onSignInClick,
                     onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
@@ -315,7 +352,7 @@ private fun AdMobClientNavDisplay(
             entry<Destination.Account>(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
-                AccountPane()
+                AccountPane(onSignOut = onSignOut, onReconnect = { onRefreshClick(true) })
             }
 
             entry<Destination.SettingsAndAbout>(

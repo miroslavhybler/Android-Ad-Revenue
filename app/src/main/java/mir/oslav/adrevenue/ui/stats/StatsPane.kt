@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,7 +80,7 @@ import mir.oslav.adrevenue.ui.coverageMessage
 @Composable
 fun StatsPane(
     entry: StatisticsEntry,
-    onAuthorizationRequested: () -> Unit,
+    onAuthorizationRequested: (interactive: Boolean) -> Unit,
     viewModel: StatsViewModel = hiltViewModel(),
     history: Boolean = false,
     appTitle: String? = null,
@@ -98,7 +99,7 @@ fun StatsPane(
     }
     var editTarget by rememberSaveable(state.accountName) { mutableStateOf(false) }
     LaunchedEffect(state.shouldRequestAuthorization, state.period) {
-        if (state.shouldRequestAuthorization) onAuthorizationRequested()
+        if (state.shouldRequestAuthorization) onAuthorizationRequested(false)
     }
 
     StatsPaneImpl(
@@ -116,7 +117,7 @@ fun StatsPane(
         onCountChanged = viewModel::selectCountMetric,
         onShowBreakdownChanged = viewModel::setShowBreakdown,
         onBreakdownDimensionSelected = viewModel::selectBreakdownDimension,
-        onRefresh = viewModel::refresh,
+        onRefresh = if (state.reconnectRequired) ({ onAuthorizationRequested(true) }) else viewModel::refresh,
         onOpenTargetSettings = { editTarget = true },
     )
     if (editTarget) {
@@ -264,6 +265,17 @@ private fun StatsPaneImpl(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "summary") { EarningsSummary(state = state, history = history) }
+                if (state.reconnectRequired) {
+                    item(key = "reconnect") {
+                        TextButton(
+                            modifier = Modifier.testTag("stats-reconnect"),
+                            enabled = state.isOnline && !state.isLoading,
+                            onClick = onRefresh,
+                        ) {
+                            Text(text = stringResource(R.string.account_reconnect))
+                        }
+                    }
+                }
                 val trend = state.trend?.takeUnless { it.empty } ?: return@LazyColumn
                 state.comparison?.let { comparison ->
                     item(key = "comparison") { ComparisonDetails(comparison = comparison, period = state.period, currency = state.currencyCode) }

@@ -10,7 +10,11 @@ interface AdMobAuthClient {
 
     suspend fun signIn(activity: Activity, preferAuthorizedAccounts: Boolean): SignedInUser
 
-    suspend fun requestAdMobAuthorization(activity: Activity): AdMobAuthorizationResult
+    suspend fun requestAdMobAuthorization(
+        activity: Activity,
+        accountId: String? = null,
+        rejectedToken: String? = null,
+    ): AdMobAuthorizationResult
 
     fun readAuthorizationResult(data: Intent): String
 

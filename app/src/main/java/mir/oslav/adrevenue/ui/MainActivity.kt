@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -15,6 +16,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
+import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
@@ -25,42 +27,47 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var authClient: AdMobAuthClient
 
+    @Inject
+    lateinit var authSession: AdMobAuthSession
+
     private val authViewModel: AuthViewModel by viewModels()
     private val homeViewModel: HomeViewModel by viewModels()
     private val statsViewModel: StatsViewModel by viewModels()
 
-    private val signInAuthorizationLauncher = registerForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        handleAuthorizationActivityResult(
-            resultCode = result.resultCode,
-            data = result.data,
-            target = AuthorizationTarget.SignIn,
-        )
+    private var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
+    private var consent: AdMobAuthSession.Resolution? = null
+
+    // A new registry key for each consent request prevents an old result from being
+    // delivered to a different sign-in or refresh, even if the target is the same.
+    private fun registerConsent(attempt: AdMobAuthSession.Resolution): ActivityResultLauncher<IntentSenderRequest> {
+        consent = attempt
+        launcher?.unregister()
+        return activityResultRegistry.register(
+            "admob-consent-" + attempt.id,
+            ActivityResultContracts.StartIntentSenderForResult(),
+        ) { result ->
+            if (authSession.acceptsResolution(attempt)) {
+                handleAuthorizationActivityResult(
+                    resultCode = result.resultCode,
+                    data = result.data,
+                    target = AuthorizationTarget.valueOf(attempt.target),
+                )
+            }
+        }.also { launcher = it }
     }
 
-    private val refreshAuthorizationLauncher = registerForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        handleAuthorizationActivityResult(
-            resultCode = result.resultCode,
-            data = result.data,
-            target = AuthorizationTarget.Refresh,
-        )
-    }
-
-    private val statisticsAuthorizationLauncher = registerForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        handleAuthorizationActivityResult(
-            resultCode = result.resultCode,
-            data = result.data,
-            target = AuthorizationTarget.Statistics,
-        )
+    override fun onDestroy() {
+        launcher?.unregister()
+        val pending = consent
+        if (!isChangingConfigurations && pending != null && authSession.acceptsResolution(pending)) {
+            dispatchAuthorizationCancellation(AuthorizationTarget.valueOf(pending.target))
+        }
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        authSession.resolution?.let { registerConsent(it) }
         enableEdgeToEdge()
         setContent {
             AdRevenueTheme {
@@ -68,6 +75,10 @@ class MainActivity : ComponentActivity() {
                     authViewModel = authViewModel,
                     homeViewModel = homeViewModel,
                     statsViewModel = statsViewModel,
+                    onSignOut = ::signOut,
+                    onReauthorize = { id ->
+                        lifecycleScope.launch { requestAdMobAuthorization(AuthorizationTarget.SignIn, id) }
+                    },
                     onSignInClick = ::startSignIn,
                     onUseAnotherGoogleAccountClick = ::useAnotherGoogleAccount,
                     onRefreshClick = ::requestRefreshAuthorization,
@@ -87,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 )
             }.onSuccess { signedInUser ->
                 authViewModel.googleAccountSelected(signedInUser = signedInUser)
-                requestAdMobAuthorization(target = AuthorizationTarget.SignIn)
+                requestAdMobAuthorization(AuthorizationTarget.SignIn, signedInUser.id)
             }.onFailure { throwable ->
                 if (throwable.isUserCancellation()) {
                     authViewModel.signInCanceled()
@@ -98,50 +109,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestRefreshAuthorization() {
+    private fun requestRefreshAuthorization(interactive: Boolean) {
+        if (authSession.authorizing.value) return
         homeViewModel.authorizationStartedForRefresh()
         lifecycleScope.launch {
-            requestAdMobAuthorization(target = AuthorizationTarget.Refresh)
+            requestAdMobAuthorization(target = AuthorizationTarget.Refresh, interactive = interactive)
         }
     }
 
-    private fun requestStatisticsAuthorization() {
+    private fun requestStatisticsAuthorization(interactive: Boolean) {
+        if (authSession.authorizing.value) return
         statsViewModel.authorizationStarted()
         lifecycleScope.launch {
-            requestAdMobAuthorization(target = AuthorizationTarget.Statistics)
+            requestAdMobAuthorization(target = AuthorizationTarget.Statistics, interactive = interactive)
         }
     }
 
-    private suspend fun requestAdMobAuthorization(target: AuthorizationTarget) {
-        runCatching {
-            authClient.requestAdMobAuthorization(this@MainActivity)
-        }.onSuccess { authorizationResult ->
-            when (authorizationResult) {
-                is AdMobAuthorizationResult.AccessToken -> {
-                    handleAccessToken(
-                        accessToken = authorizationResult.value,
-                        target = target,
-                    )
-                }
-
+    private suspend fun requestAdMobAuthorization(
+        target: AuthorizationTarget,
+        accountId: String? = homeViewModel.uiState.value.snapshot.signedInUser?.id,
+        interactive: Boolean = true,
+    ) {
+        val attempt = authSession.begin() ?: return
+        try {
+            val result = authClient.requestAdMobAuthorization(this, accountId, authSession.rejectedToken)
+            if (!authSession.isActive(attempt)) return
+            when (result) {
+                is AdMobAuthorizationResult.AccessToken -> handleAccessToken(result.value, target)
                 is AdMobAuthorizationResult.ResolutionRequired -> {
-                    val request = IntentSenderRequest.Builder(
-                        authorizationResult.pendingIntent.intentSender,
-                    ).build()
-                    when (target) {
-                        AuthorizationTarget.SignIn -> signInAuthorizationLauncher.launch( input=request)
-                        AuthorizationTarget.Refresh -> refreshAuthorizationLauncher.launch( input=request)
-                        AuthorizationTarget.Statistics -> statisticsAuthorizationLauncher.launch(
-                         input=    request
-                        )
+                    // A background retry can obtain a token silently. Only a user action
+                    // may launch consent, including after a cold restart.
+                    if (!interactive) {
+                        dispatchAuthorizationCancellation(target)
+                        return
                     }
+                    val request = IntentSenderRequest.Builder(result.pendingIntent.intentSender).build()
+                    registerConsent(authSession.awaitResolution(attempt, target.name)).launch(request)
                 }
             }
-        }.onFailure { throwable ->
-            dispatchAuthorizationFailure(
-                throwable = throwable,
-                target = target,
-            )
+        } catch (failure: Exception) {
+            if (authSession.isActive(attempt)) dispatchAuthorizationFailure(failure, target)
         }
     }
 
@@ -190,6 +197,7 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        finishFailedAttempt(target, failed = true)
         when (target) {
             AuthorizationTarget.SignIn -> authViewModel.authorizationFailed(throwable = throwable)
             AuthorizationTarget.Refresh -> homeViewModel.authorizationFailed(throwable = throwable)
@@ -197,7 +205,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun finishFailedAttempt(target: AuthorizationTarget, failed: Boolean = false) {
+        if (target == AuthorizationTarget.SignIn) authSession.clear() else authSession.authorizationFailed(failed)
+    }
+
     private fun dispatchAuthorizationCancellation(target: AuthorizationTarget) {
+        finishFailedAttempt(target)
         when (target) {
             AuthorizationTarget.SignIn -> authViewModel.signInCanceled()
             AuthorizationTarget.Refresh -> homeViewModel.authorizationFailed(
@@ -219,12 +232,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signOut() {
-        lifecycleScope.launch {
-            runCatching {
-                authClient.signOut()
-            }
-            homeViewModel.signOutFinished()
-        }
+        statsViewModel.resetSession()
+        val client = authClient
+        homeViewModel.signOutFinished { client.signOut() }
     }
 }
 

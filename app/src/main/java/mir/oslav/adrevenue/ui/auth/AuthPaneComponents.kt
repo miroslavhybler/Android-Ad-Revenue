@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,9 +45,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,7 +59,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -259,6 +266,7 @@ internal fun AuthBottomAction(
                         }
 
                         GoogleSignInButton(
+                            modifier = Modifier.testTag("auth-sign-in"),
                             onClick = onSignInClick,
                             enabled = !state.isRestoring &&
                                     state.operation != AuthOperation.SigningIn,
@@ -289,6 +297,7 @@ internal fun AuthBottomAction(
                             } else {
                                 stringResource(id = R.string.auth_continue)
                             },
+                            modifier = Modifier.testTag("auth-continue"),
                             onClick = onContinueClick,
                             enabled = state.selectedAccountName != null &&
                                     state.operation == AuthOperation.Idle,
@@ -488,8 +497,11 @@ private fun FailureMessage(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val error = remember { BringIntoViewRequester() }
+    LaunchedEffect(error) { error.bringIntoView() }
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().bringIntoViewRequester(error)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = AuthCardShape,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -551,7 +563,7 @@ private fun GoogleSignInButton(
     ) {
         Image(
             painter = painterResource(R.drawable.ic_logo_google),
-            contentDescription = stringResource(R.string.auth_google_logo_content_description),
+            contentDescription = null,
             modifier = Modifier.size(40.dp),
         )
         Spacer(modifier = Modifier.width(10.dp))

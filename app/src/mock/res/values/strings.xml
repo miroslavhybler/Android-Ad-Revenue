@@ -1,3 +1,7 @@
 <resources>
     <string name="account_google_account">Demo account</string>
+    <string name="auth_subtitle">Explore sample reports on this device. No Google account is needed.</string>
+    <string name="auth_sign_in">Continue with demo account</string>
+    <string name="auth_use_another_account">Choose a demo account</string>
+    <string name="auth_load_accounts_failed_body">Try again, or choose another demo account.</string>
 </resources>

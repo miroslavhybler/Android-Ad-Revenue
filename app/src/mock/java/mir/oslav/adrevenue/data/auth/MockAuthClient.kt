@@ -2,19 +2,46 @@ package mir.oslav.adrevenue.data.auth
 
 import android.app.Activity
 import android.content.Intent
+import java.io.IOException
 import javax.inject.Inject
-import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
+import kotlinx.coroutines.CancellationException
+import mir.oslav.adrevenue.data.MockScenario
+import mir.oslav.adrevenue.data.model.SignedInUser
 
-class MockAuthClient @Inject constructor() : AdMobAuthClient {
-    override val initialAccessToken = "mock-access-token"
+class MockAuthClient @Inject constructor(
+    private val scenario: MockScenario,
+) : AdMobAuthClient {
+    private var token = scenario.signedInUser?.let { "mock-access-token" }
+    override val initialAccessToken: String? get() = token
+    private var pendingUser: SignedInUser? = null
 
     override suspend fun signIn(activity: Activity, preferAuthorizedAccounts: Boolean) =
-        MockAdMobFixtures.user
+        scenario.selectedUser().also { pendingUser = it }
 
-    override suspend fun requestAdMobAuthorization(activity: Activity) =
-        AdMobAuthorizationResult.AccessToken(initialAccessToken)
+    override suspend fun requestAdMobAuthorization(
+        activity: Activity,
+        accountId: String?,
+        rejectedToken: String?,
+    ): AdMobAuthorizationResult {
+        val attempt = scenario.recordAuthorization()
+        val user = pendingUser ?: scenario.signedInUser
+        pendingUser = null
+        if (scenario.cancelAuthorization || user == null || (accountId != null && accountId != user.id)) {
+            throw CancellationException()
+        }
+        scenario.consentRequest?.let { return AdMobAuthorizationResult.ResolutionRequired(it) }
+        if (scenario.failAuthorization) throw IOException()
+        if (user != scenario.signedInUser) scenario.saveSession(user)
+        val authorized = token?.takeUnless { it == rejectedToken } ?: "mock-access-token-$attempt"
+        token = authorized
+        return AdMobAuthorizationResult.AccessToken(authorized)
+    }
 
-    override fun readAuthorizationResult(data: Intent) = initialAccessToken
+    override fun readAuthorizationResult(data: Intent) = checkNotNull(token)
 
-    override suspend fun signOut() = Unit
+    override suspend fun signOut() {
+        pendingUser = null
+        token = null
+        scenario.saveSession(null)
+    }
 }

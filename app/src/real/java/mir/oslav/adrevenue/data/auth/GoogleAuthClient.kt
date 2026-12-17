@@ -1,5 +1,6 @@
 package mir.oslav.adrevenue.data.auth
 
+import android.accounts.Account
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -81,13 +83,23 @@ class GoogleAuthClient @Inject constructor(
         throw IllegalStateException("Google sign-in returned an unsupported credential.")
     }
 
-    override suspend fun requestAdMobAuthorization(activity: Activity): AdMobAuthorizationResult {
+    override suspend fun requestAdMobAuthorization(
+        activity: Activity,
+        accountId: String?,
+        rejectedToken: String?,
+    ): AdMobAuthorizationResult {
+        val client = Identity.getAuthorizationClient(activity)
+        if (rejectedToken != null) {
+            client.clearToken(ClearTokenRequest.builder().setToken(rejectedToken).build()).await()
+        }
         val authorizationRequest = AuthorizationRequest.builder()
+            .apply {
+                if (!accountId.isNullOrBlank()) setAccount(Account(accountId, "com.google"))
+            }
             .setRequestedScopes(listOf(Scope(AdMobApiConstants.ReadonlyScope)))
             .build()
 
-        val authorizationResult = Identity.getAuthorizationClient(activity)
-            .authorize(authorizationRequest)
+        val authorizationResult = client.authorize(authorizationRequest)
             .await()
 
         if (authorizationResult.hasResolution()) {

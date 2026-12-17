@@ -40,6 +40,7 @@ fun AuthPane(
     onNavigate: (Destination) -> Unit,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
+    onReauthorize: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AuthViewModel = hiltViewModel(),
 ) {
@@ -57,8 +58,8 @@ fun AuthPane(
         state = state.value,
         onSignInClick = onSignInClick,
         onAccountSelected = viewModel::selectAccount,
-        onContinueClick = viewModel::continueToDashboard,
-        onRetryClick = viewModel::retryAccountLoading,
+        onContinueClick = { viewModel.continueToDashboard()?.let(onReauthorize) },
+        onRetryClick = { viewModel.retryAccountLoading()?.let(onReauthorize) },
         onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
         modifier = modifier,
     )
@@ -100,12 +101,7 @@ private fun AuthPaneImpl(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(
-                        start = 20.dp,
-                        top = 28.dp,
-                        end = 20.dp,
-                        bottom = 32.dp,
-                    ),
+                    .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(
@@ -123,9 +119,13 @@ private fun AuthPaneImpl(
                     },
                     label = "auth-step",
                 ) { step ->
+                    val content = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 28.dp, bottom = 32.dp)
                     when (step) {
-                        AuthStep.SignIn -> SignInStep(state = state)
+                        AuthStep.SignIn -> SignInStep(modifier = content, state = state)
                         AuthStep.AccountSelection -> AccountSelectionStep(
+                            modifier = content,
                             state = state,
                             onAccountSelected = onAccountSelected,
                             onRetryClick = onRetryClick,

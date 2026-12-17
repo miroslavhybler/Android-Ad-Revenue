@@ -1,17 +1,73 @@
 package mir.oslav.adrevenue.data
 
+import android.content.Context
+import android.content.SharedPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
+import mir.oslav.adrevenue.data.model.SignedInUser
+
+private const val MOCK_IDENTITY = "identity"
+private const val SIGNED_OUT = "signed-out"
+private const val STUDIO = "studio"
 
 /** Per-application inputs for unattended mock journeys. All switches default to complete data. */
 @Singleton
-class MockScenario @Inject constructor() : PublisherClock, NetworkMonitor {
+class MockScenario private constructor(
+    private val preferences: SharedPreferences?,
+) : PublisherClock, NetworkMonitor {
+    // Plain JVM fixtures are independent. Only the installed mock app remembers a session.
+    constructor() : this(null)
+
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(
+        context.getSharedPreferences("mock-session", Context.MODE_PRIVATE),
+    )
+
+    private val studio = SignedInUser(id = "studio@example.com", displayName = "Studio")
+    @Volatile
+    internal var signedInUser = when (preferences?.getString(MOCK_IDENTITY, null)) {
+        SIGNED_OUT -> null
+        STUDIO -> studio
+        else -> MockAdMobFixtures.user
+    }
+        private set
+
+    @Volatile var secondUser = signedInUser == studio
+    @Volatile var expiredAuthorization = false
+    @Volatile var expiredDiscovery = false
+    @Volatile var expiredSelection = false
+    @Volatile var consentRequest: android.app.PendingIntent? = null
+    @Volatile var cancelAuthorization = false
+    @Volatile var failAuthorization = false
+    private val attempts = AtomicInteger()
+    val authorizationAttempts: Int get() = attempts.get()
+
+    internal fun recordAuthorization() = attempts.incrementAndGet()
+    internal fun selectedUser() = if (secondUser) studio else MockAdMobFixtures.user
+
+    internal suspend fun saveSession(user: SignedInUser?) {
+        // This marker contains no credentials. Default to the developer only on a fresh install.
+        val marker = when (user) {
+            null -> SIGNED_OUT
+            studio -> STUDIO
+            else -> null
+        }
+        if (preferences != null) withContext(Dispatchers.IO) {
+            check(preferences.edit().putString(MOCK_IDENTITY, marker).commit())
+        }
+        signedInUser = user
+    }
+
     private val time = MutableStateFlow(MockAdMobFixtures.anchorMillis)
     var nowMillis: Long
         get() = time.value

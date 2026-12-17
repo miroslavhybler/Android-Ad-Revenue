@@ -407,10 +407,37 @@ class HomeRepositoryTest {
         assertTrue(repository.snapshot.value.apps.isEmpty())
     }
 
+    @Test
+    fun failedRemovalAndOverwritePreventRestoreEvenAfterRestart() = runBlocking {
+        val store = MemoryPreferences()
+        val marker = java.io.File.createTempFile("sign-out", ".pending")
+        fun disk() = PersistentAdMobCache(store, AppJson.Json, marker)
+        val original = disk()
+        val saved = CachedAdMobSnapshot(signedInUser = MockAdMobFixtures.user)
+        try {
+            original.write(saved)
+            store.readOnly = true
+            val subject = AdMobRepository(backend, original, scenario)
+            assertTrue(runCatching { subject.signOut() }.exceptionOrNull() is IOException)
+            assertNull(subject.snapshot.value.signedInUser)
+            assertNull(original.read().signedInUser)
+            assertNull(disk().read().signedInUser)
+            store.readOnly = false
+            assertNull(disk().read().signedInUser)
+            assertFalse(marker.exists())
+            disk().write(saved)
+            assertEquals(saved, disk().read())
+        } finally {
+            marker.delete()
+        }
+    }
+
     private class MemoryPreferences : DataStore<Preferences> {
+        var readOnly = false
         override val data = MutableStateFlow(emptyPreferences())
 
         override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+            if (readOnly) throw IOException("Read only")
             data.value = transform(data.value)
             return data.value
         }

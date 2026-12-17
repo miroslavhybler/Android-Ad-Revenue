@@ -305,8 +305,13 @@ class AdMobRepository @Inject constructor(
 
     suspend fun signOut() = writes.withLock {
         invalidateRequests()
-        cache.clear()
         _snapshot.value = CachedAdMobSnapshot()
+        try {
+            cache.clear()
+        } catch (_: IOException) {
+            // If removal failed, overwrite the saved payload with an empty session.
+            cache.write(CachedAdMobSnapshot())
+        }
     }
 
     private fun invalidateRequests() {

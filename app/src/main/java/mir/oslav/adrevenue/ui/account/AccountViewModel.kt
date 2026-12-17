@@ -4,87 +4,79 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
-import mir.oslav.adrevenue.ui.UiMessage
-import mir.oslav.adrevenue.ui.UiMessageKind
 
 @HiltViewModel
 class AccountViewModel @Inject constructor(
     private val repository: AdMobRepository,
     private val authSession: AdMobAuthSession,
+    networkMonitor: NetworkMonitor,
 ) : ViewModel() {
     private val operationState = MutableStateFlow(AccountOperationState())
+    private val needsAccess = combine(
+        authSession.accessToken,
+        authSession.reconnectRequired,
+    ) { token, required -> token.isNullOrBlank() || required }
 
     val uiState = combine(
         repository.snapshot,
-        authSession.accessToken,
+        networkMonitor.isOnline.catch { emit(false) },
+        needsAccess,
+        authSession.authorizing,
         operationState,
-    ) { snapshot, accessToken, operation ->
+    ) { snapshot, online, needsAccess, authorizing, operation ->
+        val selection = operation.takeIf { it.userId == snapshot.signedInUser?.id }
         AccountUiState(
             snapshot = snapshot,
-            canSelectAccount = !accessToken.isNullOrBlank(),
-            selectingAccountName = operation.selectingAccountName,
-            message = operation.message,
+            isOnline = online,
+            showReconnect = snapshot.signedInUser != null && needsAccess,
+            authorizing = authorizing,
+            isSelectingAccount = selection?.selecting == true,
+            selectionFailed = selection?.failed == true,
         )
+    }.combine(authSession.reconnectFailed) { state, failed ->
+        state.copy(reconnectFailed = failed)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
         initialValue = AccountUiState(),
     )
 
     fun selectAccount(accountName: String) {
-        if (accountName == uiState.value.selectedAccountName || uiState.value.isSelectingAccount) {
-            return
-        }
-
-        val accessToken = authSession.accessToken.value
-        if (accessToken.isNullOrBlank()) {
-            operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization))
-            }
-            return
-        }
+        val state = uiState.value
+        val user = state.signedInUser ?: return
+        if (!state.canSelectAccount || accountName == state.selectedAccountName) return
+        if (repository.snapshot.value.signedInUser != user || operationState.value.selecting) return
+        if (authSession.authorizing.value || authSession.reconnectRequired.value) return
+        val accessToken = authSession.accessToken.value?.takeIf { it.isNotBlank() } ?: return
 
         viewModelScope.launch {
-            operationState.update {
-                it.copy(
-                    selectingAccountName = accountName,
-                    message = null,
-                )
-            }
-
-            runCatching {
+            operationState.value = AccountOperationState(userId = user.id, selecting = true)
+            try {
                 repository.selectAccount(
                     accountName = accountName,
                     accessToken = accessToken,
                 )
-            }.onSuccess {
-                operationState.update {
-                    it.copy(
-                        selectingAccountName = null,
-                        message = null,
-                    )
-                }
-            }.onFailure { throwable ->
-                operationState.update {
-                    it.copy(
-                        selectingAccountName = null,
-                        message = UiMessage.fromThrowable(
-                            throwable = throwable,
-                            fallbackKind = UiMessageKind.RefreshFailed,
-                        ),
-                    )
-                }
+                operationState.value = AccountOperationState()
+            } catch (cancelled: CancellationException) {
+                operationState.value = AccountOperationState()
+                throw cancelled
+            } catch (error: Exception) {
+                val rejected = repository.snapshot.value.signedInUser == user &&
+                    authSession.rejectIfUnauthorized(accessToken, error)
+                operationState.value = AccountOperationState(userId = user.id, failed = !rejected)
             }
         }
     }
@@ -92,9 +84,12 @@ class AccountViewModel @Inject constructor(
 
 data class AccountUiState(
     val snapshot: CachedAdMobSnapshot = CachedAdMobSnapshot(),
-    val canSelectAccount: Boolean = false,
-    val selectingAccountName: String? = null,
-    val message: UiMessage? = null,
+    val isOnline: Boolean = false,
+    val showReconnect: Boolean = false,
+    val reconnectFailed: Boolean = false,
+    val authorizing: Boolean = false,
+    val isSelectingAccount: Boolean = false,
+    val selectionFailed: Boolean = false,
 ) {
     val signedInUser: SignedInUser?
         get() = snapshot.signedInUser
@@ -108,11 +103,12 @@ data class AccountUiState(
     val selectedAccount: AdMobAccount?
         get() = snapshot.selectedAccount
 
-    val isSelectingAccount: Boolean
-        get() = selectingAccountName != null
+    val canSelectAccount: Boolean
+        get() = signedInUser != null && isOnline && !showReconnect && !authorizing && !isSelectingAccount
 }
 
 private data class AccountOperationState(
-    val selectingAccountName: String? = null,
-    val message: UiMessage? = null,
+    val userId: String? = null,
+    val selecting: Boolean = false,
+    val failed: Boolean = false,
 )

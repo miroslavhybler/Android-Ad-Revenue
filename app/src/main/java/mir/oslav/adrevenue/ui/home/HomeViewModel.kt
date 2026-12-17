@@ -8,6 +8,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
@@ -80,6 +82,8 @@ class HomeViewModel @Inject constructor(
         HomeUiState(
             isOnline = online,
             isRefreshing = operation.isRefreshing,
+            signingOut = operation.signingOut,
+            clearFailed = operation.clearFailed,
             message = operation.message.forReport(snapshot.findStatisticsReport(period)),
             snapshot = snapshot,
             period = period,
@@ -92,6 +96,15 @@ class HomeViewModel @Inject constructor(
             partial = result?.partial == true,
             hasReport = result != null,
             report = result,
+        )
+    }.combine(authSession.reconnectRequired) { state, reconnect ->
+        state.copy(
+            reconnectRequired = reconnect,
+            message = when {
+                reconnect -> UiMessage(UiMessageKind.AuthorizationRequired)
+                state.message?.kind == UiMessageKind.AuthorizationFailed -> null
+                else -> state.message
+            },
         )
     }.runningReduce { previous, current ->
         // Only carry the reading order across a pending request, never amounts or dates.
@@ -122,8 +135,9 @@ class HomeViewModel @Inject constructor(
     }
 
     fun needsRefresh(state: HomeUiState): Boolean =
-        authSession.accessToken.value.isNullOrBlank() ||
-            state.snapshot.findStatisticsReport(state.period)?.isFresh(clock.now()) != true
+        !authSession.reconnectRequired.value && !authSession.authorizing.value &&
+            (authSession.accessToken.value.isNullOrBlank() ||
+                state.snapshot.findStatisticsReport(state.period)?.isFresh(clock.now()) != true)
 
     fun authorizationStartedForRefresh() {
         refreshJob?.cancel()
@@ -163,6 +177,7 @@ class HomeViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                authSession.rejectIfUnauthorized(token, failure)
                 operationState.value = HomeOperationState(
                     message = UiMessage.fromThrowable(failure, UiMessageKind.RefreshFailed),
                 )
@@ -191,18 +206,28 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun signOutFinished() {
+    fun signOutFinished(clearCredentials: suspend () -> Unit) {
         refreshJob?.cancel()
         iconJob?.cancel()
         authSession.clear()
+        savedStateHandle.remove<String>("home.publisher")
+        savedStateHandle["home.range"] = HomePeriod.Today
         viewModelScope.launch {
-            repository.signOut()
-            operationState.value = HomeOperationState()
+            operationState.value = HomeOperationState(signingOut = true)
+            // Finishing the activity must not cancel a confirmed local sign-out.
+            withContext(NonCancellable) {
+                val cleared = runCatching { repository.signOut() }.isSuccess
+                withTimeoutOrNull(5_000) { runCatching { clearCredentials() } }
+                operationState.value = HomeOperationState(clearFailed = !cleared)
+            }
         }
     }
 }
 
 data class HomeUiState(
+    val clearFailed: Boolean = false,
+    val reconnectRequired: Boolean = false,
+    val signingOut: Boolean = false,
     val isOnline: Boolean = true,
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
@@ -247,6 +272,8 @@ internal fun homeAppQualifiers(apps: List<AdMobApp>): Map<String, String> {
 }
 
 private data class HomeOperationState(
+    val clearFailed: Boolean = false,
+    val signingOut: Boolean = false,
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
 )

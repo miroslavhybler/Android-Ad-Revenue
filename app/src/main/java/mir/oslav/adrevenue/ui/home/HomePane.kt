@@ -90,7 +90,7 @@ import mir.oslav.adrevenue.ui.stats.formatStatisticsUpdatedAt
 @Composable
 fun HomePane(
     onNavigate: (Destination) -> Unit,
-    onRefreshClick: () -> Unit,
+    onRefreshClick: (interactive: Boolean) -> Unit,
     listState: LazyListState,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -102,7 +102,7 @@ fun HomePane(
         }
     }
     LaunchedEffect(state.selectedAccountName, state.period, state.isOnline) {
-        if (state.shouldShowHome && state.isOnline && viewModel.needsRefresh(state)) onRefreshClick()
+        if (state.shouldShowHome && state.isOnline && viewModel.needsRefresh(state)) onRefreshClick(false)
     }
     HomePaneImpl(
         currentState = state,
@@ -113,7 +113,7 @@ fun HomePane(
             }
             viewModel.selectPeriod(period)
         },
-        onRefresh = onRefreshClick,
+        onRefresh = { onRefreshClick(true) },
         onNavigate = onNavigate,
     )
 }
@@ -193,6 +193,15 @@ private fun HomePaneImpl(
                         onRefresh = onRefresh,
                     )
                     HomeStatus(state = state)
+                    if (state.reconnectRequired) {
+                        TextButton(
+                            modifier = Modifier.testTag("home-reconnect"),
+                            enabled = state.isOnline && !state.isRefreshing,
+                            onClick = onRefresh,
+                        ) {
+                            Text(text = stringResource(R.string.account_reconnect))
+                        }
+                    }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
