@@ -1,5 +1,7 @@
 package mir.oslav.adrevenue.ui.stats
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,7 @@ internal fun LazyListScope.dailyHistory(
         val status = stringResource(if (expanded) R.string.day_expanded else R.string.day_collapsed)
         val missing = stringResource(R.string.day_missing_metric)
         val amount = day.earningsMicros?.let { formatStatisticsMoney(it, currencyCode) }
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).animateContentSize(tween(180))) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("day-" + day.dateEpochMillis)

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
+import mir.oslav.adrevenue.core.normalizeAdMobReportTimeZone
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
@@ -96,6 +97,7 @@ class StatsViewModel @Inject constructor(
             val seriesRows = bySeries.getValue(series.key)
             val appId = seriesRows.first().appId.takeIf { dimension == StatisticsBreakdownDimension.App }
             StatisticsContribution(
+                key = "$dimension:${series.key}",
                 appId = appId,
                 label = series.label,
                 iconUrl = snapshot.appIconUrls[appId],
@@ -168,7 +170,8 @@ class StatsViewModel @Inject constructor(
                     showChange = true,
                 )
             },
-            targetDifferenceMicros = if (!lines && selectedPeriod.appId == null && online && message == null &&
+            // Progress belongs to the report summary. Only the bar plot draws a currency guide.
+            targetDifferenceMicros = if (selectedPeriod.appId == null && online && message == null &&
                 cachedReport?.summaryRows != null && trend != null
             ) {
                 snapshot.findRevenueTarget()?.differenceMicros(
@@ -251,6 +254,16 @@ class StatsViewModel @Inject constructor(
 
     private var standalone: StatisticsSelection? = null
     private val parents = mutableMapOf<StatisticsEntry, StatisticsSelection>()
+    private val previews = mutableMapOf<StatisticsEntry, StatsUiState>()
+
+    // Navigation may compose the parent before committing a predictive Back. Retain
+    // only the entries still on this publisher's stack, and never re-date a snapshot.
+    fun preview(entry: StatisticsEntry): StatsUiState? {
+        val publisher = repository.snapshot.value.selectedAccount ?: return null
+        if (entry.publisher != publisher.name) return null
+        val period = parents[entry]?.copy(anchorEpochMillis = clock.now())?.toPeriod(publisher.reportingTimeZone)
+        return previews[entry]?.takeIf { it.period == period && it.currencyCode == publisher.currencyCode }
+    }
 
     fun monthPeriod(start: Long): StatisticsPeriod? {
         val state = uiState.value
@@ -274,9 +287,15 @@ class StatsViewModel @Inject constructor(
         }
         if (current.entry?.period == null && current.entry != null) standalone = current
         if (standalone?.entry?.publisher != entry.publisher) standalone = null
-        current.entry?.takeIf { it in ancestors }?.let { parents[it] = current }
+        current.entry?.takeIf { it in ancestors && it.publisher == entry.publisher }?.let { parent ->
+            parents[parent] = current
+            uiState.value.takeIf { it.entry == parent && it.accountName == parent.publisher }?.let {
+                previews[parent] = it
+            }
+        }
         val saved = parents.remove(entry) ?: standalone?.takeIf { entry.period == null }
-        parents.keys.retainAll(ancestors.toSet())
+        parents.keys.retainAll(ancestors.filter { it.publisher == entry.publisher }.toSet())
+        previews.keys.retainAll(parents.keys)
         selection.value = saved?.copy(
             anchorEpochMillis = now,
             refreshGeneration = current.refreshGeneration,
@@ -313,6 +332,7 @@ class StatsViewModel @Inject constructor(
 
     fun close() {
         parents.clear()
+        previews.clear()
         isPaneActive.value = false
     }
 
@@ -360,8 +380,8 @@ class StatsViewModel @Inject constructor(
         }
     }
 
-    fun setCompareMetrics(enabled: Boolean) {
-        selection.update { it.copy(compareMetrics = enabled) }
+    fun toggleMetrics() {
+        selection.update { it.copy(compareMetrics = !it.compareMetrics) }
     }
 
     fun selectCountMetric(metric: ReportMetric) {
@@ -373,12 +393,12 @@ class StatsViewModel @Inject constructor(
         }
     }
 
-    fun setShowTrend(showTrend: Boolean) {
-        selection.update { it.copy(showTrend = showTrend) }
+    fun toggleTrend() {
+        selection.update { it.copy(showTrend = !it.showTrend) }
     }
 
-    fun setShowBreakdown(showBreakdown: Boolean) {
-        selection.update { it.copy(showBreakdown = showBreakdown) }
+    fun toggleBreakdown() {
+        selection.update { it.copy(showBreakdown = !it.showBreakdown) }
     }
 
     fun selectBreakdownDimension(dimension: StatisticsBreakdownDimension) {
@@ -479,6 +499,7 @@ class StatsViewModel @Inject constructor(
                 accountName = accountName,
                 startDateEpochMillis = period.startDateEpochMillis,
                 endDateEpochMillis = period.endDateEpochMillis,
+                sourceYear = request.sourceYear?.let { it.startDateEpochMillis..it.endDateEpochMillis },
             )
         }
 
@@ -564,6 +585,7 @@ data class StatsUiState(
 }
 
 data class StatisticsContribution(
+    val key: String,
     val label: String,
     val showChange: Boolean = false,
     val leading: Boolean = false,
@@ -575,7 +597,7 @@ data class StatisticsContribution(
     val appId: String? = null,
 )
 
-private data class StatisticsSelection(
+internal data class StatisticsSelection(
     val entry: StatisticsEntry? = null,
     val appId: String? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
@@ -599,7 +621,7 @@ private data class StatisticsSelection(
         get() = pinnedPeriod?.offsetFromLatest(timeRange, anchorEpochMillis) ?: relativeOffset
 
     fun toPeriod(reportingTimeZone: String): StatisticsPeriod =
-        pinnedPeriod?.takeIf { it.reportingTimeZone == reportingTimeZone }
+        pinnedPeriod?.takeIf { it.reportingTimeZone == normalizeAdMobReportTimeZone(reportingTimeZone) }
             ?: calculateStatisticsPeriod(
                 timeRange = timeRange,
                 periodOffset = relativeOffset,
@@ -651,6 +673,7 @@ internal fun CachedAdMobSnapshot.resolveReport(
     val dates = period.startDateEpochMillis..period.endDateEpochMillis
     val rows = source.report.rows.filter { it.dateEpochMillis in dates }
     return source.copy(
+        refreshFailed = source.refreshFailed || period.startDateEpochMillis in source.failedMonths,
         startDateEpochMillis = dates.first,
         endDateEpochMillis = dates.last,
         summaryRows = source.summaryRows?.filter { it.dateEpochMillis in dates },

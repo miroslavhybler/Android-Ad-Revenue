@@ -374,7 +374,10 @@ class RevenueJourneyTest {
             lateinit var home: HomeViewModel
             launched.onActivity { home = ViewModelProvider(it)[HomeViewModel::class.java] }
             check(home !== initial)
-            until { home.uiState.value.run { hasReport && !isOnline && totalMicros == 8_340_000L } }
+            until {
+                home.uiState.value.run { hasReport && !isOnline && totalMicros == 8_340_000L } &&
+                    compose.onAllNodesWithTag("home-freshness").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("home-freshness").assertTextContains("Saved", substring = true)
             compose.onNodeWithTag("home-amount").assertTextContains("$8.34")
             selectPeriod(HomePeriod.Yesterday)

@@ -100,11 +100,13 @@ class AdMobRepository @Inject constructor(
         accountName: String,
         startDateEpochMillis: Long,
         endDateEpochMillis: Long,
+        sourceYear: LongRange? = null,
     ) = loadReports(
         accessToken = accessToken,
         accountName = accountName,
         period = startDateEpochMillis..endDateEpochMillis,
         refreshDirectory = false,
+        sourceYear = sourceYear,
     )
 
     private suspend fun loadReports(
@@ -112,6 +114,7 @@ class AdMobRepository @Inject constructor(
         accountName: String,
         period: LongRange,
         refreshDirectory: Boolean,
+        sourceYear: LongRange? = null,
     ) {
         require(!period.isEmpty())
         val request = Any()
@@ -150,6 +153,9 @@ class AdMobRepository @Inject constructor(
                     if (_snapshot.value.accounts != accounts) updateAccounts(account, accounts)
                 }
             }
+            // A slow directory request can finish after publisher midnight. Use
+            // the earliest possible report cutoff for freshness and completed days.
+            val refreshed = clock.now()
             val (apps, totals, detail) = coroutineScope {
                 val directory = if (refreshDirectory) async {
                     backend.listApps(accessToken = accessToken, accountName = accountName)
@@ -158,7 +164,6 @@ class AdMobRepository @Inject constructor(
                 val rows = fetch(detail = true)
                 Triple(directory?.await(), summary.await(), rows)
             }
-            val refreshed = clock.now()
             val cached = CachedStatisticsReport(
                 accountName = accountName,
                 startDateEpochMillis = period.first,
@@ -207,18 +212,28 @@ class AdMobRepository @Inject constructor(
             writes.withLock {
                 val current = _snapshot.value
                 if (current.selectedAccount != account || reportRequests[period] !== request) return@withLock
-                val saved = current.statisticsReport(
+                val exact = current.statisticsReport(
                     startDateEpochMillis = period.first,
                     endDateEpochMillis = period.last,
                     allowUnpaired = true,
                     requireAdUnits = false,
-                ) ?: return@withLock
-                if (saved.refreshFailed) return@withLock
+                )
+                // A month can be displayed directly from a Year with no separate
+                // cache entry. Mark only that month, without invalidating its siblings.
+                val year = sourceYear?.takeIf { period.first in it && period.last in it }?.let {
+                    current.statisticsReport(it.first, it.last)?.takeIf { report ->
+                        report.summaryRows != null && (exact == null || report.refreshedAtEpochMillis > exact.refreshedAtEpochMillis)
+                    }
+                }
+                val saved = year ?: exact ?: return@withLock
+                val marked = if (year != null) year.copy(failedMonths = year.failedMonths + period.first)
+                    else saved.copy(refreshFailed = true)
+                if (marked == saved) return@withLock
                 // Leave both readings and their successful update time intact. The next
                 // successful pair clears this flag, including when its timestamp is unchanged.
                 val failed = current.copy(
                     statisticsReports = current.statisticsReports.map {
-                        if (it === saved) it.copy(refreshFailed = true) else it
+                        if (it === saved) marked else it
                     },
                 )
                 _snapshot.value = failed

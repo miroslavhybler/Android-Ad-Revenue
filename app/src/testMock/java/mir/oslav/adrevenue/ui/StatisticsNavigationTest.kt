@@ -1,11 +1,14 @@
 package mir.oslav.adrevenue.ui
 
 import android.os.Looper
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -19,6 +22,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollTo
@@ -29,6 +35,7 @@ import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.EntryPointAccessors
 import mir.oslav.adrevenue.di.MockEntryPoint
 import mir.oslav.adrevenue.ui.home.HomeViewModel
+import mir.oslav.adrevenue.ui.stats.StatisticsBreakdownDimension
 import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
 import mir.oslav.adrevenue.ui.stats.formatStatisticsMoney
@@ -112,6 +119,117 @@ class StatisticsNavigationTest {
         check(dateBounds.bottom <= viewport.top)
         check(dateBounds.top >= menu.bottom || (dateBounds.left >= menu.right && dateBounds.right <= arrow.left))
         top.assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun failedRefreshOfDerivedMonthSurvivesBackUntilSuccessfulRetry() {
+        openStatistics()
+        choose(StatisticsTimeRange.Year)
+        previous.performClick()
+        until { state.periodOffset == -1 && !state.isLoading && state.monthlyTrend?.days?.size == 12 }
+        fun february() {
+            compose.onNodeWithTag("stats-month-picker").performScrollTo().performClick()
+            compose.onNodeWithTag("stats-month-2").performClick()
+            until { state.timeRange == StatisticsTimeRange.Month && !state.isLoading && state.trend?.days?.size == 28 }
+        }
+        february()
+        compose.runOnIdle { stats.setRevenueTarget(300_000_000L, 30) }
+        until { state.targetDifferenceMicros != null }
+        val progress = state.targetDifferenceMicros
+        val saved = state.trend
+        scenario.fail = true
+        val refresh = compose.onNodeWithContentDescription("Refresh statistics")
+        refresh.assertIsEnabled().performClick()
+        until { !state.isLoading && state.message != null }
+        check(state.trend == saved)
+        androidBack()
+        until { !state.isLoading && state.timeRange == StatisticsTimeRange.Year && state.monthlyTrend != null }
+        check(state.message == null)
+        february()
+        until { !state.isLoading && state.message != null }
+        check(state.trend == saved && state.targetDifferenceMicros == null)
+        scenario.fail = false
+        scenario.nowMillis += 60_000
+        refresh.assertIsEnabled().performClick()
+        until { !state.isLoading && state.message == null && state.refreshedAtEpochMillis == scenario.now() }
+        check(state.trend == saved && state.targetDifferenceMicros == progress)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wrappingControlsAndYearKeepTheModeSwitchAnchored() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        compose.activityRule.scenario.recreate()
+        openStatistics()
+        for (range in listOf(StatisticsTimeRange.SevenDays, StatisticsTimeRange.Year)) {
+            if (range == StatisticsTimeRange.Year) {
+                choose(range)
+                previous.performClick()
+                until { state.periodOffset == -1 && !state.isLoading && state.monthlyTrend?.days?.size == 12 }
+            }
+            val mode = compose.onNodeWithTag("stats-metrics").performScrollTo()
+            val before = mode.getUnclippedBoundsInRoot()
+            mode.assertIsDisplayed().performClick()
+            until { state.metrics?.available == true }
+            val after = mode.assertIsDisplayed().getUnclippedBoundsInRoot()
+            check(before.top == after.top && before.left == after.left)
+            mode.performClick()
+            until { state.metrics == null }
+            check(mode.getUnclippedBoundsInRoot() == before)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun immediateRepeatsKeepChartControlsAndFocusAtTheSamePosition() {
+        openStatistics()
+        compose.runOnIdle { stats.setRevenueTarget(300_000_000L, 30) }
+        until { state.targetDifferenceMicros == 18_000_000L }
+        val breakdown = compose.onNodeWithTag("stats-breakdown")
+        val mode = compose.onNodeWithTag("stats-metrics")
+        val chart = compose.onNodeWithTag("stats-chart")
+        val start = chart.getUnclippedBoundsInRoot()
+        val control = breakdown.getUnclippedBoundsInRoot()
+        val toggle = requireNotNull(breakdown.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { repeat(3) { check(toggle()) } }
+        until { state.showBreakdown }
+        check(control == breakdown.getUnclippedBoundsInRoot())
+        check(start == chart.getUnclippedBoundsInRoot())
+
+        // Invoke the same handler twice before recomposition. Reading the last rendered
+        // state rather than the latest selection would apply just one of the taps.
+        compose.runOnIdle { repeat(2) { check(toggle()) } }
+        compose.onNodeWithText("Ad formats").performScrollTo().performClick()
+        until { state.breakdownDimension == StatisticsBreakdownDimension.AdFormat }
+        compose.onNodeWithText("Apps").performClick()
+        until { state.breakdownDimension == StatisticsBreakdownDimension.App }
+        check(state.showBreakdown)
+        check(control == breakdown.getUnclippedBoundsInRoot())
+
+        // Deliver the keyboard-mode notification that an actual DPAD produces.
+        compose.runOnIdle {
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
+                compose.activity.window.decorView.viewTreeObserver,
+                "dispatchOnTouchModeChanged",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            )
+        }
+        mode.performSemanticsAction(SemanticsActions.RequestFocus)
+        mode.assertIsFocused()
+        val bounds = mode.getUnclippedBoundsInRoot()
+        mode.performKeyInput { pressKey(Key.Enter) }
+        until { state.metrics?.available == true }
+        mode.assertIsFocused()
+        compose.onNodeWithTag("stats-target-progress").assertIsDisplayed()
+        compose.onNodeWithTag("stats-chart").assertDoesNotExist()
+        val alternate = mode.getUnclippedBoundsInRoot()
+        check(alternate.top == bounds.top && alternate.left == bounds.left)
+        mode.performKeyInput { pressKey(Key.Enter) }
+        until { state.metrics == null }
+        mode.assertIsFocused()
+        check(state.showBreakdown && bounds == mode.getUnclippedBoundsInRoot())
+        check(chart.getUnclippedBoundsInRoot() == start)
+        total.assertTextContains("$88.00")
     }
 
     @Test

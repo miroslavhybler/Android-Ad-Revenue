@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -61,6 +63,9 @@ import kotlin.math.roundToInt
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 
+/** Shared physical ordering for bars, line points and taps. Date lists stay chronological. */
+internal fun chartSlot(index: Int, count: Int, rtl: Boolean): Int = if (rtl) count - 1 - index else index
+
 /** A single scale and date axis for regular and stacked bars. Missing dates always own a slot. */
 @Composable
 internal fun RevenueChart(
@@ -69,6 +74,7 @@ internal fun RevenueChart(
     onMonthSelected: (Long) -> Unit = {},
 ) {
     val daily = state.trend ?: return
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val year = state.timeRange == StatisticsTimeRange.Year
     val trend = state.monthlyTrend ?: daily
     if (trend.days.isEmpty() || !year && (trend.days.size < 2 || trend.days.none { it.chartMicros != null })) return
@@ -117,9 +123,9 @@ internal fun RevenueChart(
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (year) MonthPicker(months = months, trend = trend, onMonthSelected = onMonthSelected)
         if (year && bars.all { it == null }) {
             Text(text = stringResource(R.string.year_no_complete_month), style = MaterialTheme.typography.bodyMedium)
-            MonthPicker(months = months, trend = trend, onMonthSelected = onMonthSelected)
             return@Column
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -127,7 +133,7 @@ internal fun RevenueChart(
                 labels.forEachIndexed { index, label ->
                     drawText(
                         textLayoutResult = label,
-                        topLeft = Offset(size.width - label.size.width, y(ticks[index], size.height) - textHeight / 2f),
+                        topLeft = Offset(if (rtl) 0f else size.width - label.size.width, y(ticks[index], size.height) - textHeight / 2f),
                     )
                 }
             }
@@ -137,7 +143,7 @@ internal fun RevenueChart(
                 val width = if (year) maxWidth else maxOf(maxWidth, 9.dp * bars.size)
                 val widthPx = with(density) { width.toPx() }
                 val zone = state.period.reportingTimeZone
-                val dateLabels = remember(trend, widthPx, style, measurer, locale, zone, year) {
+                val dateLabels = remember(trend, widthPx, style, measurer, locale, zone, year, rtl) {
                     val short = bars.size <= 7 && widthPx / bars.size < textHeight * 2.6f
                     val pattern = when {
                         year -> "LLL"
@@ -149,11 +155,13 @@ internal fun RevenueChart(
                     }
                     val count = if (year || bars.size <= 7) bars.size else
                         (widthPx / (textHeight * 3.8f)).toInt().coerceIn(2, bars.size)
-                    (0 until count).associate { index ->
+                    // Collision checks run from the physical left edge in either layout.
+                    (0 until count).associate { position ->
+                        val index = chartSlot(position, count, rtl)
                         val slot = if (count == bars.size) index
                             else (index.toFloat() * bars.lastIndex / (count - 1)).roundToInt()
                         val date = Date(trend.days[slot].dateEpochMillis)
-                        slot to measurer.measure(text = format.format(date), style = style)
+                        chartSlot(slot, bars.size, rtl) to measurer.measure(text = format.format(date), style = style)
                     }
                 }
                 val viewport = if (year) Modifier else key(state.accountName, state.appId, state.period) {
@@ -181,7 +189,7 @@ internal fun RevenueChart(
                         )
                     }
                     bars.forEachIndexed { index, bar ->
-                        val center = (index + 0.5f) * step
+                        val center = (chartSlot(index, bars.size, rtl) + 0.5f) * step
                         if (bar == null) return@forEachIndexed
                         if (bar.isZero) {
                             drawCircle(scheme.primary, minOf(3.dp.toPx(), thickness / 2f), Offset(center, zeroY))
@@ -252,7 +260,6 @@ internal fun RevenueChart(
                 dashed = true,
             )
         }
-        if (year) MonthPicker(months = months, trend = trend, onMonthSelected = onMonthSelected)
     }
 }
 

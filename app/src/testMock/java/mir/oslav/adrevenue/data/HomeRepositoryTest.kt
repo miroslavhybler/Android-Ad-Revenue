@@ -27,6 +27,7 @@ import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.AdMobReportRow
+import mir.oslav.adrevenue.ui.stats.isFresh
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,6 +54,34 @@ class HomeRepositoryTest {
             startDateEpochMillis = start,
             endDateEpochMillis = end,
         )
+
+    @Test
+    fun aLateDirectoryCannotMarkAnUnfinishedDayAsFreshAfterMidnight() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val delayed = object : AdMobBackend by backend {
+            override suspend fun listApps(accessToken: String, accountName: String): List<AdMobApp> {
+                started.complete(Unit)
+                resume.await()
+                return backend.listApps(accessToken, accountName)
+            }
+        }
+        val midnight = march(12)
+        scenario.nowMillis = midnight - 1_000L
+        val subject = AdMobRepository(delayed, cache, scenario)
+        val refresh = launch { subject.refreshHome("synthetic", publisher.name, today, today) }
+        started.await()
+        scenario.nowMillis = midnight + 1_000L
+        resume.complete(Unit)
+        refresh.join()
+        val snapshot = cache.read()
+        val pair = snapshot.statisticsReports.single()
+        assertFalse(pair.isFresh(scenario.now()))
+        assertEquals(midnight - 1_000L, pair.refreshedAtEpochMillis)
+        assertEquals(pair.refreshedAtEpochMillis, snapshot.homeReport(today, today)?.refreshedAtEpochMillis)
+        subject.refreshStatisticsReport("synthetic", publisher.name, today, today)
+        assertTrue(cache.read().statisticsReports.single().isFresh(scenario.now()))
+    }
 
     @Test
     fun matchingReportsSurviveRestartAndFailedRefreshWithoutLeakingAcrossPeriods() = runBlocking {

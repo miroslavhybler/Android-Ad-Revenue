@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,17 +31,18 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -88,21 +93,47 @@ fun StatsPane(
     onAppClick: ((String, String) -> Unit)? = null,
     onMonthSelected: (Long) -> Unit = {},
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    // Navigation and report collection can advance on different frames.
-    if (state.entry != entry || state.accountName != entry.publisher) return
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner, entry, state.period.reportingTimeZone) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.trackPublisherDay(entry = entry, zone = state.period.reportingTimeZone)
+    val current by viewModel.uiState.collectAsStateWithLifecycle()
+    // Keep the outgoing list mounted until Navigation saves its scroll state. A
+    // predictive preview can draw this entry, but must not act on the active report.
+    var last by remember(entry) { mutableStateOf(viewModel.preview(entry)) }
+    val active = current.entry == entry && current.accountName == entry.publisher
+    val state = if (active) current else last
+    if (state == null) {
+        // Keep Back usable without rendering the previous report under the new title.
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatisticsTitle(appTitle, history, onBack)
+            }
+        }
+        return
+    }
+    if (active) {
+        SideEffect { last = state }
+        val owner = LocalLifecycleOwner.current
+        LaunchedEffect(owner, entry, state.period.reportingTimeZone) {
+            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.trackPublisherDay(entry = entry, zone = state.period.reportingTimeZone)
+            }
+        }
+        LaunchedEffect(state.shouldRequestAuthorization, state.period) {
+            if (state.shouldRequestAuthorization) onAuthorizationRequested(false)
         }
     }
     var editTarget by rememberSaveable(state.accountName) { mutableStateOf(false) }
-    LaunchedEffect(state.shouldRequestAuthorization, state.period) {
-        if (state.shouldRequestAuthorization) onAuthorizationRequested(false)
-    }
 
     StatsPaneImpl(
+        modifier = if (active) Modifier else Modifier
+            .clearAndSetSemantics {}
+            .onPreviewKeyEvent { true }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                }
+            },
         state = state,
         history = history,
         appTitle = appTitle,
@@ -112,15 +143,15 @@ fun StatsPane(
         onTimeRangeSelected = viewModel::selectTimeRange,
         onPreviousPeriod = viewModel::showPreviousPeriod,
         onNextPeriod = viewModel::showNextPeriod,
-        onShowTrendChanged = viewModel::setShowTrend,
-        onCompareMetrics = viewModel::setCompareMetrics,
+        onShowTrendChanged = viewModel::toggleTrend,
+        onCompareMetrics = viewModel::toggleMetrics,
         onCountChanged = viewModel::selectCountMetric,
-        onShowBreakdownChanged = viewModel::setShowBreakdown,
+        onShowBreakdownChanged = viewModel::toggleBreakdown,
         onBreakdownDimensionSelected = viewModel::selectBreakdownDimension,
         onRefresh = if (state.reconnectRequired) ({ onAuthorizationRequested(true) }) else viewModel::refresh,
         onOpenTargetSettings = { editTarget = true },
     )
-    if (editTarget) {
+    if (active && editTarget) {
         RevenueTargetDialog(
             target = state.revenueTarget,
             currencyCode = state.currencyCode,
@@ -138,18 +169,40 @@ fun StatsPane(
 }
 
 @Composable
+private fun RowScope.StatisticsTitle(appTitle: String?, history: Boolean, onBack: (() -> Unit)?) {
+    if (onBack != null) {
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = stringResource(R.string.navigate_back),
+            )
+        }
+    }
+    Text(
+        text = appTitle ?: stringResource(
+            if (history) R.string.home_open_history else R.string.statistics_title,
+        ),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.weight(1f).padding(start = if (onBack == null) 16.dp else 0.dp),
+        maxLines = if (appTitle == null && !history) 1 else 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
 private fun StatsPaneImpl(
     state: StatsUiState,
     onTimeRangeSelected: (StatisticsTimeRange) -> Unit,
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
-    onShowTrendChanged: (Boolean) -> Unit,
-    onCompareMetrics: (Boolean) -> Unit,
+    onShowTrendChanged: () -> Unit,
+    onCompareMetrics: () -> Unit,
     onCountChanged: (ReportMetric) -> Unit,
-    onShowBreakdownChanged: (Boolean) -> Unit,
+    onShowBreakdownChanged: () -> Unit,
     onBreakdownDimensionSelected: (StatisticsBreakdownDimension) -> Unit,
     onRefresh: () -> Unit,
     onOpenTargetSettings: () -> Unit,
+    modifier: Modifier = Modifier,
     history: Boolean = false,
     appTitle: String? = null,
     onBack: (() -> Unit)? = null,
@@ -190,30 +243,14 @@ private fun StatsPaneImpl(
         }
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         topBar = {
             Column(modifier = Modifier.statusBarsPadding()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = stringResource(R.string.navigate_back),
-                            )
-                        }
-                    }
-                    Text(
-                        text = appTitle ?: stringResource(
-                            if (history) R.string.home_open_history else R.string.statistics_title,
-                        ),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f).padding(start = if (onBack == null) 16.dp else 0.dp),
-                        maxLines = if (appTitle == null && !history) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    StatisticsTitle(appTitle, history, onBack)
                     if (showTop) {
                         IconButton(
                             modifier = Modifier.size(48.dp).testTag("stats-top"),
@@ -285,22 +322,25 @@ private fun StatsPaneImpl(
                 val lines = state.metrics?.available == true
                 if (hasChart || !history) {
                     item(key = "visualization") {
-                        StatisticsVisualization(
-                            state = state,
-                            hasChart = hasChart,
-                            history = history,
-                            onMonthSelected = onMonthSelected,
-                            onShowTrendChanged = onShowTrendChanged,
-                            onShowBreakdownChanged = onShowBreakdownChanged,
-                            onCompareMetrics = onCompareMetrics,
-                            onCountChanged = onCountChanged,
-                        )
+                        Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
+                            StatisticsVisualization(
+                                state = state,
+                                hasChart = hasChart,
+                                history = history,
+                                onMonthSelected = onMonthSelected,
+                                onShowTrendChanged = onShowTrendChanged,
+                                onShowBreakdownChanged = onShowBreakdownChanged,
+                                onCompareMetrics = onCompareMetrics,
+                                onCountChanged = onCountChanged,
+                            )
+                        }
                     }
                 }
                 // Daily history reveals contributors inside each date, never ahead of the dates.
                 if (!history && !lines && (!hasChart || state.showBreakdown)) {
-                    item {
+                    item(key = "breakdown-selector") {
                         StatisticsBreakdownSelector(
+                            modifier = Modifier.animateItem(fadeInSpec = tween(150), placementSpec = null, fadeOutSpec = null),
                             selectedDimension = state.breakdownDimension,
                             onDimensionSelected = onBreakdownDimensionSelected,
                             dimensions = listOf(
@@ -319,10 +359,11 @@ private fun StatsPaneImpl(
                             )
                         }
                     }
-                    items(items = state.contributions) { item ->
+                    items(items = state.contributions, key = { it.key }) { item ->
                         val contribution = item.copy(label = state.breakdownDimension.displayLabel(item.label))
                         val id = contribution.appId
                         ContributionRow(
+                            modifier = Modifier.animateItem(fadeInSpec = tween(150), placementSpec = null, fadeOutSpec = null),
                             contribution = contribution,
                             currencyCode = state.currencyCode,
                             drawLegend = hasChart && state.chartBreakdown != null,
@@ -333,7 +374,7 @@ private fun StatsPaneImpl(
                     }
                 }
                 if (!history) {
-                    item {
+                    item(key = "history-title") {
                         Text(
                             text = stringResource(R.string.home_open_history),
                             style = MaterialTheme.typography.titleMedium,
@@ -357,52 +398,58 @@ private fun StatisticsVisualization(
     hasChart: Boolean,
     history: Boolean,
     onMonthSelected: (Long) -> Unit,
-    onShowTrendChanged: (Boolean) -> Unit,
-    onShowBreakdownChanged: (Boolean) -> Unit,
-    onCompareMetrics: (Boolean) -> Unit,
+    onShowTrendChanged: () -> Unit,
+    onShowBreakdownChanged: () -> Unit,
+    onCompareMetrics: () -> Unit,
     onCountChanged: (ReportMetric) -> Unit,
 ) {
     val metrics = state.metrics
     val lines = metrics?.available == true
-    if (!lines && hasChart) {
-        RevenueChart(
-            modifier = Modifier.testTag("stats-chart"),
-            state = state,
-            onMonthSelected = onMonthSelected,
-        )
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // Keep a single focusable switch mounted in either mode.
+        if (!history) {
+            AssistChip(
+                modifier = Modifier.testTag("stats-metrics"),
+                onClick = onCompareMetrics,
+                label = {
+                    Text(
+                        text = stringResource(
+                            when {
+                                lines -> R.string.stats_bars
+                                metrics != null -> R.string.stats_hide_details
+                                else -> R.string.stats_compare_metrics
+                            },
+                        ),
+                    )
+                },
+            )
+        }
         if (!lines && hasChart) {
             FilterChip(
                 selected = state.showTrend,
                 enabled = (state.monthlyTrend ?: state.trend)?.averageMicros != null,
-                onClick = { onShowTrendChanged(!state.showTrend) },
+                onClick = onShowTrendChanged,
                 label = { Text(text = stringResource(R.string.stats_average)) },
             )
             if (!history) {
                 FilterChip(
                     selected = state.showBreakdown,
                     modifier = Modifier.testTag("stats-breakdown"),
-                    onClick = { onShowBreakdownChanged(!state.showBreakdown) },
+                    onClick = onShowBreakdownChanged,
                     label = { Text(text = stringResource(R.string.stats_breakdown)) },
                 )
             }
         }
-        if (lines) {
-            OutlinedButton(
-                modifier = Modifier.testTag("stats-metrics"),
-                onClick = { onCompareMetrics(false) },
-            ) {
-                Text(text = stringResource(R.string.stats_bars))
-            }
-        } else if (!history) {
-            FilterChip(
-                selected = metrics != null,
-                modifier = Modifier.testTag("stats-metrics"),
-                onClick = { onCompareMetrics(metrics == null) },
-                label = { Text(text = stringResource(R.string.stats_compare_metrics)) },
-            )
-        }
+    }
+    if (!lines && hasChart) {
+        RevenueChart(
+            modifier = Modifier.testTag("stats-chart"),
+            state = state,
+            onMonthSelected = onMonthSelected,
+        )
     }
     if (metrics != null && lines) {
         MetricChart(
@@ -540,6 +587,7 @@ private fun ComparisonDetails(
         modifier = modifier
             .fillMaxWidth()
             .testTag("stats-comparison")
+            .animateContentSize(tween(180))
             .background(colors.secondaryContainer, MaterialTheme.shapes.medium)
             .semantics { stateDescription = status }
             .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }

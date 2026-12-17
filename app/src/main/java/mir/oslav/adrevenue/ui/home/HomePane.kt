@@ -1,5 +1,6 @@
 package mir.oslav.adrevenue.ui.home
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -164,75 +166,80 @@ private fun HomePaneImpl(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
+                item(key = "home-header") {
+                    // Rows changing rank can pass behind the header. Always keep warnings visible.
+                    Column(
+                        modifier = Modifier.fillMaxWidth().zIndex(1f).background(MaterialTheme.colorScheme.background),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Insights,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        TextButton(onClick = { onNavigate(Destination.SettingsAndAbout) }) {
-                            Text(text = stringResource(R.string.home_about))
-                        }
-                    }
-                    EarningsSummary(
-                        state = state,
-                        onPeriodSelected = onPeriodSelected,
-                        onDetails = { showInfo = true },
-                        onRefresh = onRefresh,
-                    )
-                    HomeStatus(state = state)
-                    if (state.reconnectRequired) {
-                        TextButton(
-                            modifier = Modifier.testTag("home-reconnect"),
-                            enabled = state.isOnline && !state.isRefreshing,
-                            onClick = onRefresh,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
                         ) {
-                            Text(text = stringResource(R.string.account_reconnect))
-                        }
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_app_list),
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        TextButton(
-                            modifier = Modifier.testTag("home-history"),
-                            onClick = {
-                                onNavigate(
-                                    Destination.History(
-                                        period = state.period,
-                                        range = state.selection.range,
-                                        offset = state.selection.offset,
-                                    ),
-                                )
-                            },
-                        ) {
-                            Icon(imageVector = Icons.Outlined.History, contentDescription = null)
-                            Text(
-                                text = stringResource(R.string.home_open_history),
-                                modifier = Modifier.padding(start = 6.dp),
+                            Icon(
+                                imageVector = Icons.Outlined.Insights,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp),
                             )
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                modifier = Modifier.weight(1f).semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(onClick = { onNavigate(Destination.SettingsAndAbout) }) {
+                                Text(text = stringResource(R.string.home_about))
+                            }
                         }
-                    }
-                    if (apps.isEmpty() && state.hasReport && !state.isRefreshing) {
-                        Text(text = stringResource(R.string.home_no_apps))
+                        EarningsSummary(
+                            state = state,
+                            onPeriodSelected = onPeriodSelected,
+                            onDetails = { showInfo = true },
+                            onRefresh = onRefresh,
+                        )
+                        HomeStatus(state = state)
+                        if (state.reconnectRequired) {
+                            TextButton(
+                                modifier = Modifier.testTag("home-reconnect"),
+                                enabled = state.isOnline && !state.isRefreshing,
+                                onClick = onRefresh,
+                            ) {
+                                Text(text = stringResource(R.string.account_reconnect))
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_app_list),
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            TextButton(
+                                modifier = Modifier.testTag("home-history"),
+                                onClick = {
+                                    onNavigate(
+                                        Destination.History(
+                                            period = state.period,
+                                            range = state.selection.range,
+                                            offset = state.selection.offset,
+                                        ),
+                                    )
+                                },
+                            ) {
+                                Icon(imageVector = Icons.Outlined.History, contentDescription = null)
+                                Text(
+                                    text = stringResource(R.string.home_open_history),
+                                    modifier = Modifier.padding(start = 6.dp),
+                                )
+                            }
+                        }
+                        if (apps.isEmpty() && state.hasReport && !state.isRefreshing) {
+                            Text(text = stringResource(R.string.home_no_apps))
+                        }
                     }
                 }
                 items(items = apps, key = { app -> app.appId }) { app ->
@@ -240,30 +247,39 @@ private fun HomePaneImpl(
                     val title = if (qualifier != null) {
                         stringResource(R.string.home_distinct_app, app.displayName, qualifier)
                     } else app.displayName
-                    RevenueRow(
-                        app = app,
-                        qualifier = qualifier,
-                        iconUrl = state.snapshot.appIconUrls[app.appId],
-                        amount = state.amounts[app.appId]?.let { micros ->
-                            val amount = formatStatisticsMoney(micros = micros, currencyCode = state.currencyCode)
-                            if (state.report?.partialAppIds?.contains(app.appId) == true) {
-                                stringResource(R.string.day_subtotal, amount)
-                            } else amount
-                        } ?: stringResource(if (state.hasReport) R.string.home_no_data else R.string.home_not_loaded),
-                        onClick = {
-                            onNavigate(
-                                Destination.AppDetail(
-                                    appId = app.appId,
-                                    appName = title,
-                                    period = state.period,
-                                    range = state.selection.range,
-                                    offset = state.selection.offset,
-                                ),
-                            )
-                        },
-                    )
+                    // Only move the keyed app. Amounts and dates switch together with no crossfade.
+                    Column(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = tween(durationMillis = 180),
+                            fadeOutSpec = null,
+                        ).background(MaterialTheme.colorScheme.background),
+                    ) {
+                        RevenueRow(
+                            app = app,
+                            qualifier = qualifier,
+                            iconUrl = state.snapshot.appIconUrls[app.appId],
+                            amount = state.amounts[app.appId]?.let { micros ->
+                                val amount = formatStatisticsMoney(micros = micros, currencyCode = state.currencyCode)
+                                if (state.report?.partialAppIds?.contains(app.appId) == true) {
+                                    stringResource(R.string.day_subtotal, amount)
+                                } else amount
+                            } ?: stringResource(if (state.hasReport) R.string.home_no_data else R.string.home_not_loaded),
+                            onClick = {
+                                onNavigate(
+                                    Destination.AppDetail(
+                                        appId = app.appId,
+                                        appName = title,
+                                        period = state.period,
+                                        range = state.selection.range,
+                                        offset = state.selection.offset,
+                                    ),
+                                )
+                            },
+                        )
+                    }
                 }
-                item {
+                item(key = "home-footer") {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
                         contentAlignment = Alignment.Center,

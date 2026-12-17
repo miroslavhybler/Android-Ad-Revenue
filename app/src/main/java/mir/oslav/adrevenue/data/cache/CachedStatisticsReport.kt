@@ -20,6 +20,8 @@ data class CachedStatisticsReport(
     // Null identifies an older, detail-only snapshot. An empty list is a real empty response.
     val summaryRows: List<AdMobReportRow>? = null,
     val refreshFailed: Boolean = false,
+    // Months opened from this Year that have not refreshed successfully yet.
+    val failedMonths: Set<Long> = emptySet(),
 )
 
 internal fun CachedAdMobSnapshot.statisticsReport(

@@ -19,6 +19,22 @@ class PublisherDayTest {
     ).time
 
     @Test
+    fun previousDayAndPinnedHistoryRespectAnAccountsFallbackZone() {
+        val now = date("2026-03-11")
+        val yesterday = calculateStatisticsPeriod(StatisticsTimeRange.Today, -1, now, zone)
+        val selected = StatisticsSelection(
+            timeRange = StatisticsTimeRange.Today,
+            anchorEpochMillis = now,
+            pinnedPeriod = yesterday,
+        )
+        for (id in listOf("", "Invalid/Zone", " $zone ")) {
+            assertEquals(yesterday, selected.toPeriod(id))
+            assertEquals(yesterday, selected.copy(anchorEpochMillis = date("2026-03-12")).toPeriod(id))
+        }
+        assertEquals("Europe/Prague", selected.toPeriod("Europe/Prague").reportingTimeZone)
+    }
+
+    @Test
     fun dayTrackingWaitsUntilLocalMidnightOnBothDstChanges() {
         for ((start, hours) in listOf("2026-03-08" to 23L, "2026-11-01" to 25L)) {
             val clock = object : PublisherClock {

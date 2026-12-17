@@ -294,7 +294,7 @@ private fun MetricPlot(
                 .pointerInput(count, rtl) {
                     detectTapGestures { point ->
                         val slot = (point.x / size.width * count).toInt().coerceIn(0, count - 1)
-                        selectCurrent(if (rtl) count - 1 - slot else slot)
+                        selectCurrent(chartSlot(slot, count, rtl))
                     }
                 }
                 .onFocusChanged { focused = it.isFocused }
@@ -311,7 +311,7 @@ private fun MetricPlot(
                 .focusable(),
         ) {
             val step = size.width / count
-            fun x(slot: Int): Float = (if (rtl) count - slot - 0.5f else slot + 0.5f) * step
+            fun x(slot: Int): Float = (chartSlot(slot, count, rtl) + 0.5f) * step
             for (tick in model.ticks) {
                 val lineY = y(tick, size.height)
                 drawLine(

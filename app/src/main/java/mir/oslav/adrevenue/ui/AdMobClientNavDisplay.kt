@@ -2,7 +2,9 @@ package mir.oslav.adrevenue.ui
 
 import androidx.annotation.Keep
 import androidx.annotation.StringRes
-import androidx.compose.animation.fadeIn
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
@@ -18,25 +20,33 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -139,8 +149,14 @@ fun MainScreen(
         // Do not compose AuthPane while the persisted session is being restored.
         // This prevents a signed-in user from seeing a one-frame auth screen.
         Box(modifier = Modifier.fillMaxSize())
-    } else if (showPrimaryNavigation) {
+    } else if (currentDestination == Destination.Auth) {
+        content()
+    } else {
+        // Keep the same NavDisplay and its list state when a detail takes over the screen.
         NavigationSuiteScaffold(
+            layoutType = if (showPrimaryNavigation) {
+                NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2())
+            } else NavigationSuiteType.None,
             navigationSuiteItems = {
                 mainNavigationItems.forEach { navigationItem ->
                     item(
@@ -160,8 +176,6 @@ fun MainScreen(
             },
             content = content,
         )
-    } else {
-        content()
     }
 }
 
@@ -240,6 +254,15 @@ private fun AdMobClientNavDisplay(
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
 ) {
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    // Removing the navigation bar gives an outgoing list extra height. Measuring
+    // it in that space would clamp its scroll offset before Navigation saves it.
+    val viewport = remember { PrimaryViewport() }
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+
+    fun backFrom(destination: Destination) {
+        // A toolbar still exiting must not pop the newly exposed screen.
+        if (backStack.lastOrNull() == destination) onBack()
+    }
 
     fun openMonth(start: Long, appName: String? = null, history: Boolean = false) {
         onNavigate(
@@ -275,8 +298,15 @@ private fun AdMobClientNavDisplay(
         backStack = backStack,
         onBack = onBack,
         sceneStrategies = listOf(listDetailStrategy),
+        transitionSpec = {
+            slideInHorizontally(tween(180)) { direction * it / 10 } togetherWith
+                slideOutHorizontally(tween(180)) { -direction * it / 24 }
+        },
+        popTransitionSpec = {
+            EnterTransition.None togetherWith slideOutHorizontally(tween(190)) { direction * it }
+        },
         predictivePopTransitionSpec = {
-            fadeIn() togetherWith slideOutHorizontally { it }
+            EnterTransition.None togetherWith slideOutHorizontally(tween(190)) { direction * it }
         },
         entryProvider = entryProvider {
             entry<Destination.AppDetail> { destination ->
@@ -284,7 +314,7 @@ private fun AdMobClientNavDisplay(
                     entry = destination.statisticsEntry(publisher) ?: return@entry,
                     appName = destination.appName,
                     onMonthSelected = { openMonth(it, appName = destination.appName) },
-                    onBack = onBack,
+                    onBack = { backFrom(destination) },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
                 )
@@ -294,7 +324,7 @@ private fun AdMobClientNavDisplay(
                     entry = destination.statisticsEntry(publisher) ?: return@entry,
                     history = true,
                     onMonthSelected = { openMonth(it, history = true) },
-                    onBack = onBack,
+                    onBack = { backFrom(destination) },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
                 )
@@ -306,7 +336,7 @@ private fun AdMobClientNavDisplay(
                     appTitle = destination.appName,
                     onAppClick = if (destination.appId == null && !destination.history) ::openApp else null,
                     onMonthSelected = { openMonth(it, destination.appName, destination.history) },
-                    onBack = onBack,
+                    onBack = { backFrom(destination) },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
                 )
@@ -326,26 +356,30 @@ private fun AdMobClientNavDisplay(
             entry<Destination.Home>(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
-                HomePane(
-                    listState = homeList,
-                    onNavigate = onNavigate,
-                    onRefreshClick = onRefreshClick,
-                    viewModel = homeViewModel,
-                )
+                Box(viewport.modifier(backStack)) {
+                    HomePane(
+                        listState = homeList,
+                        onNavigate = onNavigate,
+                        onRefreshClick = onRefreshClick,
+                        viewModel = homeViewModel,
+                    )
+                }
             }
 
             entry<Destination.Statistics>(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
                 val entry = Destination.Statistics.statisticsEntry(publisher) ?: return@entry
-                statisticsState.SaveableStateProvider(entry.publisher) {
-                    StatsPane(
-                        entry = entry,
-                        onAppClick = ::openApp,
-                        onMonthSelected = { openMonth(it) },
-                        onAuthorizationRequested = onStatisticsAuthorizationRequested,
-                        viewModel = statsViewModel,
-                    )
+                Box(viewport.modifier(backStack)) {
+                    statisticsState.SaveableStateProvider(entry.publisher) {
+                        StatsPane(
+                            entry = entry,
+                            onAppClick = ::openApp,
+                            onMonthSelected = { openMonth(it) },
+                            onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                            viewModel = statsViewModel,
+                        )
+                    }
                 }
             }
 
@@ -359,11 +393,29 @@ private fun AdMobClientNavDisplay(
                 metadata = ListDetailSceneStrategy.detailPane(),
             ) {
                 SettingsAndAboutPane(
-                    onBackClick = onBack,
+                    onBackClick = { backFrom(Destination.SettingsAndAbout) },
                 )
             }
         },
     )
+}
+
+private class PrimaryViewport {
+    private var last: Constraints? = null
+
+    fun modifier(stack: NavBackStack<NavKey>) = Modifier.layout { measurable, constraints ->
+        if (stack.lastOrNull() in mainNavigationDestinations) last = constraints
+        val limit = last ?: constraints
+        val content = measurable.measure(
+            constraints.copy(
+                minWidth = minOf(limit.minWidth, constraints.minWidth),
+                minHeight = minOf(limit.minHeight, constraints.minHeight),
+                maxWidth = minOf(limit.maxWidth, constraints.maxWidth),
+                maxHeight = minOf(limit.maxHeight, constraints.maxHeight),
+            ),
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) { content.placeRelative(0, 0) }
+    }
 }
 
 private fun Destination.statisticsEntry(publisher: String?): StatisticsEntry? {
