@@ -1,16 +1,13 @@
 package mir.oslav.adrevenue.data.cache
 
 import androidx.annotation.Keep
-import java.util.Calendar
-import java.util.Locale
 import kotlinx.serialization.Serializable
-import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.core.normalizeAdMobReportTimeZone
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.model.AdMobReportRow
 
-/** Compact values from one pair of responses. A later statistics fetch cannot change this pair. */
+/** Compact values from the same refresh as the period’s Statistics report. */
 @Keep
 @Serializable
 data class CachedHomeReport(
@@ -24,28 +21,38 @@ data class CachedHomeReport(
     val apps: List<AdMobApp>,
     val amounts: Map<String, Long?>,
     val partial: Boolean,
+    val detailMicros: Long? = null,
+    val reportedDays: Int = 0,
+    val expectedDays: Int = 0,
+    val mismatch: Boolean = false,
+    val missingMetric: Boolean = false,
+    val subtotal: Boolean = false,
+    val partialAppIds: Set<String> = emptySet(),
 )
+
+internal fun CachedAdMobSnapshot.savedHomeReport(period: LongRange): CachedHomeReport? {
+    val account = selectedAccount ?: return null
+    val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
+    return homeReports.firstOrNull {
+        it.accountName == account.name && it.currencyCode == account.currencyCode &&
+            it.reportingTimeZone == zone && it.startDateEpochMillis == period.first &&
+            it.endDateEpochMillis == period.last
+    }
+}
+
+internal fun CachedAdMobSnapshot.savedAccountEstimate(period: LongRange): CachedHomeReport? =
+    savedHomeReport(period)?.takeIf { it.totalMicros != null }
+        ?: legacyHomeReport(period)?.takeIf { it.totalMicros != null }
 
 fun CachedAdMobSnapshot.homeReport(
     startDateEpochMillis: Long,
     endDateEpochMillis: Long,
 ): CachedHomeReport? {
     val account = selectedAccount ?: return null
-    val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
-    homeReports.firstOrNull {
-        it.accountName == account.name && it.currencyCode == account.currencyCode &&
-            it.reportingTimeZone == zone && it.startDateEpochMillis == startDateEpochMillis &&
-            it.endDateEpochMillis == endDateEpochMillis
-    }?.let { return it }
+    val saved = savedHomeReport(startDateEpochMillis..endDateEpochMillis)
+    if (saved != null && (saved.expectedDays > 0 || saved.totalMicros != null)) return saved
 
-    val detail = statisticsReports.firstOrNull {
-        it.accountName == account.name && it.report.currencyCode == account.currencyCode &&
-            it.reportingTimeZone == zone && it.report.reportingTimeZone == zone &&
-            it.startDateEpochMillis == startDateEpochMillis && it.endDateEpochMillis == endDateEpochMillis &&
-            it.report.rows.all { row ->
-                row.dateEpochMillis?.let { date -> date in startDateEpochMillis..endDateEpochMillis } == true
-            }
-    }
+    val detail = statisticsReport(startDateEpochMillis, endDateEpochMillis, requireAdUnits = false)
     if (detail != null) {
         return buildHomeReport(
             account = account,
@@ -53,26 +60,33 @@ fun CachedAdMobSnapshot.homeReport(
             endDateEpochMillis = endDateEpochMillis,
             refreshedAtEpochMillis = detail.refreshedAtEpochMillis,
             apps = apps,
-            summary = emptyList(),
+            summary = detail.summaryRows,
             detail = detail.report.rows,
         )
     }
 
+    if (saved != null) return saved
+    return legacyHomeReport(startDateEpochMillis..endDateEpochMillis)
+}
+
+internal fun CachedAdMobSnapshot.legacyHomeReport(period: LongRange): CachedHomeReport? {
+    val account = selectedAccount ?: return null
+    val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
     // Before period-specific caching, the selected account's summary held up to 30 days.
     // Reuse only the requested dates and do not pair unrelated historical app readings.
     val legacy = report ?: return null
     val refreshed = refreshedAtEpochMillis ?: return null
     if (legacy.reportingTimeZone != zone || legacy.currencyCode != account.currencyCode) return null
     val rows = legacy.rows.filter { row ->
-        row.dateEpochMillis?.let { it in startDateEpochMillis..endDateEpochMillis } == true
+        row.dateEpochMillis?.let { it in period } == true
     }
-    if (rows.none { it.dateEpochMillis == startDateEpochMillis } ||
-        rows.none { it.dateEpochMillis == endDateEpochMillis }
+    if (rows.none { it.dateEpochMillis == period.first } ||
+        rows.none { it.dateEpochMillis == period.last }
     ) return null
     return buildHomeReport(
         account = account,
-        startDateEpochMillis = startDateEpochMillis,
-        endDateEpochMillis = endDateEpochMillis,
+        startDateEpochMillis = period.first,
+        endDateEpochMillis = period.last,
         refreshedAtEpochMillis = refreshed,
         apps = apps,
         summary = rows,
@@ -86,24 +100,17 @@ internal fun buildHomeReport(
     endDateEpochMillis: Long,
     refreshedAtEpochMillis: Long,
     apps: List<AdMobApp>,
-    summary: List<AdMobReportRow>,
+    summary: List<AdMobReportRow>?,
     detail: List<AdMobReportRow>,
 ): CachedHomeReport {
     val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
-    val day = Calendar.getInstance(adMobReportTimeZone(zone), Locale.US).apply {
-        timeInMillis = startDateEpochMillis
-    }
-    val expectedDays = buildSet {
-        while (day.timeInMillis <= endDateEpochMillis) {
-            add(day.timeInMillis)
-            // A skipped midnight can land at 01:00. Resolve each new day's own start.
-            day.set(Calendar.HOUR_OF_DAY, 12)
-            day.add(Calendar.DAY_OF_MONTH, 1)
-            day.set(Calendar.HOUR_OF_DAY, 0)
-        }
-    }
-    val summaryByDay = summary.groupBy { it.dateEpochMillis }
-    val detailByDay = detail.groupBy { it.dateEpochMillis }
+    val days = reconcileEarnings(
+        startDateEpochMillis = startDateEpochMillis,
+        endDateEpochMillis = endDateEpochMillis,
+        reportingTimeZone = zone,
+        summaryRows = summary,
+        detailRows = detail,
+    )
     val byApp = detail.groupBy { it.appId }
     // Keep retired contributors with this period, even if a later directory omits them.
     val periodApps = apps.associateByTo(linkedMapOf()) { it.appId }
@@ -116,18 +123,14 @@ internal fun buildHomeReport(
     }
     val appIds = periodApps.keys
 
-    // A total can agree by accident if errors cancel across days. Keep known subtotals,
-    // including confirmed zeroes, but flag even a one-micro difference.
-    val hasRows = summary.isNotEmpty() || detail.isNotEmpty()
-    val partial = hasRows && (
-        summaryByDay.keys != expectedDays || detailByDay.keys != expectedDays ||
-            detail.any { it.appId == null || it.appId !in appIds || it.estimatedEarningsMicros == null } ||
-            appIds.any { id -> byApp[id].orEmpty().map { it.dateEpochMillis }.toSet() != expectedDays } ||
-            expectedDays.any { date ->
-                val reported = summaryByDay[date]?.singleOrNull()?.estimatedEarningsMicros
-                reported == null || reported != detailByDay[date].orEmpty().knownEarnings()
-            }
-        )
+    val reportedDays = days.count { it.reported }
+    val expectedDates = days.mapTo(mutableSetOf()) { it.dateEpochMillis }
+    val partialApps = appIds.filterTo(mutableSetOf()) { id ->
+        val rows = byApp[id].orEmpty()
+        rows.any { it.estimatedEarningsMicros == null } ||
+            rows.mapTo(mutableSetOf()) { it.dateEpochMillis } != expectedDates
+    }
+    val total = days.mapNotNull { it.earningsMicros }.takeIf { it.isNotEmpty() }?.sum()
 
     return CachedHomeReport(
         accountName = account.name,
@@ -136,12 +139,18 @@ internal fun buildHomeReport(
         reportingTimeZone = zone,
         currencyCode = account.currencyCode,
         refreshedAtEpochMillis = refreshedAtEpochMillis,
-        totalMicros = summary.knownEarnings() ?: detail.knownEarnings(),
+        totalMicros = total,
         apps = periodApps.values.toList(),
         amounts = appIds.associateWith { id -> byApp[id].orEmpty().knownEarnings() },
-        partial = partial,
+        partial = reportedDays > 0 && (
+            reportedDays < days.size || days.any { it.partial } || partialApps.isNotEmpty()
+            ),
+        detailMicros = detail.knownEarnings(),
+        reportedDays = reportedDays,
+        expectedDays = days.size,
+        mismatch = days.any { it.mismatch },
+        missingMetric = days.any { it.missingMetric },
+        subtotal = total != null && days.any { it.subtotal || it.earningsMicros == null },
+        partialAppIds = partialApps,
     )
 }
-
-private fun List<AdMobReportRow>.knownEarnings(): Long? =
-    mapNotNull { it.estimatedEarningsMicros }.takeIf { it.isNotEmpty() }?.sum()

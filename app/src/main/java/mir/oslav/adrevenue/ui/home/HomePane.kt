@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.coverageMessage
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
@@ -91,12 +92,12 @@ fun HomePane(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, state.period.reportingTimeZone) {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             viewModel.trackPublisherDay(state.period.reportingTimeZone)
         }
     }
     LaunchedEffect(state.selectedAccountName, state.period, state.isOnline) {
-        if (state.shouldShowHome && state.isOnline) onRefreshClick()
+        if (state.shouldShowHome && state.isOnline && viewModel.needsRefresh(state)) onRefreshClick()
     }
     HomePaneImpl(
         state = state,
@@ -104,8 +105,8 @@ fun HomePane(
         onPeriodSelected = { period ->
             if (period != state.selection) {
                 listState.requestScrollToItem(index = 0)
-                viewModel.selectPeriod(period)
             }
+            viewModel.selectPeriod(period)
         },
         onRefresh = onRefreshClick,
         onNavigate = onNavigate,
@@ -278,7 +279,9 @@ private fun EarningsSummary(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(R.string.home_metric_estimated_earnings),
+                    text = stringResource(
+                        if (state.report?.subtotal == true) R.string.report_subtotal else R.string.home_metric_estimated_earnings,
+                    ),
                     style = typography.titleSmall,
                 )
                 PeriodPicker(selection = state.selection, onSelect = onPeriodSelected)
@@ -427,9 +430,17 @@ private fun HomeStatus(modifier: Modifier = Modifier, state: HomeUiState) {
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
-        if (state.partial) {
+        val report = state.report
+        if (state.partial && report != null) {
             Text(
-                text = stringResource(R.string.home_partial),
+                text = coverageMessage(
+                    reportedDays = report.reportedDays,
+                    expectedDays = report.expectedDays,
+                    missingMetric = report.missingMetric,
+                    mismatch = report.mismatch,
+                    detailMicros = report.detailMicros,
+                    currencyCode = state.currencyCode,
+                ),
                 modifier = Modifier.padding(top = 10.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

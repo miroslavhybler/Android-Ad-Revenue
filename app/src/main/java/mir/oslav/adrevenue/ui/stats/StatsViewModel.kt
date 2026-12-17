@@ -25,9 +25,13 @@ import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
+import mir.oslav.adrevenue.data.cache.statisticsReport
+import mir.oslav.adrevenue.data.cache.savedAccountEstimate
+import mir.oslav.adrevenue.data.cache.CachedHomeReport
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.ui.UiMessage
 import mir.oslav.adrevenue.ui.UiMessageKind
+import mir.oslav.adrevenue.ui.forReport
 
 @HiltViewModel
 class StatsViewModel @Inject constructor(
@@ -37,7 +41,6 @@ class StatsViewModel @Inject constructor(
     private val clock: PublisherClock,
 ) : ViewModel() {
     private val selection = MutableStateFlow(StatisticsSelection(anchorEpochMillis = clock.now()))
-    private val refreshGeneration = MutableStateFlow(0L)
     private val operationState = MutableStateFlow(StatisticsOperationState())
     private val isPaneActive = MutableStateFlow(false)
     private val isOnline = networkMonitor.isOnline
@@ -61,6 +64,10 @@ class StatsViewModel @Inject constructor(
             reportingTimeZone = snapshot.selectedAccount?.reportingTimeZone.orEmpty(),
         )
         val cachedReport = snapshot.findStatisticsReport(period)
+        val legacySummary = if (cachedReport != null && cachedReport.summaryRows == null && selectedPeriod.appId == null) {
+            snapshot.savedAccountEstimate(period.startDateEpochMillis..period.endDateEpochMillis)
+        } else null
+        val message = operation.message.forReport(cachedReport)
         val rows = cachedReport?.report?.rows.orEmpty().filter {
             selectedPeriod.appId == null || it.appId == selectedPeriod.appId
         }
@@ -89,16 +96,19 @@ class StatsViewModel @Inject constructor(
                 estimatedEarningsMicros = series.estimatedEarningsMicros.takeIf {
                     seriesRows.any { it.estimatedEarningsMicros != null }
                 },
-                partial = seriesRows.any { it.estimatedEarningsMicros == null },
+                partial = seriesRows.any { it.estimatedEarningsMicros == null } ||
+                    (appId != null && seriesRows.map { it.dateEpochMillis }.distinct().size < grouped.bars.size),
                 colorIndex = index,
             )
         }
-        val trend = cachedReport?.let { revenueTrend(period, it.report, selectedPeriod.appId) }
+        val trend = cachedReport?.let {
+            revenueTrend(period = period, report = it.report, appId = selectedPeriod.appId, summaryRows = it.summaryRows)
+        }
         val comparison = if (
             selectedPeriod.timeRange == StatisticsTimeRange.SevenDays && cachedReport != null &&
-            operation.comparedPeriod == period && online && operation.message == null
+            operation.comparedPeriod == period && online && message == null
         ) {
-            snapshot.findStatisticsReport(period.previousSevenDays())?.let { previous ->
+            snapshot.findStatisticsReport(period.previousSevenDays())?.takeUnless { it.refreshFailed }?.let { previous ->
                 compareWeeks(cachedReport, previous, clock.now(), selectedPeriod.appId)
             }
         } else null
@@ -117,7 +127,8 @@ class StatsViewModel @Inject constructor(
             isOnline = online,
             isLoading = operation.isLoading,
             needsAuthorization = operation.needsAuthorization,
-            message = operation.message,
+            message = message,
+            legacySummary = legacySummary,
             accountName = snapshot.selectedAccountName,
             currencyCode = currencyCode,
             report = cachedReport?.report,
@@ -141,30 +152,24 @@ class StatsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             combine(
-                combine(selection, refreshGeneration) { selectedPeriod, generation ->
-                    StatisticsRefreshSelection(
-                        selection = selectedPeriod,
-                        generation = generation,
-                    )
-                }
-                    .distinctUntilChanged(),
+                selection,
                 repository.snapshot
                     .map { snapshot -> snapshot.selectedAccount }
                     .distinctUntilChanged(),
                 authSession.accessToken,
                 isOnline,
                 isPaneActive,
-            ) { refreshSelection, account, accessToken, online, paneActive ->
+            ) { selected, account, accessToken, online, paneActive ->
                 StatisticsLoadRequest(
-                    period = refreshSelection.selection.toPeriod(
+                    period = selected.toPeriod(
                         reportingTimeZone = account?.reportingTimeZone.orEmpty(),
                     ),
-                    accountName = account?.name,
-                    compare = refreshSelection.selection.timeRange == StatisticsTimeRange.SevenDays,
+                    accountName = account?.name?.takeIf { it == selected.entry?.publisher },
+                    compare = selected.timeRange == StatisticsTimeRange.SevenDays,
                     accessToken = accessToken,
                     isOnline = online,
                     isPaneActive = paneActive,
-                    refreshGeneration = refreshSelection.generation,
+                    refreshGeneration = selected.refreshGeneration,
                 )
             }
                 .distinctUntilChanged()
@@ -198,27 +203,38 @@ class StatsViewModel @Inject constructor(
     private var standalone: StatisticsSelection? = null
     fun open(entry: StatisticsEntry) {
         val current = selection.value
-        if (isPaneActive.value && current.entry == entry) return
+        val now = clock.now()
+        if (isPaneActive.value && current.entry == entry) {
+            selection.value = current.copy(anchorEpochMillis = now)
+            return
+        }
         if (current.entry?.period == null && current.entry != null) standalone = current
         if (standalone?.entry?.publisher != entry.publisher) standalone = null
         val saved = standalone?.takeIf { entry.period == null }
-        selection.value = when {
-            saved == null -> StatisticsSelection(
-                entry = entry,
-                appId = entry.appId,
-                timeRange = entry.range,
-                periodOffset = entry.offset,
-                anchorEpochMillis = clock.now(),
-                suppliedPeriod = entry.period,
-                breakdownDimension = if (entry.appId == null) StatisticsBreakdownDimension.App
-                    else StatisticsBreakdownDimension.AdUnit,
-                showBreakdown = entry.appId != null,
-            )
-            // Back from a drill-down keeps the parent's dates. A new tab visit rolls forward.
-            !isPaneActive.value && saved.periodOffset == 0 -> saved.copy(anchorEpochMillis = clock.now())
-            else -> saved
-        }
+        selection.value = saved?.copy(
+            anchorEpochMillis = now,
+            refreshGeneration = current.refreshGeneration,
+        ) ?: StatisticsSelection(
+            entry = entry,
+            appId = entry.appId,
+            timeRange = entry.range,
+            relativeOffset = entry.offset,
+            anchorEpochMillis = now,
+            pinnedPeriod = entry.period.takeIf { entry.pinned },
+            refreshGeneration = current.refreshGeneration,
+            breakdownDimension = if (entry.appId == null) StatisticsBreakdownDimension.App
+                else StatisticsBreakdownDimension.AdUnit,
+            showBreakdown = entry.appId != null,
+        )
         isPaneActive.value = true
+    }
+
+    suspend fun trackPublisherDay(entry: StatisticsEntry, zone: String) {
+        clock.trackDays(zone = zone) { day ->
+            selection.update { current ->
+                if (current.entry == entry) current.copy(anchorEpochMillis = day) else current
+            }
+        }
     }
 
     fun close() {
@@ -226,35 +242,44 @@ class StatsViewModel @Inject constructor(
     }
 
     fun refresh() {
-        if (!isPaneActive.value || !isOnline.value) return
-        operationState.update { state -> state.copy(isLoading = true, message = null) }
-        selection.update { current ->
-            if (current.suppliedPeriod == null && current.periodOffset == 0) {
-                current.copy(anchorEpochMillis = clock.now())
-            } else current
+        if (!isPaneActive.value) return
+        val online = isOnline.value
+        if (online) operationState.update { state -> state.copy(isLoading = true, message = null) }
+        // Emit one request even if a manual refresh discovers a new publisher day.
+        selection.update {
+            it.copy(
+                anchorEpochMillis = clock.now(),
+                refreshGeneration = if (online) it.refreshGeneration + 1 else it.refreshGeneration,
+            )
         }
-        refreshGeneration.update { generation -> generation + 1L }
     }
 
     fun selectTimeRange(timeRange: StatisticsTimeRange) {
-        if (selection.value.timeRange == timeRange && selection.value.periodOffset == 0) return
         selection.update {
             it.copy(
                 timeRange = timeRange,
-                suppliedPeriod = null,
-                periodOffset = 0,
+                pinnedPeriod = null,
+                relativeOffset = 0,
                 anchorEpochMillis = clock.now(),
             )
         }
     }
 
-    fun showPreviousPeriod() {
-        selection.update { it.copy(suppliedPeriod = null, periodOffset = it.periodOffset - 1) }
-    }
+    fun showPreviousPeriod() = movePeriod(step = -1)
 
-    fun showNextPeriod() {
-        if (selection.value.periodOffset >= 0) return
-        selection.update { it.copy(suppliedPeriod = null, periodOffset = it.periodOffset + 1) }
+    fun showNextPeriod() = movePeriod(step = 1)
+
+    private fun movePeriod(step: Int) {
+        val zone = repository.snapshot.value.selectedAccount?.reportingTimeZone ?: return
+        val now = clock.now()
+        selection.update { selected ->
+            val current = selected.copy(anchorEpochMillis = now)
+            val adjacent = current.toPeriod(zone).adjacent(timeRange = current.timeRange, step = step)
+            current.copy(
+                relativeOffset = 0,
+                pinnedPeriod = adjacent.takeIf { it.offsetFromLatest(current.timeRange, now) < 0 },
+            )
+        }
     }
 
     fun setShowTrend(showTrend: Boolean) {
@@ -330,19 +355,26 @@ class StatsViewModel @Inject constructor(
         }
     }
 
+    private var handledRefresh = 0L
+
     private suspend fun refreshReport(request: StatisticsLoadRequest) {
         val accountName = checkNotNull(value = request.accountName)
         val accessToken = checkNotNull(value = request.accessToken)
+        val force = request.refreshGeneration != handledRefresh
+        handledRefresh = request.refreshGeneration
         operationState.update {
             it.copy(
                 isLoading = true,
                 isAuthorizing = false,
                 needsAuthorization = false,
+                comparedPeriod = null,
                 message = null,
             )
         }
 
         suspend fun load(period: StatisticsPeriod) = withContext(Dispatchers.IO) {
+            val cached = repository.snapshot.value.findStatisticsReport(period)
+            if (!force && cached?.isFresh(clock.now()) == true) return@withContext
             repository.refreshStatisticsReport(
                 accessToken = accessToken,
                 accountName = accountName,
@@ -387,6 +419,7 @@ data class StatisticsEntry(
     val range: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
     val offset: Int = 0,
     val appId: String? = null,
+    val pinned: Boolean = false,
 )
 
 data class StatsUiState(
@@ -406,6 +439,7 @@ data class StatsUiState(
     val currencyCode: String = "",
     val report: AdMobNetworkReport? = null,
     val trend: RevenueTrend? = null,
+    val legacySummary: CachedHomeReport? = null,
     val refreshedAtEpochMillis: Long? = null,
     val comparison: WeekComparison? = null,
     val chartBreakdown: StatisticsChartBreakdown? = null,
@@ -432,27 +466,26 @@ private data class StatisticsSelection(
     val entry: StatisticsEntry? = null,
     val appId: String? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
-    val periodOffset: Int = 0,
+    val relativeOffset: Int = 0,
     val anchorEpochMillis: Long,
-    val suppliedPeriod: StatisticsPeriod? = null,
+    val pinnedPeriod: StatisticsPeriod? = null,
+    val refreshGeneration: Long = 0L,
     val showTrend: Boolean = false,
     val showBreakdown: Boolean = false,
     val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,
 ) {
+    val periodOffset: Int
+        get() = pinnedPeriod?.offsetFromLatest(timeRange, anchorEpochMillis) ?: relativeOffset
+
     fun toPeriod(reportingTimeZone: String): StatisticsPeriod =
-        suppliedPeriod?.takeIf { it.reportingTimeZone == reportingTimeZone }
+        pinnedPeriod?.takeIf { it.reportingTimeZone == reportingTimeZone }
             ?: calculateStatisticsPeriod(
                 timeRange = timeRange,
-                periodOffset = periodOffset,
+                periodOffset = relativeOffset,
                 anchorEpochMillis = anchorEpochMillis,
                 reportingTimeZone = reportingTimeZone,
             )
 }
-
-private data class StatisticsRefreshSelection(
-    val selection: StatisticsSelection,
-    val generation: Long,
-)
 
 private data class StatisticsOperationState(
     val comparedPeriod: StatisticsPeriod? = null,
@@ -475,19 +508,18 @@ private data class StatisticsLoadRequest(
 internal fun CachedAdMobSnapshot.findStatisticsReport(
     period: StatisticsPeriod,
 ): CachedStatisticsReport? {
-    val accountName = selectedAccountName ?: return null
-    return statisticsReports.firstOrNull { cached ->
-        cached.includesAdUnits && cached.accountName == accountName &&
-                cached.startDateEpochMillis == period.startDateEpochMillis &&
-                cached.endDateEpochMillis == period.endDateEpochMillis &&
-                cached.reportingTimeZone == period.reportingTimeZone &&
-                cached.report.reportingTimeZone == period.reportingTimeZone &&
-                cached.report.currencyCode == selectedAccount?.currencyCode &&
-                cached.report.rows.all { row ->
-                    row.dateEpochMillis?.let { it in period.startDateEpochMillis..period.endDateEpochMillis } == true
-                }
-    }
+    return statisticsReport(period.startDateEpochMillis, period.endDateEpochMillis, allowUnpaired = true)
+        ?.takeIf { it.reportingTimeZone == period.reportingTimeZone }
 }
+
+// Reuse a recent pair on navigation. Explicit refresh always requests both reports.
+internal fun CachedStatisticsReport.isFresh(now: Long): Boolean {
+    if (summaryRows == null || now - refreshedAtEpochMillis !in 0 until REPORT_REUSE_MILLIS) return false
+    val today = calculateStatisticsPeriod(StatisticsTimeRange.Today, 0, now, reportingTimeZone)
+    return refreshedAtEpochMillis >= today.startDateEpochMillis
+}
+
+private const val REPORT_REUSE_MILLIS = 5 * 60_000L
 
 private fun CachedAdMobSnapshot.findRevenueTarget(): CachedRevenueTarget? {
     val accountName = selectedAccountName ?: return null

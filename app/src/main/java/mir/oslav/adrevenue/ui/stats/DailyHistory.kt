@@ -63,7 +63,7 @@ internal fun LazyListScope.dailyHistory(
                     text = when {
                         !day.reported -> stringResource(R.string.day_unreported)
                         amount == null -> missing
-                        day.partial -> stringResource(R.string.day_subtotal, amount)
+                        day.subtotal -> stringResource(R.string.day_subtotal, amount)
                         else -> amount
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -76,6 +76,9 @@ internal fun LazyListScope.dailyHistory(
                 }
             }
             if (expanded && day.reported) {
+                if (day.mismatch) {
+                    Text(text = stringResource(R.string.report_disagreement), style = MaterialTheme.typography.bodyMedium)
+                }
                 val counts = NumberFormat.getIntegerInstance()
                 val rate = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 2 }
                 listOf(

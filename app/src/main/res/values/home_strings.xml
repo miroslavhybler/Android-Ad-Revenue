@@ -9,7 +9,7 @@
     <string name="home_waiting">Loading earnings</string>
     <string name="home_no_data">No data</string>
     <string name="home_not_loaded">Unavailable</string>
-    <string name="home_partial">Partial report. App amounts may not add up to the total.</string>
+    <string name="home_partial">Some apps have incomplete data.</string>
     <string name="home_no_cached_period">Offline. No saved data for this period.</string>
     <string name="home_cached_time">Saved %1$s</string>
     <string name="home_information">Report details</string>
@@ -18,4 +18,13 @@
     <string name="home_open_history">Daily history</string>
     <string name="home_distinct_app">%1$s · %2$s</string>
     <string name="home_no_apps">No apps reported for this publisher.</string>
+    <string name="report_subtotal">Earnings subtotal</string>
+    <string name="report_days">Partial report · %1$d of %2$d days reported</string>
+    <string name="report_missing_earnings">Partial report · some earnings are unavailable.</string>
+    <string name="report_detail_subtotal">app subtotal %1$s. Daily amounts differ from the account report.</string>
+    <string name="report_disagreement">App amounts differ from the account report.</string>
+    <string name="report_status">%1$s · %2$s</string>
+    <string name="report_partial">Partial report</string>
+    <string name="report_legacy">Account estimate saved %1$s. App readings were saved separately.</string>
+    <string name="report_detail_time">App readings saved %1$s</string>
 </resources>

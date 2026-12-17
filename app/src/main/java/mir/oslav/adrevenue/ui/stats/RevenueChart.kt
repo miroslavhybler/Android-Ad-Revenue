@@ -56,7 +56,7 @@ internal fun RevenueChart(modifier: Modifier = Modifier, state: StatsUiState) {
     if (trend.days.size < 2 || trend.days.none { it.chartMicros != null }) return
     val scheme = MaterialTheme.colorScheme
     val seriesColors = statisticsChartColors(scheme.surface)
-    val projection = state.revenueTarget?.let { target ->
+    val projection = state.revenueTarget?.takeUnless { trend.partial }?.let { target ->
         projectRevenueTarget(
             target = target,
             timeRange = state.timeRange,
@@ -237,7 +237,13 @@ private fun revenueChartDescription(trend: RevenueTrend, currencyCode: String, z
     val detail = if (trend.days.size <= 7) {
         trend.days.joinToString { day ->
             val amount = day.chartMicros?.let { formatStatisticsMoney(it, currencyCode) }
-                ?: resources.getString(if (day.reported) R.string.revenue_chart_incomplete else R.string.revenue_chart_missing)
+                ?: resources.getString(
+                    when {
+                        day.mismatch -> R.string.report_disagreement
+                        day.reported -> R.string.revenue_chart_incomplete
+                        else -> R.string.revenue_chart_missing
+                    },
+                )
             resources.getString(R.string.statistics_chart_data_point, formatStatisticsDate(day.dateEpochMillis, zone), amount)
         }
     } else {

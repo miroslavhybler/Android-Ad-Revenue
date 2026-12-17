@@ -6,17 +6,26 @@ import androidx.datastore.preferences.core.emptyPreferences
 import java.io.IOException
 import java.util.Calendar
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import mir.oslav.adrevenue.core.AppJson
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
+import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.cache.buildHomeReport
 import mir.oslav.adrevenue.data.cache.homeReport
+import mir.oslav.adrevenue.data.cache.statisticsReport
+import mir.oslav.adrevenue.data.cache.savedAccountEstimate
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 import mir.oslav.adrevenue.data.model.AdMobApp
+import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.AdMobReportRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,7 +139,8 @@ class HomeRepositoryTest {
             scenario.detailDeltaMicros = delta
             refresh()
             val changed = requireNotNull(repository.snapshot.value.homeReport(today, today))
-            assertTrue(changed.partial)
+            assertTrue(changed.partial && changed.mismatch)
+            assertFalse(changed.missingMetric || changed.subtotal)
             assertEquals(original.totalMicros, changed.totalMicros)
             assertEquals(5, changed.amounts.values.filterNotNull().size)
             assertEquals(requireNotNull(original.totalMicros) + delta, changed.amounts.values.filterNotNull().sum())
@@ -139,7 +149,10 @@ class HomeRepositoryTest {
         scenario.missingMetric = true
         refresh()
         val incomplete = requireNotNull(repository.snapshot.value.homeReport(today, today))
-        assertTrue(incomplete.partial)
+        assertTrue(incomplete.partial && incomplete.missingMetric)
+        assertFalse(incomplete.mismatch || incomplete.subtotal)
+        assertEquals(original.totalMicros, incomplete.totalMicros)
+        assertEquals(setOf(original.apps.first().appId), incomplete.partialAppIds)
         assertEquals(4, incomplete.amounts.values.filterNotNull().size)
         scenario.missingMetric = false
         scenario.zeroApp = true
@@ -161,12 +174,175 @@ class HomeRepositoryTest {
         scenario.sparseApp = false
         scenario.omitDay = 3
         refresh(start, end)
-        assertTrue(requireNotNull(repository.snapshot.value.homeReport(start, end)).partial)
+        val missing = requireNotNull(repository.snapshot.value.homeReport(start, end))
+        assertTrue(missing.partial && missing.subtotal)
+        assertFalse(missing.mismatch || missing.missingMetric)
+        assertEquals(6, missing.reportedDays)
+        assertEquals(7, missing.expectedDays)
         scenario.empty = true
         refresh(start, end)
         val empty = requireNotNull(repository.snapshot.value.homeReport(start, end))
         assertNull(empty.totalMicros)
         assertFalse(empty.partial)
+    }
+
+    @Test
+    fun statisticsRefreshUpdatesBothScreensAndKeepsTheWholePairWhenSummaryFails() = runBlocking {
+        val start = march(4)
+        val end = march(10)
+        refresh(start, end)
+        var failSummary = false
+        val subject = repositoryWithReportHook { detail ->
+            if (!detail && failSummary) throw IOException()
+        }
+        subject.restore()
+        scenario.detailDeltaMicros = 2_000_000L
+        scenario.nowMillis += 60_000L
+        subject.refreshStatisticsReport("synthetic", publisher.name, start, end)
+
+        val saved = cache.read()
+        val home = requireNotNull(saved.homeReport(start, end))
+        val statistics = requireNotNull(saved.statisticsReport(start, end))
+        assertEquals(88_000_000L, home.totalMicros)
+        assertEquals(90_000_000L, home.detailMicros)
+        assertTrue(home.mismatch)
+        assertEquals(scenario.now(), home.refreshedAtEpochMillis)
+        assertEquals(home.refreshedAtEpochMillis, statistics.refreshedAtEpochMillis)
+        assertEquals(home.detailMicros, statistics.report.totalEstimatedEarningsMicros)
+        assertEquals(home.totalMicros, requireNotNull(statistics.summaryRows).sumOf {
+            requireNotNull(it.estimatedEarningsMicros)
+        })
+
+        failSummary = true
+        scenario.detailDeltaMicros = 0L
+        val attempt = runCatching { subject.refreshStatisticsReport("synthetic", publisher.name, start, end) }
+        assertTrue(attempt.exceptionOrNull() is IOException)
+        val failed = saved.copy(statisticsReports = listOf(statistics.copy(refreshFailed = true)))
+        assertEquals(failed, subject.snapshot.value)
+        subject.restore()
+        assertEquals(failed, subject.snapshot.value)
+        failSummary = false
+        subject.refreshStatisticsReport("synthetic", publisher.name, start, end)
+        val recovered = requireNotNull(cache.read().homeReport(start, end))
+        assertFalse(requireNotNull(cache.read().statisticsReport(start, end)).refreshFailed)
+        assertFalse(recovered.partial || recovered.mismatch)
+        assertEquals(recovered.totalMicros, recovered.detailMicros)
+        assertEquals(scenario.now(), recovered.refreshedAtEpochMillis)
+    }
+
+    @Test
+    fun olderRequestsFromEitherScreenCannotOverwriteTheOtherEvenAtTheSameTimestamp() = runBlocking {
+        for (homeFirst in listOf(true, false)) {
+            val started = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val subject = repositoryWithReportHook { detail ->
+                if (detail && started.complete(Unit)) resume.await()
+            }
+            suspend fun load(home: Boolean) {
+                if (home) subject.refreshHome("synthetic", publisher.name, today, today)
+                else subject.refreshStatisticsReport("synthetic", publisher.name, today, today)
+            }
+
+            scenario.detailDeltaMicros = 2_000_000L
+            val pending = launch { load(home = homeFirst) }
+            started.await()
+            scenario.detailDeltaMicros = 0L
+            load(home = !homeFirst)
+            val newest = subject.snapshot.value
+            val home = requireNotNull(newest.homeReport(today, today))
+            assertEquals(8_340_000L, home.totalMicros)
+            assertFalse(home.partial)
+            assertEquals(home.totalMicros, newest.statisticsReports.single().report.totalEstimatedEarningsMicros)
+            resume.complete(Unit)
+            pending.join()
+            assertEquals(newest, subject.snapshot.value)
+            assertEquals(newest, cache.read())
+        }
+    }
+
+    @Test
+    fun supersededFailureAndCancelledRefreshCannotMarkANewerPairFailed() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var cancel = false
+        val subject = repositoryWithReportHook { detail ->
+            if (cancel) throw CancellationException()
+            if (detail && started.complete(Unit)) {
+                resume.await()
+                throw IOException()
+            }
+        }
+        val pending = launch {
+            val result = runCatching { subject.refreshHome("synthetic", publisher.name, today, today) }
+            assertTrue(result.exceptionOrNull() is IOException)
+        }
+        started.await()
+        subject.refreshStatisticsReport("synthetic", publisher.name, today, today)
+        val saved = cache.read()
+        resume.complete(Unit)
+        pending.join()
+        assertEquals(saved, subject.snapshot.value)
+        cancel = true
+        val cancelled = runCatching { subject.refreshHome("synthetic", publisher.name, today, today) }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
+        assertEquals(saved, subject.snapshot.value)
+        assertEquals(saved, cache.read())
+    }
+
+    @Test
+    fun legacyDetailIsQualifiedAndCannotReplaceASavedAccountEstimate() = runBlocking {
+        scenario.detailDeltaMicros = 2_000_000L
+        refresh()
+        val saved = cache.read()
+        val json = AppJson.Json
+        val encoded = json.encodeToJsonElement(saved.statisticsReports.single()).jsonObject
+        val legacy = json.decodeFromJsonElement<CachedStatisticsReport>(JsonObject(encoded - "summaryRows"))
+        assertNull(legacy.summaryRows)
+        val onlyDetail = saved.copy(homeReports = emptyList(), statisticsReports = listOf(legacy))
+        assertEquals(legacy, onlyDetail.statisticsReport(today, today))
+        val fallback = requireNotNull(onlyDetail.homeReport(today, today))
+        assertEquals(10_340_000L, fallback.totalMicros)
+        assertTrue(fallback.partial && fallback.subtotal)
+        val oldHome = saved.homeReports.single().copy(expectedDays = 0, reportedDays = 0)
+        val ambiguous = onlyDetail.copy(homeReports = listOf(oldHome))
+        assertEquals(8_340_000L, ambiguous.homeReport(today, today)?.totalMicros)
+        assertNull(ambiguous.statisticsReport(today, today))
+        assertEquals(legacy, ambiguous.statisticsReport(today, today, allowUnpaired = true))
+        val earlier = onlyDetail.copy(
+            report = backend.generateNetworkReport("synthetic", publisher.name, publisher.reportingTimeZone),
+            refreshedAtEpochMillis = scenario.now() - 60_000,
+        )
+        assertEquals(8_340_000L, earlier.savedAccountEstimate(today..today)?.totalMicros)
+        assertEquals(earlier.homeReport(today, today), earlier.savedAccountEstimate(today..today))
+        assertEquals(legacy, earlier.statisticsReport(today, today, allowUnpaired = true))
+        assertNull(onlyDetail.savedAccountEstimate(today..today))
+    }
+
+    private fun repositoryWithReportHook(
+        onReport: suspend (detail: Boolean) -> Unit,
+    ): AdMobRepository {
+        val intercepted = object : AdMobBackend by backend {
+            override suspend fun generateNetworkReport(
+                accessToken: String,
+                accountName: String,
+                reportingTimeZone: String,
+                startDateEpochMillis: Long?,
+                endDateEpochMillis: Long?,
+                includeAppDimension: Boolean,
+            ): AdMobNetworkReport {
+                val report = backend.generateNetworkReport(
+                    accessToken = accessToken,
+                    accountName = accountName,
+                    reportingTimeZone = reportingTimeZone,
+                    startDateEpochMillis = startDateEpochMillis,
+                    endDateEpochMillis = endDateEpochMillis,
+                    includeAppDimension = includeAppDimension,
+                )
+                onReport(includeAppDimension)
+                return report
+            }
+        }
+        return AdMobRepository(backend = intercepted, cache = cache, clock = scenario)
     }
 
     @Test

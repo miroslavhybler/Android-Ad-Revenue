@@ -63,11 +63,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import java.text.NumberFormat
 import kotlin.math.abs
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.coverageMessage
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
@@ -85,6 +89,12 @@ fun StatsPane(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // Navigation and report collection can advance on different frames.
     if (state.entry != entry || state.accountName != entry.publisher) return
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, entry, state.period.reportingTimeZone) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.trackPublisherDay(entry = entry, zone = state.period.reportingTimeZone)
+        }
+    }
     var editTarget by rememberSaveable(state.accountName) { mutableStateOf(false) }
     LaunchedEffect(state.shouldRequestAuthorization, state.period) {
         if (state.shouldRequestAuthorization) onAuthorizationRequested()
@@ -346,7 +356,7 @@ private fun StatisticsPeriod.dateLabel(): String {
 @Composable
 private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) {
     val trend = state.trend
-    val total = trend?.totalMicros
+    val total = state.legacySummary?.totalMicros ?: trend?.totalMicros
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = state.period.dateLabel(),
@@ -357,7 +367,7 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) 
         if (trend != null && total != null) {
             Text(
                 text = stringResource(
-                    if (trend.partial) R.string.stats_subtotal else R.string.home_metric_estimated_earnings,
+                    if (trend.subtotal && state.legacySummary == null) R.string.report_subtotal else R.string.home_metric_estimated_earnings,
                 ),
                 style = MaterialTheme.typography.labelLarge,
             )
@@ -369,7 +379,30 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) 
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 36.sp),
                 maxLines = 1,
             )
-            if (trend.days.size == 1) {
+            if (state.legacySummary != null) {
+                val summary = state.legacySummary
+                Text(
+                    text = stringResource(
+                        R.string.report_legacy,
+                        formatStatisticsUpdatedAt(summary.refreshedAtEpochMillis, state.period.reportingTimeZone),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else if (trend.partial) {
+                Text(
+                    text = coverageMessage(
+                        reportedDays = trend.reportedDays,
+                        expectedDays = trend.days.size,
+                        missingMetric = trend.missingMetric,
+                        mismatch = trend.mismatch,
+                        detailMicros = trend.detailMicros.takeIf { state.appId == null },
+                        currencyCode = state.currencyCode,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (trend.days.size == 1 && !trend.partial) {
                 val goal = state.revenueTarget?.let {
                     projectRevenueTarget(
                         target = it,
@@ -395,7 +428,11 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) 
             val saved = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
             Text(
                 text = stringResource(
-                    if (!state.isOnline || state.message != null) R.string.stats_cached else R.string.home_updated,
+                    when {
+                        state.legacySummary != null -> R.string.report_detail_time
+                        !state.isOnline || state.message != null -> R.string.stats_cached
+                        else -> R.string.home_updated
+                    },
                     saved,
                 ),
                 style = MaterialTheme.typography.bodySmall,

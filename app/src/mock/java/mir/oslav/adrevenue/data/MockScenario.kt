@@ -4,6 +4,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
@@ -11,7 +12,15 @@ import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 /** Per-application inputs for unattended mock journeys. All switches default to complete data. */
 @Singleton
 class MockScenario @Inject constructor() : PublisherClock, NetworkMonitor {
-    @Volatile var nowMillis = MockAdMobFixtures.anchorMillis
+    private val time = MutableStateFlow(MockAdMobFixtures.anchorMillis)
+    var nowMillis: Long
+        get() = time.value
+        set(value) { time.value = value }
+
+    override suspend fun awaitBoundary(now: Long, boundary: Long) {
+        time.first { it >= boundary || it < now }
+    }
+
     @Volatile var appCount = 5
     @Volatile var multiplePublishers = false
     @Volatile var detailDeltaMicros = 0L

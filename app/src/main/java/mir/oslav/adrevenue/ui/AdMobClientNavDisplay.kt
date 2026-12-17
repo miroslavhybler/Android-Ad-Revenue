@@ -253,7 +253,14 @@ private fun AdMobClientNavDisplay(
                     onAppClick = { appId, appName ->
                         val state = statsViewModel.uiState.value
                         onNavigate(
-                            Destination.AppDetail(appId, appName, state.period, state.timeRange, state.periodOffset),
+                            Destination.AppDetail(
+                                appId = appId,
+                                appName = appName,
+                                period = state.period,
+                                range = state.timeRange,
+                                offset = state.periodOffset,
+                                pinned = state.periodOffset < 0,
+                            ),
                         )
                     },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
@@ -281,8 +288,8 @@ private fun AdMobClientNavDisplay(
 private fun Destination.statisticsEntry(publisher: String?): StatisticsEntry? {
     publisher ?: return null
     return when (this) {
-        is Destination.AppDetail -> StatisticsEntry(publisher, period, range, offset, appId)
-        is Destination.History -> StatisticsEntry(publisher, period, range, offset)
+        is Destination.AppDetail -> StatisticsEntry(publisher, period, range, offset, appId, pinned = pinned)
+        is Destination.History -> StatisticsEntry(publisher, period, range, offset, pinned = true)
         Destination.Statistics -> StatisticsEntry(publisher)
         else -> null
     }
@@ -299,6 +306,7 @@ sealed interface Destination : NavKey {
         val period: StatisticsPeriod,
         val range: StatisticsTimeRange,
         val offset: Int,
+        val pinned: Boolean = false,
     ) : Destination
 
     @Keep

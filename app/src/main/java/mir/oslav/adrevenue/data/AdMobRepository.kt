@@ -1,7 +1,9 @@
 package mir.oslav.adrevenue.data
 
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -19,6 +21,7 @@ import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.cache.buildHomeReport
+import mir.oslav.adrevenue.data.cache.statisticsReport
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.SignedInUser
@@ -36,8 +39,8 @@ class AdMobRepository @Inject constructor(
     // latest snapshot, never the one that existed before a suspended request.
     private val writes = Mutex()
     private var accountRequest: Any? = null
-    private var homeRequest: Any? = null
-    private val detailRequests = mutableMapOf<LongRange, Any>()
+    private var directoryRequest: Any? = null
+    private val reportRequests = mutableMapOf<LongRange, Any>()
 
     suspend fun restore() = writes.withLock {
         val restored = backend.restoreSnapshot(cache.read())
@@ -88,7 +91,7 @@ class AdMobRepository @Inject constructor(
             accessToken = accessToken,
             accountName = accountName,
             period = startDateEpochMillis..endDateEpochMillis,
-            includeSummary = true,
+            refreshDirectory = true,
         )
     }
 
@@ -97,27 +100,27 @@ class AdMobRepository @Inject constructor(
         accountName: String,
         startDateEpochMillis: Long,
         endDateEpochMillis: Long,
-    ): CachedStatisticsReport = loadReports(
+    ) = loadReports(
         accessToken = accessToken,
         accountName = accountName,
         period = startDateEpochMillis..endDateEpochMillis,
-        includeSummary = false,
+        refreshDirectory = false,
     )
 
     private suspend fun loadReports(
         accessToken: String,
         accountName: String,
         period: LongRange,
-        includeSummary: Boolean,
-    ): CachedStatisticsReport = coroutineScope {
+        refreshDirectory: Boolean,
+    ) {
         require(!period.isEmpty())
         val request = Any()
         val account = writes.withLock {
             val current = _snapshot.value
             val selected = requireNotNull(current.selectedAccount?.takeIf { it.name == accountName })
             requireNotNull(current.signedInUser)
-            if (includeSummary) homeRequest = request
-            detailRequests[period] = request
+            if (refreshDirectory) directoryRequest = request
+            reportRequests[period] = request
             selected
         }
         val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
@@ -140,20 +143,21 @@ class AdMobRepository @Inject constructor(
         }
 
         try {
-            if (includeSummary) {
+            if (refreshDirectory) {
                 val accounts = backend.listAccounts(accessToken = accessToken)
                 writes.withLock {
-                    if (homeRequest !== request) error("Superseded Home request.")
+                    if (directoryRequest !== request || reportRequests[period] !== request) return
                     if (_snapshot.value.accounts != accounts) updateAccounts(account, accounts)
                 }
             }
-            val directory = if (includeSummary) async {
-                backend.listApps(accessToken = accessToken, accountName = accountName)
-            } else null
-            val summary = if (includeSummary) async { fetch(detail = false) } else null
-            val detail = fetch(detail = true)
-            val apps = directory?.await()
-            val totals = summary?.await()
+            val (apps, totals, detail) = coroutineScope {
+                val directory = if (refreshDirectory) async {
+                    backend.listApps(accessToken = accessToken, accountName = accountName)
+                } else null
+                val summary = async { fetch(detail = false) }
+                val rows = fetch(detail = true)
+                Triple(directory?.await(), summary.await(), rows)
+            }
             val refreshed = clock.now()
             val cached = CachedStatisticsReport(
                 accountName = accountName,
@@ -163,50 +167,74 @@ class AdMobRepository @Inject constructor(
                 refreshedAtEpochMillis = refreshed,
                 reportingTimeZone = zone,
                 includesAdUnits = true,
+                summaryRows = totals.rows,
             )
-            val home = if (apps != null && totals != null) buildHomeReport(
-                account = account,
-                startDateEpochMillis = period.first,
-                endDateEpochMillis = period.last,
-                refreshedAtEpochMillis = refreshed,
-                apps = apps,
-                summary = totals.rows,
-                detail = detail.rows,
-            ) else null
 
             writes.withLock {
+                // Both screens consume this pair. A newer refresh of either screen wins,
+                // even if two requests finish within the same clock tick.
                 val current = _snapshot.value
-                val saveHome = home != null && homeRequest === request
-                val saveDetail = detailRequests[period] === request
-                if (current.selectedAccount != account || (!saveHome && !saveDetail)) return@withLock
-                var next = current
-                if (saveHome && apps != null) {
-                    val previous = current.homeReports.filterNot {
-                        it.accountName == accountName && it.startDateEpochMillis == period.first &&
-                            it.endDateEpochMillis == period.last
-                    }
-                    next = current.copy(
-                        apps = apps,
-                        homeReports = (listOf(home) + previous).take(CacheConstants.MaxStatisticsReports),
-                    )
+                if (current.selectedAccount != account || reportRequests[period] !== request) return@withLock
+                val directoryApps = apps?.takeIf { directoryRequest === request } ?: current.apps
+                val home = buildHomeReport(
+                    account = account,
+                    startDateEpochMillis = period.first,
+                    endDateEpochMillis = period.last,
+                    refreshedAtEpochMillis = refreshed,
+                    apps = directoryApps,
+                    summary = totals.rows,
+                    detail = detail.rows,
+                )
+                val previousHome = current.homeReports.filterNot {
+                    it.accountName == accountName && it.startDateEpochMillis == period.first &&
+                        it.endDateEpochMillis == period.last
                 }
-                if (saveDetail) {
-                    val previous = current.statisticsReports.filterNot {
-                        it.accountName == accountName && it.startDateEpochMillis == period.first &&
-                            it.endDateEpochMillis == period.last
-                    }
-                    next = next.copy(
-                        statisticsReports = (listOf(cached) + previous).take(CacheConstants.MaxStatisticsReports),
-                    )
+                val previousStatistics = current.statisticsReports.filterNot {
+                    it.accountName == accountName && it.startDateEpochMillis == period.first &&
+                        it.endDateEpochMillis == period.last
                 }
-                savePersistent(next)
+                savePersistent(
+                    current.copy(
+                        apps = directoryApps,
+                        homeReports = (listOf(home) + previousHome).take(CacheConstants.MaxStatisticsReports),
+                        statisticsReports = (listOf(cached) + previousStatistics).take(CacheConstants.MaxStatisticsReports),
+                    ),
+                )
             }
-            cached
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            writes.withLock {
+                val current = _snapshot.value
+                if (current.selectedAccount != account || reportRequests[period] !== request) return@withLock
+                val saved = current.statisticsReport(
+                    startDateEpochMillis = period.first,
+                    endDateEpochMillis = period.last,
+                    allowUnpaired = true,
+                    requireAdUnits = false,
+                ) ?: return@withLock
+                if (saved.refreshFailed) return@withLock
+                // Leave both readings and their successful update time intact. The next
+                // successful pair clears this flag, including when its timestamp is unchanged.
+                val failed = current.copy(
+                    statisticsReports = current.statisticsReports.map {
+                        if (it === saved) it.copy(refreshFailed = true) else it
+                    },
+                )
+                _snapshot.value = failed
+                try {
+                    cache.write(failed)
+                } catch (storage: IOException) {
+                    // A storage failure must not mask the original refresh error.
+                    if (failure !== storage) failure.addSuppressed(storage)
+                }
+            }
+            throw failure
         } finally {
             withContext(NonCancellable) {
                 writes.withLock {
-                    if (homeRequest === request) homeRequest = null
-                    if (detailRequests[period] === request) detailRequests.remove(period)
+                    if (directoryRequest === request) directoryRequest = null
+                    if (reportRequests[period] === request) reportRequests.remove(period)
                 }
             }
         }
@@ -235,8 +263,8 @@ class AdMobRepository @Inject constructor(
             ),
         )
         if (!sameScope) {
-            homeRequest = null
-            detailRequests.clear()
+            directoryRequest = null
+            reportRequests.clear()
             error("Publisher settings changed.")
         }
     }
@@ -283,8 +311,8 @@ class AdMobRepository @Inject constructor(
 
     private fun invalidateRequests() {
         accountRequest = null
-        homeRequest = null
-        detailRequests.clear()
+        directoryRequest = null
+        reportRequests.clear()
     }
 
     private suspend fun savePersistent(snapshot: CachedAdMobSnapshot) {

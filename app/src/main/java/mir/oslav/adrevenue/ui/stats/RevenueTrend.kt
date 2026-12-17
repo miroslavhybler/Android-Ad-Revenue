@@ -4,7 +4,9 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
+import mir.oslav.adrevenue.data.cache.reconcileEarnings
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
+import mir.oslav.adrevenue.data.model.AdMobReportRow
 
 data class RevenueDay(
     val dateEpochMillis: Long,
@@ -14,17 +16,27 @@ data class RevenueDay(
     val impressions: Long?,
     val clicks: Long?,
     val matchRate: Double?,
+    val detailMicros: Long? = earningsMicros,
+    val mismatch: Boolean = false,
+    val missingMetric: Boolean = false,
+    val subtotal: Boolean = partial,
 ) {
-    // A known subtotal can be listed, but drawing it as a complete day suggests a false dip.
+    // Keep an unreliable reading in history without drawing a false dip.
     val chartMicros: Long? = earningsMicros.takeUnless { partial }
     val ecpmMicros: Double? = ecpm(chartMicros, impressions)
 }
 
 data class RevenueTrend(val days: List<RevenueDay>) {
-    val empty: Boolean = days.none { it.reported }
-    val partial: Boolean = !empty && days.any { it.chartMicros == null }
-    val averageMicros = days.mapNotNull { it.chartMicros }.takeIf { it.isNotEmpty() }?.average()
+    val reportedDays: Int = days.count { it.reported }
+    val empty: Boolean = reportedDays == 0
+    val mismatch: Boolean = days.any { it.mismatch }
+    val missingMetric: Boolean = days.any { it.missingMetric }
     val totalMicros: Long? = days.knownSum { it.earningsMicros }
+    val detailMicros: Long? = days.knownSum { it.detailMicros }
+    // A complete account estimate may still have a conflicting breakdown.
+    val subtotal: Boolean = totalMicros != null && days.any { it.subtotal || it.earningsMicros == null }
+    val partial: Boolean = !empty && (subtotal || days.any { it.chartMicros == null })
+    val averageMicros = days.mapNotNull { it.chartMicros }.takeIf { it.isNotEmpty() }?.average()
     val impressions: Long? = days.completeSum { it.impressions }
     val ecpmMicros: Double? = ecpm(totalMicros.takeUnless { partial }, impressions)
 }
@@ -35,37 +47,54 @@ data class WeekComparison(
     val ecpmPercent: Double,
 )
 
-/** One slot per publisher date. Filter first so inactive apps keep their own gaps. */
+/** Reconcile the account before narrowing to an app, so disagreements follow the affected dates. */
 internal fun revenueTrend(
     period: StatisticsPeriod,
     report: AdMobNetworkReport,
     appId: String? = null,
+    summaryRows: List<AdMobReportRow>? = null,
 ): RevenueTrend {
-    val calendar = GregorianCalendar(adMobReportTimeZone(period.reportingTimeZone))
-    val rowsByDate = report.rows.asSequence()
-        .filter { row -> appId == null || row.appId == appId }
-        .groupBy { row -> row.dateEpochMillis?.let { calendar.midnight(it) } }
-    val end = calendar.midnight(period.endDateEpochMillis)
-    var date = calendar.midnight(period.startDateEpochMillis)
-    val days = buildList {
-        while (date <= end) {
-            val rows = rowsByDate[date].orEmpty()
-            add(
-                RevenueDay(
-                    dateEpochMillis = date,
-                    reported = rows.isNotEmpty(),
-                    earningsMicros = rows.knownSum { it.estimatedEarningsMicros },
-                    partial = rows.any { it.estimatedEarningsMicros == null },
-                    impressions = rows.completeSum { it.impressions },
-                    clicks = rows.completeSum { it.clicks },
-                    // Without request counts a combined rate is known only if every rate agrees.
-                    matchRate = rows.firstOrNull()?.matchRate?.takeIf { rate ->
-                        rate in 0.0..1.0 && rows.all { it.matchRate == rate }
-                    },
-                ),
-            )
-            date = calendar.shiftDays(1)
+    val accountDays = reconcileEarnings(
+        startDateEpochMillis = period.startDateEpochMillis,
+        endDateEpochMillis = period.endDateEpochMillis,
+        reportingTimeZone = period.reportingTimeZone,
+        summaryRows = summaryRows,
+        detailRows = report.rows,
+    )
+    val days = accountDays.map { day ->
+        // Use a single report for metrics. An absent app has no reading, even on a reported day.
+        val rows = when {
+            appId != null -> day.detailRows.filter { it.appId == appId }
+            day.summaryRow != null -> listOf(day.summaryRow)
+            else -> day.detailRows
         }
+        val account = appId == null
+        val reported = if (account) day.reported else rows.isNotEmpty()
+        val mismatch = reported && day.mismatch
+        val missing = if (account) day.missingMetric else rows.any { it.estimatedEarningsMicros == null }
+        val amount = if (account) day.earningsMicros else rows.knownSum { it.estimatedEarningsMicros }
+        val partial = when {
+            !account -> missing || mismatch
+            // Older caches have only detailed readings. Keep complete bars, qualify the total.
+            summaryRows == null -> missing
+            else -> day.partial
+        }
+        RevenueDay(
+            dateEpochMillis = day.dateEpochMillis,
+            reported = reported,
+            earningsMicros = amount,
+            partial = partial,
+            impressions = rows.completeSum { it.impressions },
+            clicks = rows.completeSum { it.clicks },
+            // Without request counts a combined rate is known only if every rate agrees.
+            matchRate = rows.firstOrNull()?.matchRate?.takeIf { rate ->
+                rate in 0.0..1.0 && rows.all { it.matchRate == rate }
+            },
+            detailMicros = if (account) day.detailMicros else amount,
+            mismatch = mismatch,
+            missingMetric = missing,
+            subtotal = if (account) day.subtotal else partial && amount != null,
+        )
     }
     return RevenueTrend(days = days)
 }
@@ -102,9 +131,9 @@ internal fun compareWeeks(
     if (current.refreshedAtEpochMillis < calendar.shiftDays(1)) return null
     if (previous.refreshedAtEpochMillis < period.startDateEpochMillis) return null
 
-    val after = revenueTrend(period = period, report = current.report, appId = appId)
-    val before = revenueTrend(period = previous.period(), report = previous.report, appId = appId)
-    if (before.totalMicros == after.totalMicros) return null
+    val after = revenueTrend(period, current.report, appId, summaryRows = current.summaryRows)
+    val before = revenueTrend(previous.period(), previous.report, appId, summaryRows = previous.summaryRows)
+    if (before.partial || after.partial || before.totalMicros == after.totalMicros) return null
     return WeekComparison(
         earningsPercent = changePercent(after.totalMicros, before.totalMicros) ?: return null,
         impressionsPercent = changePercent(after.impressions, before.impressions) ?: return null,

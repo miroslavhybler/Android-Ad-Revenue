@@ -4,12 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.Calendar
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
@@ -20,18 +18,21 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
-import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.homeReport
+import mir.oslav.adrevenue.data.cache.CachedHomeReport
+import mir.oslav.adrevenue.ui.stats.findStatisticsReport
+import mir.oslav.adrevenue.ui.stats.isFresh
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.network.PlayStoreIconResolver
 import mir.oslav.adrevenue.ui.UiMessage
 import mir.oslav.adrevenue.ui.UiMessageKind
+import mir.oslav.adrevenue.ui.forReport
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
-import mir.oslav.adrevenue.ui.stats.publisherNoon
+import mir.oslav.adrevenue.ui.stats.trackDays
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -78,7 +79,7 @@ class HomeViewModel @Inject constructor(
         HomeUiState(
             isOnline = online,
             isRefreshing = operation.isRefreshing,
-            message = operation.message,
+            message = operation.message.forReport(snapshot.findStatisticsReport(period)),
             snapshot = snapshot,
             period = period,
             selection = choice,
@@ -89,6 +90,7 @@ class HomeViewModel @Inject constructor(
             amounts = result?.amounts.orEmpty(),
             partial = result?.partial == true,
             hasReport = result != null,
+            report = result,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -96,25 +98,22 @@ class HomeViewModel @Inject constructor(
         initialValue = HomeUiState(),
     )
 
-    // Re-evaluate the relative range on resume and at the next local midnight, including DST.
     suspend fun trackPublisherDay(zone: String) {
-        while (true) {
-            val now = clock.now()
-            dayStart.value = HomePeriod.Today.period(now, zone).startDateEpochMillis
-            val tomorrow = publisherNoon(now, adMobReportTimeZone(zone)).apply {
-                add(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-            }
-            delay((tomorrow.timeInMillis - now).coerceAtLeast(1L))
-        }
+        clock.trackDays(zone = zone) { dayStart.value = it }
     }
 
     fun selectPeriod(period: HomePeriod) {
+        val zone = repository.snapshot.value.selectedAccount?.reportingTimeZone.orEmpty()
+        dayStart.value = HomePeriod.Today.period(now = clock.now(), zone = zone).startDateEpochMillis
         if (selection.value == period) return
         refreshJob?.cancel()
         savedStateHandle["home.range"] = period
         operationState.value = HomeOperationState()
     }
+
+    fun needsRefresh(state: HomeUiState): Boolean =
+        authSession.accessToken.value.isNullOrBlank() ||
+            state.snapshot.findStatisticsReport(state.period)?.isFresh(clock.now()) != true
 
     fun authorizationStartedForRefresh() {
         refreshJob?.cancel()
@@ -135,6 +134,8 @@ class HomeViewModel @Inject constructor(
             operationState.value = HomeOperationState()
             return
         }
+        // Authorization may have crossed midnight or completed after another period was selected.
+        val period = selection.value.period(now = clock.now(), zone = state.period.reportingTimeZone)
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             operationState.value = HomeOperationState(isRefreshing = true)
@@ -143,8 +144,8 @@ class HomeViewModel @Inject constructor(
                     repository.refreshHome(
                         accessToken = token,
                         accountName = publisher,
-                        startDateEpochMillis = state.period.startDateEpochMillis,
-                        endDateEpochMillis = state.period.endDateEpochMillis,
+                        startDateEpochMillis = period.startDateEpochMillis,
+                        endDateEpochMillis = period.endDateEpochMillis,
                     )
                 }
                 operationState.value = HomeOperationState()
@@ -205,6 +206,7 @@ data class HomeUiState(
     val amounts: Map<String, Long?> = emptyMap(),
     val partial: Boolean = false,
     val hasReport: Boolean = false,
+    val report: CachedHomeReport? = null,
 ) {
     val selectedAccountName get() = snapshot.selectedAccountName
     val selectedAccount get() = snapshot.selectedAccount

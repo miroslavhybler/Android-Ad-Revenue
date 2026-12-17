@@ -3,8 +3,10 @@ package mir.oslav.adrevenue.ui.stats
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.Serializable
 import mir.oslav.adrevenue.core.AdMobApiConstants
+import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.core.normalizeAdMobReportTimeZone
 import mir.oslav.adrevenue.data.model.AdMobReportRow
@@ -115,17 +117,69 @@ internal fun calculateStatisticsPeriod(
     )
 }
 
-private fun Calendar.rangeEnd(timeRange: StatisticsTimeRange): Calendar = copyCalendar().apply {
+private fun Calendar.shiftPeriod(timeRange: StatisticsTimeRange, step: Int) {
     when (timeRange) {
-        StatisticsTimeRange.Today -> add(Calendar.DAY_OF_MONTH, 1)
+        StatisticsTimeRange.Today -> add(Calendar.DAY_OF_MONTH, step)
         StatisticsTimeRange.SevenDays,
-        StatisticsTimeRange.Week -> add(Calendar.DAY_OF_MONTH, DAYS_PER_WEEK)
-        StatisticsTimeRange.Last30 -> add(Calendar.DAY_OF_MONTH, DAYS_PER_MONTH_WINDOW)
-        StatisticsTimeRange.Month -> add(Calendar.MONTH, 1)
-        StatisticsTimeRange.Quarter -> add(Calendar.MONTH, MONTHS_PER_QUARTER)
-        StatisticsTimeRange.Year -> add(Calendar.YEAR, 1)
+        StatisticsTimeRange.Week -> add(Calendar.DAY_OF_MONTH, step * DAYS_PER_WEEK)
+        StatisticsTimeRange.Last30 -> add(Calendar.DAY_OF_MONTH, step * DAYS_PER_MONTH_WINDOW)
+        StatisticsTimeRange.Month -> add(Calendar.MONTH, step)
+        StatisticsTimeRange.Quarter -> add(Calendar.MONTH, step * MONTHS_PER_QUARTER)
+        StatisticsTimeRange.Year -> add(Calendar.YEAR, step)
     }
+}
+
+private fun Calendar.rangeEnd(timeRange: StatisticsTimeRange): Calendar = copyCalendar().apply {
+    shiftPeriod(timeRange = timeRange, step = 1)
     add(Calendar.DAY_OF_MONTH, -1)
+}
+
+/** Step from the actual displayed dates, even if a rolling window was pinned days ago. */
+internal fun StatisticsPeriod.adjacent(timeRange: StatisticsTimeRange, step: Int): StatisticsPeriod {
+    val start = publisherNoon(startDateEpochMillis, adMobReportTimeZone(reportingTimeZone))
+    start.shiftPeriod(timeRange = timeRange, step = step)
+    return copy(
+        startDateEpochMillis = start.atDayStart(),
+        endDateEpochMillis = start.rangeEnd(timeRange).atDayStart(),
+    )
+}
+
+/** Recalculate labels and available steps without moving a historical selection. */
+internal fun StatisticsPeriod.offsetFromLatest(timeRange: StatisticsTimeRange, now: Long): Int {
+    val latest = calculateStatisticsPeriod(timeRange, 0, now, reportingTimeZone)
+    if (startDateEpochMillis >= latest.startDateEpochMillis) return 0
+    val zone = adMobReportTimeZone(reportingTimeZone)
+    fun day(date: Long) = TimeUnit.MILLISECONDS.toDays(date + zone.getOffset(date))
+    val days = (day(latest.startDateEpochMillis) - day(startDateEpochMillis)).toInt()
+    // A final step shorter than a full window returns to the latest report.
+    return when (timeRange) {
+        StatisticsTimeRange.Today -> -days
+        StatisticsTimeRange.Week, StatisticsTimeRange.SevenDays -> -(1 + (days - 1) / DAYS_PER_WEEK)
+        StatisticsTimeRange.Last30 -> -(1 + (days - 1) / DAYS_PER_MONTH_WINDOW)
+        else -> {
+            val then = publisherNoon(startDateEpochMillis, zone)
+            val current = publisherNoon(latest.startDateEpochMillis, zone)
+            val years = then.get(Calendar.YEAR) - current.get(Calendar.YEAR)
+            val months = years * 12 + then.get(Calendar.MONTH) - current.get(Calendar.MONTH)
+            when (timeRange) {
+                StatisticsTimeRange.Month -> months
+                StatisticsTimeRange.Quarter -> months / MONTHS_PER_QUARTER
+                else -> years
+            }
+        }
+    }
+}
+
+/** Called from the visible pane's resumed lifecycle. Publisher days can be 23 or 25 hours. */
+internal suspend fun PublisherClock.trackDays(zone: String, onDay: (Long) -> Unit) {
+    val timeZone = adMobReportTimeZone(zone)
+    while (true) {
+        val now = now()
+        val today = publisherNoon(epochMillis = now, timeZone = timeZone)
+        onDay(today.atDayStart())
+        today.add(Calendar.DAY_OF_MONTH, 1)
+        awaitBoundary(now = now, boundary = today.atDayStart())
+    }
 }
 
 /** Only calendar filters have future slots. Rolling windows already have both boundaries. */

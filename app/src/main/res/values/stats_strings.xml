@@ -1,7 +1,6 @@
 <resources>
     <string name="stats_past_day">Day</string>
     <string name="stats_past_month">30 days</string>
-    <string name="stats_subtotal">Partial report · earnings subtotal</string>
     <string name="stats_unknown">Earnings unavailable</string>
     <string name="stats_cached">Cached %1$s</string>
     <string name="stats_average">Average</string>

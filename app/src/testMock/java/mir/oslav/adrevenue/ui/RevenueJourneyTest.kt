@@ -80,6 +80,86 @@ class RevenueJourneyTest {
     private fun app(index: Int) = compose.onNodeWithTag("home-app-ca-app-pub-mock~$index")
 
     @Test
+    fun simultaneousGapAndMismatchSurviveFailedRefreshAndClearOnRecoveryAcrossScreens() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        scenario.detailDeltaMicros = 2_000_000L
+        scenario.omitDay = 3
+        selectPeriod(HomePeriod.SevenDays)
+        until { home.uiState.value.run { totalMicros == 72_330_000L && !isRefreshing } }
+        fun checkCoverage() {
+            compose.onNodeWithText("6 of 7 days reported", substring = true)
+                .assertTextContains("app subtotal $74.33", substring = true).assertIsDisplayed()
+        }
+        checkCoverage()
+        scenario.fail = true
+        compose.onNodeWithTag("home-refresh").performClick()
+        until { home.uiState.value.run { message != null && !isRefreshing } }
+        compose.onNodeWithTag("home-history").performClick()
+        val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+        until { stats.uiState.value.run { !isLoading && trend != null && message != null } }
+        checkCoverage()
+        compose.onNodeWithText("Cached", substring = true).assertIsDisplayed()
+        scenario.fail = false
+        scenario.omitDay = null
+        scenario.detailDeltaMicros = 0L
+        compose.onNodeWithContentDescription("Refresh statistics").performClick()
+        until { stats.uiState.value.run { comparison != null && !isLoading } }
+        compose.onNodeWithContentDescription("Back").performClick()
+        until { home.uiState.value.run { !partial && message == null && totalMicros == 88_000_000L } }
+        compose.onNodeWithText("Partial report", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun historyAndHomeShareAccountEstimatesThroughMismatchOfflineAndRecovery() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        scenario.detailDeltaMicros = 2_000_000L
+        refreshHome(home)
+        val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+        for ((period, estimate) in listOf(HomePeriod.Today to 8_340_000L, HomePeriod.SevenDays to 88_000_000L)) {
+            if (period != HomePeriod.Today) selectPeriod(period)
+            until { home.uiState.value.run { selection == period && hasReport && !isRefreshing } }
+            val result = requireNotNull(home.uiState.value.report)
+            check(result.mismatch && result.totalMicros == estimate)
+            compose.onNodeWithTag("home-history").performClick()
+            until {
+                stats.uiState.value.run {
+                    !isLoading && entry?.period == home.uiState.value.period && trend != null
+                }
+            }
+            val history = stats.uiState.value
+            check(history.refreshedAtEpochMillis == result.refreshedAtEpochMillis)
+            check(history.trend?.totalMicros == estimate && history.comparison == null)
+            check(history.trend?.detailMicros == estimate + scenario.detailDeltaMicros)
+            compose.onNodeWithText("app subtotal", substring = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitHome()
+        }
+        app(1).performClick()
+        until { stats.uiState.value.run { appId != null && !isLoading && trend != null } }
+        check(stats.uiState.value.trend?.totalMicros == home.uiState.value.amounts["ca-app-pub-mock~1"])
+        scenario.nowMillis += 60_000
+        scenario.detailDeltaMicros = 1L
+        compose.onNodeWithContentDescription("Refresh statistics").performClick()
+        until { stats.uiState.value.run { !isLoading && refreshedAtEpochMillis == scenario.now() } }
+        scenario.setOnline(false)
+        compose.onNodeWithContentDescription("Back").performClick()
+        until { home.uiState.value.run { !isOnline && refreshedAtEpochMillis == scenario.now() } }
+        check(home.uiState.value.report?.detailMicros == 88_000_001L)
+        compose.onNodeWithTag("home-history").performClick()
+        until { stats.uiState.value.run { !isOnline && appId == null && trend?.mismatch == true } }
+        compose.onNodeWithTag("stats-total").assertTextContains("$88.00")
+        scenario.detailDeltaMicros = 0L
+        scenario.setOnline(true)
+        until { stats.uiState.value.run { isOnline && !isLoading } }
+        compose.onNodeWithContentDescription("Refresh statistics").performClick()
+        until { stats.uiState.value.run { comparison != null && !isLoading } }
+        compose.onNodeWithContentDescription("Back").performClick()
+        until { !home.uiState.value.partial && home.uiState.value.totalMicros == 88_000_000L }
+    }
+
+    @Test
     fun compactHomeFitsTwoCompleteRowsAndAllTwentyAppsRemainReachable() {
         val home = awaitHome()
         check(home.uiState.value.snapshot.apps.size == 5)
