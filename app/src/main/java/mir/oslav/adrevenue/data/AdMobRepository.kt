@@ -1,17 +1,26 @@
 package mir.oslav.adrevenue.data
 
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
+import mir.oslav.adrevenue.core.normalizeAdMobReportTimeZone
+import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
-import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
+import mir.oslav.adrevenue.data.cache.buildHomeReport
 import mir.oslav.adrevenue.data.model.AdMobAccount
+import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.SignedInUser
 
 @Singleton
@@ -23,90 +32,63 @@ class AdMobRepository @Inject constructor(
     private val _snapshot = MutableStateFlow(backend.restoreSnapshot(CachedAdMobSnapshot()))
     val snapshot: StateFlow<CachedAdMobSnapshot> = _snapshot.asStateFlow()
 
-    suspend fun restore() {
-        saveInMemory(backend.restoreSnapshot(cache.read()).withNormalizedSelection())
+    // Only serialize cache mutations. Network calls run concurrently and merge into the
+    // latest snapshot, never the one that existed before a suspended request.
+    private val writes = Mutex()
+    private var accountRequest: Any? = null
+    private var homeRequest: Any? = null
+    private val detailRequests = mutableMapOf<LongRange, Any>()
+
+    suspend fun restore() = writes.withLock {
+        val restored = backend.restoreSnapshot(cache.read())
+        invalidateRequests()
+        _snapshot.value = restored.copy(selectedAccountName = restored.selectedAccount?.name)
     }
 
-    suspend fun discoverAccounts(
-        signedInUser: SignedInUser,
+    suspend fun discoverAccounts(signedInUser: SignedInUser, accessToken: String) {
+        val request = Any()
+        writes.withLock { accountRequest = request }
+        val accounts = backend.listAccounts(accessToken = accessToken)
+        writes.withLock {
+            if (accountRequest !== request) return
+            // Fetch only the chosen publisher's apps once the user confirms an account.
+            savePersistent(CachedAdMobSnapshot(signedInUser = signedInUser, accounts = accounts))
+            invalidateRequests()
+        }
+    }
+
+    suspend fun selectAccount(accountName: String, accessToken: String) {
+        val request = Any()
+        writes.withLock {
+            require(_snapshot.value.accounts.any { it.name == accountName }) { "Unknown AdMob account." }
+            accountRequest = request
+        }
+        val apps = backend.listApps(accessToken = accessToken, accountName = accountName)
+        writes.withLock {
+            if (accountRequest !== request || _snapshot.value.accounts.none { it.name == accountName }) return
+            savePersistent(
+                _snapshot.value.copy(
+                    selectedAccountName = accountName,
+                    apps = apps,
+                    report = null,
+                    refreshedAtEpochMillis = null,
+                ),
+            )
+            invalidateRequests()
+        }
+    }
+
+    suspend fun refreshHome(
         accessToken: String,
-    ) {
-        val accounts = backend.listAccounts(accessToken)
-        val apps = accounts.flatMap { account ->
-            backend.listApps(
-                accessToken = accessToken,
-                accountName = account.name,
-            )
-        }
-
-        savePersistent(
-            snapshot = CachedAdMobSnapshot(
-                signedInUser = signedInUser,
-                accounts = accounts,
-                apps = apps,
-                selectedAccountName = null,
-                report = null,
-                refreshedAtEpochMillis = null,
-            ),
-        )
-    }
-
-    suspend fun refresh(accessToken: String) {
-        val current = _snapshot.value
-        val signedInUser =
-            current.signedInUser ?: throw IllegalStateException("The user is not signed in.")
-        val accounts = backend.listAccounts(accessToken)
-        val selectedAccount = chooseSelectedAccount(
-            accounts = accounts,
-            preferredAccountName = current.selectedAccountName,
-        )
-        val apps = selectedAccount?.let {
-            backend.listApps(
-                accessToken = accessToken,
-                accountName = it.name
-            )
-        }.orEmpty()
-        val report = selectedAccount?.let { account ->
-            backend.generateNetworkReport(
-                accessToken = accessToken,
-                accountName = account.name,
-                reportingTimeZone = account.reportingTimeZone,
-            )
-        }
-
-        savePersistent(
-            snapshot = current.copy(
-                signedInUser = signedInUser,
-                accounts = accounts,
-                apps = apps,
-                selectedAccountName = selectedAccount?.name,
-                report = report,
-                refreshedAtEpochMillis = report?.let { clock.now() },
-            ),
-        )
-    }
-
-    suspend fun selectAccount(
         accountName: String,
-        accessToken: String,
+        startDateEpochMillis: Long,
+        endDateEpochMillis: Long,
     ) {
-        val current = _snapshot.value
-        val account = current.accounts.firstOrNull { it.name == accountName }
-            ?: throw IllegalArgumentException("Unknown AdMob account.")
-        val report = backend.generateNetworkReport(
+        loadReports(
             accessToken = accessToken,
-            accountName = account.name,
-            reportingTimeZone = account.reportingTimeZone,
-        )
-        val apps = backend.listApps(accessToken = accessToken, accountName = account.name)
-
-        savePersistent(
-            snapshot = current.copy(
-                selectedAccountName = account.name,
-                apps = apps,
-                report = report,
-                refreshedAtEpochMillis = clock.now(),
-            ),
+            accountName = accountName,
+            period = startDateEpochMillis..endDateEpochMillis,
+            includeSummary = true,
         )
     }
 
@@ -115,116 +97,198 @@ class AdMobRepository @Inject constructor(
         accountName: String,
         startDateEpochMillis: Long,
         endDateEpochMillis: Long,
-    ): CachedStatisticsReport {
-        val account = _snapshot.value.accounts.firstOrNull { account ->
-            account.name == accountName
+    ): CachedStatisticsReport = loadReports(
+        accessToken = accessToken,
+        accountName = accountName,
+        period = startDateEpochMillis..endDateEpochMillis,
+        includeSummary = false,
+    )
+
+    private suspend fun loadReports(
+        accessToken: String,
+        accountName: String,
+        period: LongRange,
+        includeSummary: Boolean,
+    ): CachedStatisticsReport = coroutineScope {
+        require(!period.isEmpty())
+        val request = Any()
+        val account = writes.withLock {
+            val current = _snapshot.value
+            val selected = requireNotNull(current.selectedAccount?.takeIf { it.name == accountName })
+            requireNotNull(current.signedInUser)
+            if (includeSummary) homeRequest = request
+            detailRequests[period] = request
+            selected
         }
-        requireNotNull(value = account) { "Unknown AdMob account." }
-
-        val report = backend.generateNetworkReport(
-            accessToken = accessToken,
-            accountName = accountName,
-            reportingTimeZone = account.reportingTimeZone,
-            startDateEpochMillis = startDateEpochMillis,
-            endDateEpochMillis = endDateEpochMillis,
-            includeAppDimension = true,
-        )
-        val cachedReport = CachedStatisticsReport(
-            accountName = accountName,
-            startDateEpochMillis = startDateEpochMillis,
-            endDateEpochMillis = endDateEpochMillis,
-            report = report,
-            refreshedAtEpochMillis = clock.now(),
-            reportingTimeZone = report.reportingTimeZone,
-            includesAdUnits = true,
-        )
-        val current = _snapshot.value
-        val updatedReports = buildList {
-            add(element = cachedReport)
-            addAll(
-                current.statisticsReports.filterNot { cached ->
-                    cached.accountName == accountName &&
-                            cached.startDateEpochMillis == startDateEpochMillis &&
-                            cached.endDateEpochMillis == endDateEpochMillis &&
-                            cached.reportingTimeZone == report.reportingTimeZone
-                },
+        val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
+        suspend fun fetch(detail: Boolean): AdMobNetworkReport {
+            val report = backend.generateNetworkReport(
+                accessToken = accessToken,
+                accountName = accountName,
+                reportingTimeZone = zone,
+                startDateEpochMillis = period.first,
+                endDateEpochMillis = period.last,
+                includeAppDimension = detail,
             )
-        }.take(n = CacheConstants.MaxStatisticsReports)
+            require(report.currencyCode == account.currencyCode && report.reportingTimeZone == zone) {
+                "Report currency or time zone changed."
+            }
+            require(report.rows.all { row -> row.dateEpochMillis?.let { it in period } == true }) {
+                "Unexpected report dates."
+            }
+            return report
+        }
 
-        savePersistent(current.copy(statisticsReports = updatedReports))
-        return cachedReport
+        try {
+            if (includeSummary) {
+                val accounts = backend.listAccounts(accessToken = accessToken)
+                writes.withLock {
+                    if (homeRequest !== request) error("Superseded Home request.")
+                    if (_snapshot.value.accounts != accounts) updateAccounts(account, accounts)
+                }
+            }
+            val directory = if (includeSummary) async {
+                backend.listApps(accessToken = accessToken, accountName = accountName)
+            } else null
+            val summary = if (includeSummary) async { fetch(detail = false) } else null
+            val detail = fetch(detail = true)
+            val apps = directory?.await()
+            val totals = summary?.await()
+            val refreshed = clock.now()
+            val cached = CachedStatisticsReport(
+                accountName = accountName,
+                startDateEpochMillis = period.first,
+                endDateEpochMillis = period.last,
+                report = detail,
+                refreshedAtEpochMillis = refreshed,
+                reportingTimeZone = zone,
+                includesAdUnits = true,
+            )
+            val home = if (apps != null && totals != null) buildHomeReport(
+                account = account,
+                startDateEpochMillis = period.first,
+                endDateEpochMillis = period.last,
+                refreshedAtEpochMillis = refreshed,
+                apps = apps,
+                summary = totals.rows,
+                detail = detail.rows,
+            ) else null
+
+            writes.withLock {
+                val current = _snapshot.value
+                val saveHome = home != null && homeRequest === request
+                val saveDetail = detailRequests[period] === request
+                if (current.selectedAccount != account || (!saveHome && !saveDetail)) return@withLock
+                var next = current
+                if (saveHome && apps != null) {
+                    val previous = current.homeReports.filterNot {
+                        it.accountName == accountName && it.startDateEpochMillis == period.first &&
+                            it.endDateEpochMillis == period.last
+                    }
+                    next = current.copy(
+                        apps = apps,
+                        homeReports = (listOf(home) + previous).take(CacheConstants.MaxStatisticsReports),
+                    )
+                }
+                if (saveDetail) {
+                    val previous = current.statisticsReports.filterNot {
+                        it.accountName == accountName && it.startDateEpochMillis == period.first &&
+                            it.endDateEpochMillis == period.last
+                    }
+                    next = next.copy(
+                        statisticsReports = (listOf(cached) + previous).take(CacheConstants.MaxStatisticsReports),
+                    )
+                }
+                savePersistent(next)
+            }
+            cached
+        } finally {
+            withContext(NonCancellable) {
+                writes.withLock {
+                    if (homeRequest === request) homeRequest = null
+                    if (detailRequests[period] === request) detailRequests.remove(period)
+                }
+            }
+        }
     }
 
-    suspend fun saveAppIconUrl(appId: String, url: String) {
+    // A publisher's reporting zone or currency can change between launches. Drop only
+    // invalidated cache entries and let the UI request fresh dates for the new scope.
+    private suspend fun updateAccounts(previous: AdMobAccount, accounts: List<AdMobAccount>) {
+        val current = _snapshot.value
+        val selected = accounts.firstOrNull { it.name == previous.name }
+        val compatible = accounts.filter { it in current.accounts }.mapTo(mutableSetOf()) { it.name }
+        val sameScope = selected == previous
         savePersistent(
-            snapshot =
-                _snapshot.value.copy(appIconUrls = _snapshot.value.appIconUrls + (appId to url))
+            current.copy(
+                accounts = accounts,
+                selectedAccountName = selected?.name,
+                apps = if (sameScope) current.apps else emptyList(),
+                report = current.report.takeIf { sameScope },
+                refreshedAtEpochMillis = current.refreshedAtEpochMillis.takeIf { sameScope },
+                statisticsReports = current.statisticsReports.filter { it.accountName in compatible },
+                homeReports = current.homeReports.filter { it.accountName in compatible },
+                revenueTargets = current.revenueTargets.filter { target ->
+                    val old = current.accounts.firstOrNull { it.name == target.accountName }
+                    accounts.any { it.name == target.accountName && it.currencyCode == old?.currencyCode }
+                },
+            ),
         )
+        if (!sameScope) {
+            homeRequest = null
+            detailRequests.clear()
+            error("Publisher settings changed.")
+        }
+    }
+
+    suspend fun saveAppIconUrl(appId: String, url: String) = writes.withLock {
+        val current = _snapshot.value
+        if (current.apps.any { it.appId == appId }) {
+            savePersistent(current.copy(appIconUrls = current.appIconUrls + (appId to url)))
+        }
     }
 
     suspend fun setRevenueTarget(
         accountName: String,
         amountMicros: Long,
         rangeDays: Int,
-    ) {
-        require(value = amountMicros > 0L) { "Revenue target must be greater than zero." }
-        require(value = rangeDays > 0) { "Revenue target range must be greater than zero." }
-
+    ) = writes.withLock {
+        require(amountMicros > 0L) { "Revenue target must be greater than zero." }
+        require(rangeDays > 0) { "Revenue target range must be greater than zero." }
         val current = _snapshot.value
-        require(value = current.accounts.any { account -> account.name == accountName }) {
-            "Unknown AdMob account."
-        }
+        require(current.selectedAccountName == accountName) { "Unknown AdMob account." }
         val target = CachedRevenueTarget(
             accountName = accountName,
             amountMicros = amountMicros,
             rangeDays = rangeDays,
         )
-        val updatedTargets = buildList {
-            add(element = target)
-            addAll(elements = current.revenueTargets.filterNot { cached -> cached.accountName == accountName })
-        }
-
-        savePersistent(snapshot = current.copy(revenueTargets = updatedTargets))
+        val previous = current.revenueTargets.filterNot { it.accountName == accountName }
+        savePersistent(current.copy(revenueTargets = listOf(target) + previous))
     }
 
-    suspend fun clearRevenueTarget(accountName: String) {
+    suspend fun clearRevenueTarget(accountName: String) = writes.withLock {
         val current = _snapshot.value
-        savePersistent(
-            current.copy(
-                revenueTargets = current.revenueTargets.filterNot { target ->
-                    target.accountName == accountName
-                },
-            ),
-        )
+        if (current.selectedAccountName == accountName) {
+            savePersistent(
+                current.copy(revenueTargets = current.revenueTargets.filterNot { it.accountName == accountName }),
+            )
+        }
     }
 
-    suspend fun signOut() {
+    suspend fun signOut() = writes.withLock {
+        invalidateRequests()
         cache.clear()
-        saveInMemory(CachedAdMobSnapshot())
+        _snapshot.value = CachedAdMobSnapshot()
+    }
+
+    private fun invalidateRequests() {
+        accountRequest = null
+        homeRequest = null
+        detailRequests.clear()
     }
 
     private suspend fun savePersistent(snapshot: CachedAdMobSnapshot) {
-        val normalizedSnapshot = snapshot.withNormalizedSelection()
-        cache.write(normalizedSnapshot)
-        saveInMemory(normalizedSnapshot)
-    }
-
-    private fun saveInMemory(snapshot: CachedAdMobSnapshot) {
+        cache.write(snapshot)
         _snapshot.value = snapshot
-    }
-
-    private fun chooseSelectedAccount(
-        accounts: List<AdMobAccount>,
-        preferredAccountName: String?,
-    ): AdMobAccount? =
-        preferredAccountName
-            ?.let { preferred -> accounts.firstOrNull { it.name == preferred } }
-            ?: accounts.singleOrNull()
-
-    private fun CachedAdMobSnapshot.withNormalizedSelection(): CachedAdMobSnapshot {
-        val selected = selectedAccountName
-            ?.let { selected -> accounts.firstOrNull { it.name == selected } }
-
-        return copy(selectedAccountName = selected?.name)
     }
 }

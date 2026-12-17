@@ -1,610 +1,581 @@
 package mir.oslav.adrevenue.ui.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.jet.utils.copy
-import com.jet.utils.plus
+import coil3.compose.AsyncImage
 import java.text.DateFormat
-import java.text.NumberFormat
 import java.util.Date
-import java.util.Locale
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
-import mir.oslav.adrevenue.data.model.AdMobNetworkReport
-import mir.oslav.adrevenue.data.model.AdMobReportRow
-import mir.oslav.adrevenue.data.model.SignedInUser
+import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.ui.Destination
+import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
-import mir.oslav.adrevenue.ui.AdRevenueTheme
-import mir.oslav.adrevenue.ui.PreviewContainer
+import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
+import mir.oslav.adrevenue.ui.stats.formatStatisticsDate
+import mir.oslav.adrevenue.ui.stats.formatStatisticsMoney
 
 @Composable
 fun HomePane(
     onNavigate: (Destination) -> Unit,
     onRefreshClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    listState: LazyListState,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
-    val state = viewModel.uiState.collectAsStateWithLifecycle()
-
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.selectedAccountName, state.period, state.isOnline) {
+        if (state.shouldShowHome && state.isOnline) onRefreshClick()
+    }
     HomePaneImpl(
-        state = state.value,
+        state = state,
+        listState = listState,
+        onPeriodSelected = { period ->
+            if (period != state.selection) {
+                listState.requestScrollToItem(index = 0)
+                viewModel.selectPeriod(period)
+            }
+        },
+        onRefresh = onRefreshClick,
         onNavigate = onNavigate,
-        onRefreshRequested = onRefreshClick,
-        modifier = modifier,
     )
 }
 
 @Composable
 private fun HomePaneImpl(
     state: HomeUiState,
+    listState: LazyListState,
+    onPeriodSelected: (HomePeriod) -> Unit,
+    onRefresh: () -> Unit,
     onNavigate: (Destination) -> Unit,
-    onRefreshRequested: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(key1 = state.signedInUser?.id, key2 = state.isOnline) {
-        if (state.shouldShowHome && state.isOnline && !state.isRefreshing) {
-            onRefreshRequested()
-        }
-    }
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    val apps = remember(state.apps) { state.apps.distinctBy { it.appId } }
+    val nameCounts = remember(apps) { apps.groupingBy { it.displayName.trim().lowercase() }.eachCount() }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .background(color = MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(space = 12.dp)
+    Scaffold { padding ->
+        PullToRefreshBox(
+            modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
+            isRefreshing = state.isRefreshing,
+            onRefresh = { if (state.isOnline && !state.isRefreshing) onRefresh() },
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("home-list"),
+                state = listState,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                item {
                     Row(
-                        modifier = Modifier.weight(weight = 1f),
-                        horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        Icon(
+                            imageVector = Icons.Outlined.Insights,
                             contentDescription = null,
-                            modifier = Modifier.size(size = 32.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp),
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        TextButton(onClick = { onNavigate(Destination.SettingsAndAbout) }) {
+                            Text(text = stringResource(R.string.home_about))
+                        }
+                    }
+                    EarningsSummary(
+                        state = state,
+                        onPeriodSelected = onPeriodSelected,
+                        onDetails = { showInfo = true },
+                        onRefresh = onRefresh,
+                    )
+                    HomeStatus(state = state)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_app_list),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        TextButton(
+                            modifier = Modifier.testTag("home-history"),
+                            onClick = {
+                                onNavigate(
+                                    Destination.History(
+                                        period = state.period,
+                                        range = state.selection.range,
+                                        offset = state.selection.offset,
+                                    ),
+                                )
+                            },
+                        ) {
+                            Icon(imageVector = Icons.Outlined.History, contentDescription = null)
                             Text(
-                                text = stringResource(id = R.string.app_name),
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = state.signedInUser?.displayName
-                                    ?.let { stringResource(id = R.string.home_connected_as, it) }
-                                    ?: stringResource(id = R.string.home_connected),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = stringResource(R.string.home_open_history),
+                                modifier = Modifier.padding(start = 6.dp),
                             )
                         }
                     }
+                    if (apps.isEmpty() && state.hasReport && !state.isRefreshing) {
+                        Text(text = stringResource(R.string.home_no_apps))
+                    }
+                }
+                items(items = apps, key = { app -> app.appId }) { app ->
+                    val duplicate = nameCounts.getValue(app.displayName.trim().lowercase()) > 1
+                    val qualifier = if (duplicate) {
+                        app.appStoreId?.takeIf { id ->
+                            id.isNotBlank() && apps.count { it.appStoreId == id } == 1
+                        } ?: app.appId
+                    } else null
+                    val title = if (qualifier != null) {
+                        stringResource(R.string.home_distinct_app, app.displayName, qualifier)
+                    } else app.displayName
+                    RevenueRow(
+                        app = app,
+                        qualifier = qualifier,
+                        iconUrl = state.snapshot.appIconUrls[app.appId],
+                        amount = state.amounts[app.appId]?.let { micros ->
+                            formatStatisticsMoney(micros = micros, currencyCode = state.currencyCode)
+                        } ?: stringResource(if (state.hasReport) R.string.home_no_data else R.string.home_not_loaded),
+                        onClick = {
+                            onNavigate(
+                                Destination.AppDetail(
+                                    appId = app.appId,
+                                    appName = title,
+                                    period = state.period,
+                                    range = state.selection.range,
+                                    offset = state.selection.offset,
+                                ),
+                            )
+                        },
+                    )
+                }
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.not_affiliated_with_google),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
-                    TextButton(onClick = { onNavigate(Destination.SettingsAndAbout) }) {
-                        Text(text = stringResource(id = R.string.home_about))
+    if (showInfo) {
+        ReportDetails(
+            state = state,
+            onDismiss = { showInfo = false },
+            onAccount = {
+                showInfo = false
+                onNavigate(Destination.Account)
+            },
+        )
+    }
+}
+
+@Composable
+private fun EarningsSummary(
+    modifier: Modifier = Modifier,
+    state: HomeUiState,
+    onPeriodSelected: (HomePeriod) -> Unit,
+    onRefresh: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.primary,
+        contentColor = colors.onPrimary,
+    ) {
+        Column(modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.home_metric_estimated_earnings),
+                    style = typography.titleSmall,
+                )
+                PeriodPicker(selection = state.selection, onSelect = onPeriodSelected)
+            }
+            val total = state.totalMicros
+            if (total != null) {
+                Text(
+                    text = formatStatisticsMoney(micros = total, currencyCode = state.currencyCode),
+                    modifier = Modifier.fillMaxWidth().testTag("home-amount"),
+                    style = typography.displayMedium,
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = typography.bodySmall.fontSize,
+                        maxFontSize = typography.displayMedium.fontSize,
+                    ),
+                    maxLines = 1,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Text(
+                    text = stringResource(
+                        when {
+                            state.isRefreshing -> R.string.home_waiting
+                            state.hasReport -> R.string.home_no_data
+                            else -> R.string.home_not_loaded
+                        },
+                    ),
+                    style = typography.headlineSmall,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val timestamp = state.refreshedAtEpochMillis
+                val freshness = if (timestamp == null) {
+                    state.currencyCode
+                } else {
+                    val updated = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+                        timeZone = adMobReportTimeZone(state.period.reportingTimeZone)
+                    }.format(Date(timestamp))
+                    stringResource(
+                        if (state.isOnline && state.message == null) R.string.home_updated else R.string.home_cached_time,
+                        updated,
+                    )
+                }
+                Text(
+                    text = freshness,
+                    modifier = Modifier.weight(1f).testTag("home-freshness"),
+                    style = typography.bodySmall,
+                )
+                IconButton(modifier = Modifier.testTag("home-info"), onClick = onDetails) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.home_information),
+                        tint = colors.onPrimary,
+                    )
+                }
+                IconButton(
+                    modifier = Modifier.testTag("home-refresh"),
+                    onClick = onRefresh,
+                    enabled = state.isOnline && !state.isRefreshing,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = stringResource(
+                            if (state.isRefreshing) R.string.home_refreshing else R.string.home_refresh,
+                        ),
+                        tint = colors.onPrimary.copy(alpha = if (state.isOnline && !state.isRefreshing) 1f else .55f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodPicker(
+    modifier: Modifier = Modifier,
+    selection: HomePeriod,
+    onSelect: (HomePeriod) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box(modifier = modifier) {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag("home-period"),
+            colors = ButtonDefaults.textButtonColors(
+                containerColor = colors.onPrimary.copy(alpha = .14f),
+                contentColor = colors.onPrimary,
+            ),
+        ) {
+            Text(text = stringResource(selection.label()))
+            Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            HomePeriod.entries.forEach { period ->
+                DropdownMenuItem(
+                    modifier = Modifier
+                        .testTag("home-period-" + period.name)
+                        .semantics { selected = period == selection },
+                    text = {
+                        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                            Text(text = stringResource(period.label()))
+                            val qualifier = when (period) {
+                                HomePeriod.SevenDays -> R.string.home_through_yesterday
+                                HomePeriod.Last30 -> R.string.home_including_today
+                                else -> null
+                            }
+                            if (qualifier != null) {
+                                Text(
+                                    text = stringResource(qualifier),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    trailingIcon = {
+                        if (period == selection) Icon(Icons.Outlined.Check, contentDescription = null)
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(period)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun HomePeriod.label() = when (this) {
+    HomePeriod.Today -> R.string.statistics_range_today
+    HomePeriod.Yesterday -> R.string.home_yesterday
+    HomePeriod.SevenDays -> R.string.home_full_week
+    HomePeriod.Last30 -> R.string.home_month
+}
+
+@Composable
+private fun HomeStatus(modifier: Modifier = Modifier, state: HomeUiState) {
+    Column(modifier = modifier) {
+        when {
+            !state.isOnline -> Text(
+                text = stringResource(if (state.hasReport) R.string.message_offline else R.string.home_no_cached_period),
+                modifier = Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            state.message != null -> UiMessageText(
+                message = state.message.copy(details = null),
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+        if (state.partial) {
+            Text(
+                text = stringResource(R.string.home_partial),
+                modifier = Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RevenueRow(
+    modifier: Modifier = Modifier,
+    app: AdMobApp,
+    qualifier: String?,
+    iconUrl: String?,
+    amount: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val stack = LocalDensity.current.fontScale > 1.25f || amount.length > 12
+    Row(
+        modifier = modifier.fillMaxWidth().testTag("home-app-" + app.appId)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(app = app, iconUrl = iconUrl)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = app.displayName, style = typography.titleMedium)
+            if (qualifier != null) {
+                Text(text = qualifier, style = typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            if (stack) Text(text = amount, style = typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (!stack) Text(text = amount, style = typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
+}
+
+@Composable
+private fun AppIcon(modifier: Modifier = Modifier, app: AdMobApp, iconUrl: String?) {
+    val colors = MaterialTheme.colorScheme
+    val (background, foreground) = when (app.displayName.hashCode().and(Int.MAX_VALUE) % 3) {
+        0 -> colors.secondaryContainer to colors.onSecondaryContainer
+        1 -> colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.primaryContainer to colors.onPrimaryContainer
+    }
+    var loaded by remember(iconUrl) { mutableStateOf(false) }
+    Box(
+        modifier = modifier.size(38.dp).clip(MaterialTheme.shapes.medium).background(background),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!loaded) {
+            Text(
+                text = app.displayName.take(1).uppercase(),
+                modifier = Modifier.clearAndSetSemantics { },
+                color = foreground,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        if (iconUrl != null) {
+            AsyncImage(
+                model = iconUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportDetails(
+    modifier: Modifier = Modifier,
+    state: HomeUiState,
+    onDismiss: () -> Unit,
+    onAccount: () -> Unit,
+) {
+    val period = state.period
+    val start = formatStatisticsDate(period.startDateEpochMillis, period.reportingTimeZone)
+    val dates = if (period.startDateEpochMillis == period.endDateEpochMillis) start else {
+        val end = formatStatisticsDate(period.endDateEpochMillis, period.reportingTimeZone)
+        stringResource(R.string.statistics_date_range, start, end)
+    }
+    AlertDialog(
+        modifier = modifier,
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.home_information)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(space = 12.dp),
+            ) {
+                listOf(
+                    R.string.home_date_label to dates,
+                    R.string.account_reporting_time_zone to period.reportingTimeZone,
+                    R.string.account_publisher_id to state.selectedAccount?.publisherId.orEmpty(),
+                    R.string.account_currency to state.currencyCode,
+                ).forEach { (label, value) ->
+                    Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                        Text(text = stringResource(label), style = MaterialTheme.typography.labelMedium)
+                        Text(text = value, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
         },
-        bottomBar = {
-            Box(
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = CircleShape,
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-
-                ) {
-                    Text(
-                        modifier = Modifier,
-                        text = stringResource(id = R.string.not_affiliated_with_google),
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                }
-            }
-        }
-    ) { paddingValues ->
-        PullToRefreshBox(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding()),
-            isRefreshing = state.isRefreshing,
-            onRefresh = onRefreshRequested,
-        ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    top = 20.dp,
-                    end = 20.dp,
-                    bottom = 24.dp,
-                ) + paddingValues.copy(top = 0.dp),
-                verticalArrangement = Arrangement.spacedBy(space = 16.dp),
-            ) {
-                if (state.snapshot.apps.isNotEmpty()) {
-                    item { Text(stringResource(R.string.home_app_list), style = MaterialTheme.typography.titleLarge) }
-                    items(state.snapshot.apps.distinctBy { it.appId }, key = { it.appId }) { app ->
-                        Card(
-                            onClick = { onNavigate(Destination.AppDetail(app.appId, app.displayName)) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AsyncImage(
-                                    model = state.snapshot.appIconUrls[app.appId],
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    placeholder = painterResource(R.drawable.ic_jetpack_compose_logo),
-                                    error = painterResource(R.drawable.ic_jetpack_compose_logo),
-                                    fallback = painterResource(R.drawable.ic_jetpack_compose_logo),
-                                    modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.small),
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(app.displayName, style = MaterialTheme.typography.titleMedium)
-                                    Text(app.appStoreId ?: app.appId, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (state.shouldShowNoConnectionEmpty) {
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(all = 18.dp),
-                                verticalArrangement = Arrangement.spacedBy(space = 8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(id = R.string.home_offline_empty_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = stringResource(R.string.home_offline_empty_body),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (state.shouldShowCachedWarning) {
-                    item {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(stringResource(R.string.home_cached_warning)) },
-                        )
-                    }
-                }
-
-                state.message?.let { message ->
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            UiMessageText(
-                                message = message,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    }
-                }
-
-                state.report?.let { report ->
-                    val orderedRows = report.rows.sortedWith(
-                        compareByDescending<AdMobReportRow> { it.dateEpochMillis ?: Long.MIN_VALUE }
-                            .thenByDescending { it.dateLabel },
-                    )
-
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(space = 12.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
-                                Text(
-                                    text = stringResource(id = R.string.home_last_30_days),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = report.dateRangeLabel,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                state.refreshedAtEpochMillis?.let { refreshedAt ->
-                                    Text(
-                                        text = stringResource(
-                                            id = R.string.home_updated,
-                                            formatUpdatedAt(epochMillis = refreshedAt)
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.horizontalScroll(state = rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-                            ) {
-                                ElevatedCard(modifier = Modifier.width(width = 172.dp)) {
-                                    Column(
-                                        modifier = Modifier.padding(all = 14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(space = 6.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.home_metric_estimated_earnings),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = formatMoney(
-                                                report.totalEstimatedEarningsMicros,
-                                                report.currencyCode
-                                            ),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                ElevatedCard(modifier = Modifier.width(172.dp)) {
-                                    Column(
-                                        modifier = Modifier.padding(all = 14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(space = 6.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.home_metric_impressions),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = formatWholeNumber(value = report.totalImpressions),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                                ElevatedCard(modifier = Modifier.width(width = 172.dp)) {
-                                    Column(
-                                        modifier = Modifier.padding(all = 14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.home_metric_clicks),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = formatWholeNumber(value = report.totalClicks),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                                ElevatedCard(modifier = Modifier.width(172.dp)) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.home_metric_match_rate),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = formatPercent(report.averageMatchRate),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                                ElevatedCard(modifier = Modifier.width(172.dp)) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.home_metric_ecpm),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = formatMoney(
-                                                report.averageImpressionRpmMicros,
-                                                report.currencyCode
-                                            ),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    items(orderedRows) { row ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(all = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(space = 12.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = row.dateLabel,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = formatMoney(
-                                            row.estimatedEarningsMicros,
-                                            report.currencyCode
-                                        ),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(weight = 1f),
-                                        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.home_metric_impressions),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(text = formatWholeNumber(value = row.impressions))
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(weight = 1f),
-                                        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.home_metric_clicks),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(text = formatWholeNumber(value = row.clicks))
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(weight = 1f),
-                                        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.home_stat_match),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(text = formatPercent(value = row.matchRate))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } ?: item {
-                    if (!state.shouldShowNoConnectionEmpty) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(all = 18.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(id = R.string.home_no_report_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = stringResource(id = R.string.home_no_report_body),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(text = stringResource(R.string.home_close)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onAccount) { Text(text = stringResource(R.string.navigation_account)) }
+        },
+    )
 }
 
 @PreviewUI
 @Composable
 private fun HomePanePreview() {
+    val publisher = AdMobAccount("accounts/demo", "demo", "America/Los_Angeles", "USD")
+    val app = AdMobApp(appId = "demo-app", displayName = "Trail Notes")
+    val day = 1_773_212_400_000L
     PreviewContainer {
         HomePaneImpl(
             state = HomeUiState(
                 snapshot = CachedAdMobSnapshot(
-                    signedInUser = SignedInUser(id = "user@example.com", displayName = "John Doe"),
-                    accounts = listOf(
-                        AdMobAccount(
-                            name = "accounts/pub-1234567890123456",
-                            publisherId = "pub-1234567890123456",
-                            reportingTimeZone = "America/Los_Angeles",
-                            currencyCode = "USD",
-                        ),
-                    ),
-                    selectedAccountName = "accounts/pub-1234567890123456",
-                    refreshedAtEpochMillis = 1_787_683_200_000,
-                    report = AdMobNetworkReport(
-                        currencyCode = "USD",
-                        dateRangeLabel = "Jul 27, 2026 - Aug 25, 2026",
-                        matchingRowCount = 7,
-                        rows = listOf(
-                            AdMobReportRow(
-                                dateLabel = "Aug 25",
-                                estimatedEarningsMicros = 1_920_000,
-                                impressions = 11_830,
-                                clicks = 264,
-                                matchRate = 0.91,
-                                impressionRpmMicros = 162_000,
-                                dateEpochMillis = 1_787_644_800_000,
-                            ),
-                            AdMobReportRow(
-                                dateLabel = "Aug 24",
-                                estimatedEarningsMicros = 2_430_000,
-                                impressions = 14_100,
-                                clicks = 312,
-                                matchRate = 0.94,
-                                impressionRpmMicros = 172_000,
-                                dateEpochMillis = 1_787_558_400_000,
-                            ),
-                            AdMobReportRow(
-                                dateLabel = "Aug 23",
-                                estimatedEarningsMicros = 1_760_000,
-                                impressions = 10_920,
-                                clicks = 231,
-                                matchRate = 0.90,
-                                impressionRpmMicros = 161_000,
-                                dateEpochMillis = 1_787_472_000_000,
-                            ),
-                            AdMobReportRow(
-                                dateLabel = "Aug 22",
-                                estimatedEarningsMicros = 2_140_000,
-                                impressions = 12_640,
-                                clicks = 278,
-                                matchRate = 0.93,
-                                impressionRpmMicros = 169_000,
-                                dateEpochMillis = 1_787_385_600_000,
-                            ),
-                            AdMobReportRow(
-                                dateLabel = "Aug 21",
-                                estimatedEarningsMicros = 1_580_000,
-                                impressions = 9_870,
-                                clicks = 204,
-                                matchRate = 0.89,
-                                impressionRpmMicros = 160_000,
-                                dateEpochMillis = 1_787_299_200_000,
-                            ),
-                            AdMobReportRow(
-                                dateLabel = "Aug 20",
-                                estimatedEarningsMicros = 2_680_000,
-                                impressions = 15_240,
-                                clicks = 337,
-                                matchRate = 0.95,
-                                impressionRpmMicros = 176_000,
-                                dateEpochMillis = 1_787_212_800_000,
-                            ),
-                            AdMobReportRow(
-                                dateLabel = "Aug 19",
-                                estimatedEarningsMicros = 2_020_000,
-                                impressions = 12_110,
-                                clicks = 259,
-                                matchRate = 0.92,
-                                impressionRpmMicros = 167_000,
-                                dateEpochMillis = 1_787_126_400_000,
-                            ),
-                        ),
-                    ),
+                    accounts = listOf(publisher),
+                    selectedAccountName = publisher.name,
+                    apps = listOf(app),
                 ),
+                period = StatisticsPeriod(day, day, publisher.reportingTimeZone),
+                selection = HomePeriod.Today,
+                totalMicros = 5_200_000L,
+                currencyCode = publisher.currencyCode,
+                refreshedAtEpochMillis = day + 43_200_000L,
+                amounts = mapOf(app.appId to 5_200_000L),
+                hasReport = true,
             ),
+            listState = rememberLazyListState(),
             onNavigate = {},
-            onRefreshRequested = {},
+            onPeriodSelected = {},
+            onRefresh = {},
         )
     }
 }
-
-private fun formatMoney(micros: Long?, currencyCode: String): String =
-    micros?.toDouble()?.let { formatMoney(it, currencyCode) } ?: "-"
-
-private fun formatMoney(micros: Double?, currencyCode: String): String {
-    if (micros == null) return "-"
-    val amount = micros / 1_000_000.0
-    val formatted = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }.format(amount)
-    return listOf(currencyCode.takeIf { it.isNotBlank() }, formatted)
-        .filterNotNull()
-        .joinToString(" ")
-}
-
-private fun formatWholeNumber(value: Long?): String =
-    value?.let { NumberFormat.getIntegerInstance(Locale.getDefault()).format(it) } ?: "-"
-
-private fun formatPercent(value: Double?): String {
-    if (value == null) return "-"
-    val percentValue = if (value <= 1.0) value * 100.0 else value
-    return NumberFormat.getNumberInstance(Locale.getDefault()).apply {
-        minimumFractionDigits = 1
-        maximumFractionDigits = 1
-    }.format(percentValue) + "%"
-}
-
-private fun formatUpdatedAt(epochMillis: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-        .format(Date(epochMillis))

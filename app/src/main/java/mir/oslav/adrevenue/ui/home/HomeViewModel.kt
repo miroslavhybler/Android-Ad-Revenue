@@ -1,27 +1,33 @@
 package mir.oslav.adrevenue.ui.home
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import mir.oslav.adrevenue.ui.UiMessage
-import mir.oslav.adrevenue.ui.UiMessageKind
-import mir.oslav.adrevenue.ui.postRefreshMessage
+import kotlinx.coroutines.withContext
+import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
-import mir.oslav.adrevenue.data.network.PlayStoreIconResolver
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
-import mir.oslav.adrevenue.data.model.AdMobAccount
-import mir.oslav.adrevenue.data.model.AdMobNetworkReport
-import mir.oslav.adrevenue.data.model.SignedInUser
+import mir.oslav.adrevenue.data.cache.homeReport
+import mir.oslav.adrevenue.data.model.AdMobApp
+import mir.oslav.adrevenue.data.network.PlayStoreIconResolver
+import mir.oslav.adrevenue.ui.UiMessage
+import mir.oslav.adrevenue.ui.UiMessageKind
+import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -29,19 +35,54 @@ class HomeViewModel @Inject constructor(
     private val authSession: AdMobAuthSession,
     networkMonitor: NetworkMonitor,
     private val iconResolver: PlayStoreIconResolver,
+    private val savedStateHandle: SavedStateHandle,
+    private val clock: PublisherClock,
 ) : ViewModel() {
+    private val selection = savedStateHandle.getStateFlow("home.range", HomePeriod.Today)
     private val operationState = MutableStateFlow(HomeOperationState())
+    private var refreshJob: Job? = null
+    private var iconJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.snapshot.map { it.selectedAccountName }.distinctUntilChanged().collect { publisher ->
+                if (publisher != null && publisher != savedStateHandle.get<String>("home.publisher")) {
+                    refreshJob?.cancel()
+                    iconJob?.cancel()
+                    savedStateHandle["home.publisher"] = publisher
+                    savedStateHandle["home.range"] = HomePeriod.Today
+                    operationState.value = HomeOperationState()
+                }
+            }
+        }
+    }
 
     val uiState = combine(
         repository.snapshot,
         networkMonitor.isOnline.catch { emit(false) },
+        selection,
         operationState,
-    ) { snapshot, isOnline, operation ->
+    ) { snapshot, online, choice, operation ->
+        val account = snapshot.selectedAccount
+        val period = choice.period(now = clock.now(), zone = account?.reportingTimeZone.orEmpty())
+        val result = snapshot.homeReport(
+            startDateEpochMillis = period.startDateEpochMillis,
+            endDateEpochMillis = period.endDateEpochMillis,
+        )
         HomeUiState(
-            isOnline = isOnline,
+            isOnline = online,
             isRefreshing = operation.isRefreshing,
             message = operation.message,
             snapshot = snapshot,
+            period = period,
+            selection = choice,
+            currencyCode = result?.currencyCode ?: account?.currencyCode.orEmpty(),
+            totalMicros = result?.totalMicros,
+            refreshedAtEpochMillis = result?.refreshedAtEpochMillis,
+            apps = result?.apps ?: snapshot.apps,
+            amounts = result?.amounts.orEmpty(),
+            partial = result?.partial == true,
+            hasReport = result != null,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -49,132 +90,84 @@ class HomeViewModel @Inject constructor(
         initialValue = HomeUiState(),
     )
 
+    fun selectPeriod(period: HomePeriod) {
+        if (selection.value == period) return
+        refreshJob?.cancel()
+        savedStateHandle["home.range"] = period
+        operationState.value = HomeOperationState()
+    }
+
     fun authorizationStartedForRefresh() {
-        operationState.update {
-            it.copy(
-                isRefreshing = true,
-                message = null,
-            )
-        }
+        refreshJob?.cancel()
+        operationState.value = HomeOperationState(isRefreshing = true)
     }
 
     fun authorizationFailed(throwable: Throwable) {
-        operationState.update {
-            it.copy(
-                isRefreshing = false,
-                message = UiMessage.fromThrowable(throwable, UiMessageKind.AuthorizationFailed),
-            )
-        }
+        operationState.value = HomeOperationState(
+            message = UiMessage.fromThrowable(throwable, UiMessageKind.AuthorizationFailed),
+        )
     }
 
     fun accessTokenAvailable(token: String) {
         authSession.setAccessToken(token)
-        refresh()
-    }
-
-    fun refresh() {
-        val token = authSession.accessToken.value
-        if (token.isNullOrBlank()) {
-            operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.AuthorizationRequired))
-            }
+        val state = uiState.value
+        val publisher = state.selectedAccountName
+        if (!state.isOnline || publisher == null) {
+            operationState.value = HomeOperationState()
             return
         }
-
-        if (!uiState.value.isOnline) {
-            operationState.update {
-                it.copy(isRefreshing = false, message = UiMessage(UiMessageKind.Offline))
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            operationState.update {
-                it.copy(
-                    isRefreshing = true,
-                    message = null,
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            operationState.value = HomeOperationState(isRefreshing = true)
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.refreshHome(
+                        accessToken = token,
+                        accountName = publisher,
+                        startDateEpochMillis = state.period.startDateEpochMillis,
+                        endDateEpochMillis = state.period.endDateEpochMillis,
+                    )
+                }
+                operationState.value = HomeOperationState()
+                loadMissingIcons(publisher)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                operationState.value = HomeOperationState(
+                    message = UiMessage.fromThrowable(failure, UiMessageKind.RefreshFailed),
                 )
             }
+        }
+    }
 
-            runCatching {
-                repository.refresh(token)
-                repository.snapshot.value.apps.forEach { app ->
-                    val packageName = app.appStoreId ?: return@forEach
-                    if (repository.snapshot.value.appIconUrls[app.appId] == null) {
-                        iconResolver.resolve(packageName)?.let { url ->
-                            repository.saveAppIconUrl(app.appId, url)
-                        }
+    // Icon discovery is optional and must never delay revenue or turn a successful load into a failure.
+    private fun loadMissingIcons(publisher: String) {
+        if (iconJob?.isActive == true) return
+        iconJob = viewModelScope.launch(Dispatchers.IO) {
+            val current = repository.snapshot.value
+            for (app in current.apps) {
+                val storeId = app.appStoreId ?: continue
+                if (repository.snapshot.value.selectedAccountName != publisher) return@launch
+                if (app.appId in current.appIconUrls) continue
+                val url = iconResolver.resolve(storeId) ?: continue
+                if (repository.snapshot.value.selectedAccountName == publisher) {
+                    try {
+                        repository.saveAppIconUrl(appId = app.appId, url = url)
+                    } catch (_: java.io.IOException) {
+                        // Keep the local fallback when the cache is unavailable.
                     }
-                }
-            }.onSuccess {
-                val snapshot = repository.snapshot.value
-                operationState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        message = snapshot.postRefreshMessage(),
-                    )
-                }
-            }.onFailure { throwable ->
-                operationState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        message = UiMessage.fromThrowable(throwable, UiMessageKind.RefreshFailed),
-                    )
-                }
-            }
-        }
-    }
-
-    fun selectAccount(accountName: String) {
-        val token = authSession.accessToken.value
-        if (token.isNullOrBlank()) {
-            operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization))
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            operationState.update {
-                it.copy(
-                    isRefreshing = true,
-                    message = null,
-                )
-            }
-
-            runCatching {
-                repository.selectAccount(
-                    accountName = accountName,
-                    accessToken = token,
-                )
-            }.onSuccess {
-                operationState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        message = null,
-                    )
-                }
-            }.onFailure { throwable ->
-                operationState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        message = UiMessage.fromThrowable(throwable, UiMessageKind.RefreshFailed),
-                    )
                 }
             }
         }
     }
 
     fun signOutFinished() {
+        refreshJob?.cancel()
+        iconJob?.cancel()
         authSession.clear()
         viewModelScope.launch {
             repository.signOut()
-            operationState.update {
-                it.copy(
-                    isRefreshing = false,
-                    message = UiMessage(UiMessageKind.SignedOut),
-                )
-            }
+            operationState.value = HomeOperationState()
         }
     }
 }
@@ -184,39 +177,19 @@ data class HomeUiState(
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
     val snapshot: CachedAdMobSnapshot = CachedAdMobSnapshot(),
+    val selection: HomePeriod = HomePeriod.Today,
+    val period: StatisticsPeriod = StatisticsPeriod(0, 0),
+    val totalMicros: Long? = null,
+    val currencyCode: String = "",
+    val refreshedAtEpochMillis: Long? = null,
+    val apps: List<AdMobApp> = snapshot.apps,
+    val amounts: Map<String, Long?> = emptyMap(),
+    val partial: Boolean = false,
+    val hasReport: Boolean = false,
 ) {
-    val signedInUser: SignedInUser?
-        get() = snapshot.signedInUser
-
-    val accounts: List<AdMobAccount>
-        get() = snapshot.accounts
-
-    val selectedAccountName: String?
-        get() = snapshot.selectedAccountName
-
-    val selectedAccount: AdMobAccount?
-        get() = snapshot.selectedAccount
-
-    val report: AdMobNetworkReport?
-        get() = snapshot.report
-
-    val refreshedAtEpochMillis: Long?
-        get() = snapshot.refreshedAtEpochMillis
-
-    val hasCachedData: Boolean
-        get() = snapshot.hasDisplayableData
-
-    val requiresAccountSelection: Boolean
-        get() = signedInUser != null && selectedAccountName == null
-
-    val shouldShowHome: Boolean
-        get() = signedInUser != null && selectedAccountName != null
-
-    val shouldShowNoConnectionEmpty: Boolean
-        get() = !isOnline && !hasCachedData
-
-    val shouldShowCachedWarning: Boolean
-        get() = !isOnline && hasCachedData
+    val selectedAccountName get() = snapshot.selectedAccountName
+    val selectedAccount get() = snapshot.selectedAccount
+    val shouldShowHome get() = snapshot.signedInUser != null && selectedAccount != null
 }
 
 private data class HomeOperationState(

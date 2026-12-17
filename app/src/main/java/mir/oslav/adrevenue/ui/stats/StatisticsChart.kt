@@ -319,6 +319,8 @@ internal fun StatisticsRevenueChartCard(
                 val timeRangeLabel = stringResource(
                     id = when (timeRange) {
                         StatisticsTimeRange.Today -> R.string.statistics_range_today
+                        StatisticsTimeRange.SevenDays -> R.string.home_full_week
+                        StatisticsTimeRange.Last30 -> R.string.home_month
                         StatisticsTimeRange.Week -> R.string.statistics_range_week
                         StatisticsTimeRange.Month -> R.string.statistics_range_month
                         StatisticsTimeRange.Quarter -> R.string.statistics_range_quarter

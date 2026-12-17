@@ -1,0 +1,21 @@
+<resources>
+    <string name="home_yesterday">Yesterday</string>
+    <string name="home_full_week">7 full days</string>
+    <string name="home_through_yesterday">Through yesterday</string>
+    <string name="home_month">Last 30 days</string>
+    <string name="home_including_today">Including today</string>
+    <string name="home_refresh">Refresh earnings</string>
+    <string name="home_refreshing">Refreshing earnings</string>
+    <string name="home_waiting">Loading earnings</string>
+    <string name="home_no_data">No data</string>
+    <string name="home_not_loaded">Unavailable</string>
+    <string name="home_partial">Partial report. App amounts may not add up to the total.</string>
+    <string name="home_no_cached_period">Offline. No saved data for this period.</string>
+    <string name="home_cached_time">Saved %1$s</string>
+    <string name="home_information">Report details</string>
+    <string name="home_date_label">Report dates</string>
+    <string name="home_close">Close</string>
+    <string name="home_open_history">Daily history</string>
+    <string name="home_distinct_app">%1$s · %2$s</string>
+    <string name="home_no_apps">No apps reported for this publisher.</string>
+</resources>

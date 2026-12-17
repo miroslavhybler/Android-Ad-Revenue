@@ -19,6 +19,7 @@ data class CachedAdMobSnapshot constructor(
     val refreshedAtEpochMillis: Long? = null,
     val statisticsReports: List<CachedStatisticsReport> = emptyList(),
     val revenueTargets: List<CachedRevenueTarget> = emptyList(),
+    val homeReports: List<CachedHomeReport> = emptyList(),
 ) {
     val selectedAccount: AdMobAccount?
         get() = accounts.firstOrNull { it.name == selectedAccountName }

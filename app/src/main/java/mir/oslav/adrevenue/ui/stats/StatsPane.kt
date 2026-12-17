@@ -32,7 +32,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,21 +59,13 @@ fun StatsPane(
     onAuthorizationRequested: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: StatsViewModel = hiltViewModel(),
-    appId: String? = null,
+    history: Boolean = false,
     appTitle: String? = null,
     onBack: (() -> Unit)? = null,
     onAppClick: ((String, String) -> Unit)? = null,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     var isTargetDialogVisible by rememberSaveable { mutableStateOf(false) }
-
-    DisposableEffect(viewModel, appId) {
-        viewModel.selectApp(appId)
-        viewModel.setPaneActive(active = true)
-        onDispose {
-            viewModel.setPaneActive(active = false)
-        }
-    }
 
     LaunchedEffect(
         key1 = state.value.shouldRequestAuthorization,
@@ -96,7 +87,7 @@ fun StatsPane(
         onRefresh = viewModel::refresh,
         onOpenTargetSettings = { isTargetDialogVisible = true },
         modifier = modifier,
-        appTitle = appTitle,
+        appTitle = if (history) stringResource(R.string.home_open_history) else appTitle,
         onAppClick = onAppClick,
         onBack = onBack,
     )
@@ -235,6 +226,8 @@ private fun StatsPaneImpl(
                                     text = stringResource(
                                         id = when (timeRange) {
                                             StatisticsTimeRange.Today -> R.string.statistics_range_today
+                                            StatisticsTimeRange.SevenDays -> R.string.home_full_week
+                                            StatisticsTimeRange.Last30 -> R.string.home_month
                                             StatisticsTimeRange.Week -> R.string.statistics_range_week
                                             StatisticsTimeRange.Month -> R.string.statistics_range_month
                                             StatisticsTimeRange.Quarter -> R.string.statistics_range_quarter
@@ -334,6 +327,10 @@ private fun StatsPaneImpl(
                         )
                     }
                 }
+            }
+
+            state.trend?.takeUnless { it.empty }?.let { trend ->
+                dailyHistory(trend = trend, currencyCode = state.currencyCode, period = state.period)
             }
 
             item    {

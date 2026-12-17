@@ -1,33 +1,197 @@
 package mir.oslav.adrevenue.ui
 
 import androidx.annotation.Keep
+import androidx.annotation.StringRes
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
-import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
+import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.account.AccountPane
+import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomePane
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
+import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
+import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
 import mir.oslav.adrevenue.ui.stats.StatsPane
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
-import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
+
+@Composable
+fun MainScreen(
+    authViewModel: AuthViewModel,
+    homeViewModel: HomeViewModel,
+    statsViewModel: StatsViewModel,
+    onSignInClick: () -> Unit,
+    onUseAnotherGoogleAccountClick: () -> Unit,
+    onRefreshClick: () -> Unit,
+    onStatisticsAuthorizationRequested: () -> Unit,
+) {
+    val authState = authViewModel.uiState.collectAsStateWithLifecycle()
+    val homeState = homeViewModel.uiState.collectAsStateWithLifecycle()
+    val backStack = rememberNavBackStack(Destination.Auth)
+
+    LaunchedEffect(key1 = authState.value.shouldShowAuth, key2 = homeState.value.shouldShowHome) {
+        when {
+            authState.value.shouldShowAuth -> backStack.replaceWith(destination = Destination.Auth)
+            homeState.value.shouldShowHome && backStack.lastOrNull() == Destination.Auth -> {
+                backStack.replaceWith(destination = Destination.Home)
+            }
+        }
+    }
+
+    val currentDestination = backStack.lastOrNull() as? Destination
+    val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
+    LaunchedEffect(currentDestination, homeState.value.selectedAccountName) {
+        when (currentDestination) {
+            is Destination.AppDetail -> statsViewModel.open(
+                period = currentDestination.period,
+                range = currentDestination.range,
+                offset = currentDestination.offset,
+                appId = currentDestination.appId,
+            )
+            is Destination.History -> statsViewModel.open(
+                period = currentDestination.period,
+                range = currentDestination.range,
+                offset = currentDestination.offset,
+            )
+            Destination.Statistics -> statsViewModel.open()
+            else -> statsViewModel.close()
+        }
+    }
+    val showPrimaryNavigation = currentDestination in mainNavigationDestinations
+    val content = @Composable {
+        AdMobClientNavDisplay(
+            backStack = backStack,
+            homeList = homeList,
+            authViewModel = authViewModel,
+            homeViewModel = homeViewModel,
+            statsViewModel = statsViewModel,
+            onNavigate = backStack::navigate,
+            onBack = backStack::navigateBack,
+            onSignInClick = onSignInClick,
+            onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+            onRefreshClick = onRefreshClick,
+            onStatisticsAuthorizationRequested = onStatisticsAuthorizationRequested,
+        )
+    }
+
+    if (authState.value.isRestoring) {
+        // Do not compose AuthPane while the persisted session is being restored.
+        // This prevents a signed-in user from seeing a one-frame auth screen.
+        Box(modifier = Modifier.fillMaxSize())
+    } else if (showPrimaryNavigation) {
+        NavigationSuiteScaffold(
+            navigationSuiteItems = {
+                mainNavigationItems.forEach { navigationItem ->
+                    item(
+                        selected = currentDestination == navigationItem.destination,
+                        onClick = { backStack.navigate(destination = navigationItem.destination) },
+                        icon = {
+                            Icon(
+                                imageVector = navigationItem.icon,
+                                contentDescription = null,
+                            )
+                        },
+                        label = {
+                            Text(text = stringResource(id = navigationItem.labelResource))
+                        },
+                    )
+                }
+            },
+            content = content,
+        )
+    } else {
+        content()
+    }
+}
+
+private fun NavBackStack<NavKey>.replaceWith(destination: Destination) {
+    if (size == 1 && firstOrNull() == destination) return
+    clear()
+    add(element = destination)
+}
+
+private fun NavBackStack<NavKey>.navigate(destination: Destination) {
+    when (destination) {
+        Destination.Auth,
+        Destination.Home,
+        Destination.Statistics,
+        Destination.Account -> replaceWith(destination = destination)
+
+        is Destination.AppDetail,
+        is Destination.History,
+        Destination.SettingsAndAbout -> {
+            removeAll(predicate = { it == destination })
+            add(element = destination)
+        }
+    }
+}
+
+private fun NavBackStack<NavKey>.navigateBack() {
+    if (size > 1) {
+        removeLastOrNull()
+    }
+}
+
+private data class MainNavigationItem(
+    val destination: Destination,
+    @param:StringRes val labelResource: Int,
+    val icon: ImageVector,
+)
+
+private val mainNavigationItems = listOf(
+    MainNavigationItem(
+        destination = Destination.Home,
+        labelResource = R.string.navigation_home,
+        icon = Icons.Outlined.Home,
+    ),
+    MainNavigationItem(
+        destination = Destination.Statistics,
+        labelResource = R.string.navigation_statistics,
+        icon = Icons.Outlined.BarChart,
+    ),
+    MainNavigationItem(
+        destination = Destination.Account,
+        labelResource = R.string.navigation_account,
+        icon = Icons.Outlined.AccountCircle,
+    ),
+)
+
+private val mainNavigationDestinations = mainNavigationItems.map { item -> item.destination }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun AdMobClientNavDisplay(
+private fun AdMobClientNavDisplay(
+    homeList: LazyListState,
     backStack: NavBackStack<NavKey>,
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
@@ -52,8 +216,15 @@ fun AdMobClientNavDisplay(
         entryProvider = entryProvider {
             entry<Destination.AppDetail> { destination ->
                 AppDetailPane(
-                    appId = destination.appId,
                     appName = destination.appName,
+                    onBack = onBack,
+                    onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                    viewModel = statsViewModel,
+                )
+            }
+            entry<Destination.History> {
+                StatsPane(
+                    history = true,
                     onBack = onBack,
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
@@ -74,6 +245,7 @@ fun AdMobClientNavDisplay(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
                 HomePane(
+                    listState = homeList,
                     onNavigate = onNavigate,
                     onRefreshClick = onRefreshClick,
                     viewModel = homeViewModel,
@@ -85,7 +257,10 @@ fun AdMobClientNavDisplay(
             ) {
                 StatsPane(
                     onAppClick = { appId, appName ->
-                        onNavigate(Destination.AppDetail(appId, appName))
+                        val state = statsViewModel.uiState.value
+                        onNavigate(
+                            Destination.AppDetail(appId, appName, state.period, state.timeRange, state.periodOffset),
+                        )
                     },
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
@@ -114,7 +289,22 @@ fun AdMobClientNavDisplay(
 sealed interface Destination : NavKey {
     @Keep
     @Serializable
-    data class AppDetail(val appId: String, val appName: String) : Destination
+    data class AppDetail(
+        val appId: String,
+        val appName: String,
+        val period: StatisticsPeriod,
+        val range: StatisticsTimeRange,
+        val offset: Int,
+    ) : Destination
+
+    @Keep
+    @Serializable
+    data class History(
+        val period: StatisticsPeriod,
+        val range: StatisticsTimeRange,
+        val offset: Int,
+    ) : Destination
+
     @Keep
     @Serializable
     data object Auth : Destination
