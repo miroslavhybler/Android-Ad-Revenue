@@ -19,11 +19,11 @@ class AdMobRepository @Inject constructor(
     private val backend: AdMobBackend,
     private val cache: PersistentAdMobCache,
 ) {
-    private val _snapshot = MutableStateFlow(CachedAdMobSnapshot())
+    private val _snapshot = MutableStateFlow(backend.restoreSnapshot(CachedAdMobSnapshot()))
     val snapshot: StateFlow<CachedAdMobSnapshot> = _snapshot.asStateFlow()
 
     suspend fun restore() {
-        saveInMemory(cache.read().withNormalizedSelection())
+        saveInMemory(backend.restoreSnapshot(cache.read()).withNormalizedSelection())
     }
 
     suspend fun discoverAccounts(

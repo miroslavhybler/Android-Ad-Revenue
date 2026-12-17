@@ -14,8 +14,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
-import mir.oslav.adrevenue.data.auth.GoogleAuthClient
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
@@ -23,7 +23,7 @@ import mir.oslav.adrevenue.ui.stats.StatsViewModel
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject
-    lateinit var googleAuthClient: GoogleAuthClient
+    lateinit var authClient: AdMobAuthClient
 
     private val authViewModel: AuthViewModel by viewModels()
     private val homeViewModel: HomeViewModel by viewModels()
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         authViewModel.signInStarted()
         lifecycleScope.launch {
             runCatching {
-                googleAuthClient.signIn(
+                authClient.signIn(
                     activity = this@MainActivity,
                     preferAuthorizedAccounts = false,
                 )
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun requestAdMobAuthorization(target: AuthorizationTarget) {
         runCatching {
-            googleAuthClient.requestAdMobAuthorization(this@MainActivity)
+            authClient.requestAdMobAuthorization(this@MainActivity)
         }.onSuccess { authorizationResult ->
             when (authorizationResult) {
                 is AdMobAuthorizationResult.AccessToken -> {
@@ -156,7 +156,7 @@ class MainActivity : ComponentActivity() {
         }
 
         runCatching {
-            googleAuthClient.readAuthorizationResult(data)
+            authClient.readAuthorizationResult(data)
         }.onSuccess { token ->
             handleAccessToken(
                 accessToken = token,
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
 
     private fun useAnotherGoogleAccount() {
         lifecycleScope.launch {
-            runCatching { googleAuthClient.signOut() }
+            runCatching { authClient.signOut() }
             runCatching { authViewModel.resetForAnotherGoogleAccount() }
             startSignIn()
         }
@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
     private fun signOut() {
         lifecycleScope.launch {
             runCatching {
-                googleAuthClient.signOut()
+                authClient.signOut()
             }
             homeViewModel.signOutFinished()
         }

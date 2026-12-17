@@ -5,6 +5,7 @@ import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.AdMobReportRow
+import mir.oslav.adrevenue.data.model.SignedInUser
 
 /** Shared deterministic data for mock builds, previews, and presentation screenshots. */
 object MockAdMobFixtures {
@@ -15,6 +16,7 @@ object MockAdMobFixtures {
         "App open" to 1L,
     )
 
+    val user = SignedInUser(id = "developer@example.com", displayName = "Developer")
     val account = AdMobAccount("accounts/pub-mock", "pub-mock", "America/Los_Angeles", "USD")
     val apps = listOf(
         AdMobApp("ca-app-pub-mock~one", "com.example.mock.one", "Revenue App"),

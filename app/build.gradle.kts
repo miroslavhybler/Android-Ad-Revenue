@@ -40,11 +40,6 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField(
-            "String",
-            "ADMOB_WEB_CLIENT_ID",
-            "\"$admobWebClientId\"",
-        )
     }
 
     buildTypes {
@@ -63,6 +58,7 @@ android {
     productFlavors {
         create("real") {
             dimension = "dataSource"
+            buildConfigField("String", "ADMOB_WEB_CLIENT_ID", "\"$admobWebClientId\"")
         }
         create("mock") {
             dimension = "dataSource"
@@ -94,7 +90,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.core.ktx)
@@ -107,8 +102,6 @@ dependencies {
     implementation(libs.androidx.material3.adaptive.navigation.suite)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
-    implementation(libs.google.identity.googleid)
-    implementation(libs.google.play.services.auth)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
     implementation(libs.hilt.android)
@@ -116,9 +109,12 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
+    "realImplementation"(libs.androidx.credentials.play.services.auth)
+    "realImplementation"(libs.google.identity.googleid)
+    "realImplementation"(libs.google.play.services.auth)
+    "realImplementation"(libs.kotlinx.coroutines.play.services)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
