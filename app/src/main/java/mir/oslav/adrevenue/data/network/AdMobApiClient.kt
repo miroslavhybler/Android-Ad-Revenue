@@ -9,6 +9,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.accept
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -40,7 +41,7 @@ import mir.oslav.adrevenue.data.model.AdMobReportRow
 class AdMobApiClient @Inject constructor(
     private val json: Json,
 ) {
-    private val httpClient: HttpClient = createDefaultHttpClient(json)
+    private val httpClient: HttpClient by lazy { createDefaultHttpClient(json) }
 
     suspend fun listAccounts(accessToken: String): List<AdMobAccount> {
         val url = "${AdMobApiConstants.ApiBaseUrl}/accounts"
@@ -61,22 +62,12 @@ class AdMobApiClient @Inject constructor(
 
     suspend fun listApps(accessToken: String, accountName: String): List<AdMobApp> {
         val url = "${AdMobApiConstants.ApiBaseUrl}/$accountName/apps"
-        val response = httpClient.get(urlString = url) { bearerAuth(token = accessToken) }
-            .readOrThrow<ListAppsResponse>(url)
-
-        val outputList = response.apps.orEmpty().mapNotNull { app ->
-            val appId = app.appId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val appStoreId = app.linkedAppInfo?.appStoreId ?: return@mapNotNull null
-
-            AdMobApp(
-                appId = appId,
-                appStoreId = appStoreId,
-                displayName = app.linkedAppInfo.displayName
-                    ?: app.manualAppInfo?.displayName ?: appId
-            )
+        return collectAppPages { pageToken ->
+            httpClient.get(urlString = url) {
+                bearerAuth(token = accessToken)
+                pageToken?.let { parameter(key = "pageToken", value = it) }
+            }.readOrThrow<ListAppsResponse>(url)
         }
-
-        return outputList
     }
 
     suspend fun generateNetworkReport(
@@ -150,16 +141,23 @@ class AdMobApiClient @Inject constructor(
         return body()
     }
 
-    private fun parseNetworkReport(
+    internal fun parseNetworkReport(
         response: JsonArray,
         requestedReportingTimeZone: String,
     ): AdMobNetworkReport {
+        // The API always sends both envelopes, even for an empty report. matchingRowCount
+        // is not guaranteed to equal the number of rows sent.
+        require(
+            response.firstOrNull().asObjectOrNull()?.get("header") is JsonObject &&
+                response.lastOrNull().asObjectOrNull()?.get("footer") is JsonObject,
+        ) { "Incomplete AdMob report." }
         var currencyCode = ""
         var startDate = ""
         var endDate = ""
         var matchingRowCount = 0
         var reportingTimeZone = normalizeAdMobReportTimeZone(requestedReportingTimeZone)
         val rows = mutableListOf<AdMobReportRow>()
+        val dates = mutableMapOf<String, ParsedReportDate>()
 
         response.forEach { entryElement ->
             val entry = entryElement.asObjectOrNull() ?: return@forEach
@@ -187,10 +185,12 @@ class AdMobApiClient @Inject constructor(
                 val dimensionValues =
                     row["dimensionValues"].asObjectOrNull() ?: JsonObject(emptyMap())
                 val metricValues = row["metricValues"].asObjectOrNull() ?: JsonObject(emptyMap())
-                val reportDate = dimensionValues["DATE"].asObjectOrNull()
+                val dateValue = dimensionValues["DATE"].asObjectOrNull()
                     ?.stringValue("value")
                     .orEmpty()
-                    .toReportDate(reportingTimeZone = reportingTimeZone)
+                val reportDate = dates.getOrPut(dateValue) {
+                    dateValue.toReportDate(reportingTimeZone = reportingTimeZone)
+                }
                 val appDimension = dimensionValues["APP"].asObjectOrNull()
                 val appId = appDimension?.stringValue("value")?.takeIf { it.isNotBlank() }
                 val appName = appDimension
@@ -241,7 +241,7 @@ class AdMobApiClient @Inject constructor(
 
     private fun JsonObject.toReadableDate(reportingTimeZone: String): String {
         val timeZone = adMobReportTimeZone(timeZoneId = reportingTimeZone)
-        val calendar = Calendar.getInstance(timeZone).apply {
+        val calendar = Calendar.getInstance(timeZone, Locale.US).apply {
             clear()
             set(Calendar.YEAR, intValue("year"))
             set(Calendar.MONTH, intValue("month") - 1)
@@ -253,28 +253,20 @@ class AdMobApiClient @Inject constructor(
     }
 
     private fun String.toReportDate(reportingTimeZone: String): ParsedReportDate {
-        if (length != 8) return ParsedReportDate(label = this, epochMillis = null)
-        return runCatching {
-            val reportTimeZone = adMobReportTimeZone(timeZoneId = reportingTimeZone)
-            val input = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
-                timeZone = reportTimeZone
-            }
-            val output = SimpleDateFormat("MMM d", Locale.US).apply {
-                timeZone = reportTimeZone
-            }
-            val date = input.parse(this)!!
-            ParsedReportDate(
-                label = output.format(date),
-                epochMillis = date.time,
-            )
-        }.getOrDefault(ParsedReportDate(label = this, epochMillis = null))
+        require(length == 8 && all { it in '0'..'9' }) { "Missing or malformed report date." }
+        val reportTimeZone = adMobReportTimeZone(timeZoneId = reportingTimeZone)
+        val input = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = reportTimeZone }
+        val date = requireNotNull(input.parse(this))
+        // A zone can skip midnight. Allow the first instant of the same day, but never
+        // silently fold an invalid date (e.g. February 30) into another day's earnings.
+        require(input.format(date) == this) { "Invalid report date." }
+        val output = SimpleDateFormat("MMM d", Locale.US).apply { timeZone = reportTimeZone }
+        return ParsedReportDate(label = output.format(date), epochMillis = date.time)
     }
 
     private fun JsonObject.asLongValue(): Long? =
         stringValue(name = "integerValue").toLongOrNull()
             ?: stringValue(name = "microsValue").toLongOrNull()
-            ?: stringValue(name = "decimalValue").toDoubleOrNull()?.toLong()
-            ?: stringValue(name = "doubleValue").toDoubleOrNull()?.toLong()
 
     private fun JsonObject.asDoubleValue(): Double? =
         stringValue(name = "decimalValue").toDoubleOrNull()
@@ -319,7 +311,7 @@ class AdMobApiClient @Inject constructor(
 
 private data class ParsedReportDate(
     val label: String,
-    val epochMillis: Long?,
+    val epochMillis: Long,
 )
 
 @Keep
@@ -331,11 +323,38 @@ private data class ListAccountsResponse(
 
 @Keep
 @Serializable
-private data class ListAppsResponse(val apps: List<AdMobAppDto>? = null)
+internal data class ListAppsResponse(
+    val apps: List<AdMobAppDto> = emptyList(),
+    val nextPageToken: String? = null,
+)
+
+internal suspend fun collectAppPages(
+    fetchPage: suspend (String?) -> ListAppsResponse,
+): List<AdMobApp> {
+    val apps = linkedMapOf<String, AdMobApp>()
+    val seenTokens = mutableSetOf<String>()
+    var pageToken: String? = null
+    do {
+        val page = fetchPage(pageToken)
+        for (app in page.apps) {
+            if (app.appId.isBlank()) continue
+            apps[app.appId] = AdMobApp(
+                appId = app.appId,
+                appStoreId = app.linkedAppInfo?.appStoreId?.takeIf { it.isNotBlank() },
+                displayName = app.linkedAppInfo?.displayName?.takeIf { it.isNotBlank() }
+                    ?: app.manualAppInfo?.displayName?.takeIf { it.isNotBlank() }
+                    ?: app.appId,
+            )
+        }
+        pageToken = page.nextPageToken?.takeIf { it.isNotBlank() }
+        check(pageToken == null || seenTokens.add(pageToken)) { "Repeated AdMob app page." }
+    } while (pageToken != null)
+    return apps.values.toList()
+}
 
 @Keep
 @Serializable
-private data class AdMobAppDto(
+internal data class AdMobAppDto(
     val appId: String,
     val linkedAppInfo: LinkedAppInfoDto? = null,
     val manualAppInfo: ManualAppInfoDto? = null,
@@ -343,11 +362,11 @@ private data class AdMobAppDto(
 
 @Keep
 @Serializable
-private data class LinkedAppInfoDto(val appStoreId: String? = null, val displayName: String? = null)
+internal data class LinkedAppInfoDto(val appStoreId: String? = null, val displayName: String? = null)
 
 @Keep
 @Serializable
-private data class ManualAppInfoDto(val displayName: String? = null)
+internal data class ManualAppInfoDto(val displayName: String? = null)
 
 @Keep
 @Serializable
@@ -366,7 +385,7 @@ private data class NetworkReportRequest(
     companion object {
         fun lastThirtyDays(reportingTimeZone: String): NetworkReportRequest {
             val timeZone = adMobReportTimeZone(timeZoneId = reportingTimeZone)
-            val end = Calendar.getInstance(timeZone)
+            val end = Calendar.getInstance(timeZone, Locale.US)
             val start = end.clone() as Calendar
             start.add(Calendar.DAY_OF_MONTH, -29)
 
@@ -380,10 +399,10 @@ private data class NetworkReportRequest(
             includeAppDimension: Boolean = false,
         ): NetworkReportRequest {
             val timeZone = adMobReportTimeZone(timeZoneId = reportingTimeZone)
-            val start = Calendar.getInstance(timeZone).apply {
+            val start = Calendar.getInstance(timeZone, Locale.US).apply {
                 timeInMillis = startDateEpochMillis
             }
-            val end = Calendar.getInstance(timeZone).apply {
+            val end = Calendar.getInstance(timeZone, Locale.US).apply {
                 timeInMillis = endDateEpochMillis
             }
             return forCalendars(start = start, end = end, includeAppDimension = includeAppDimension)

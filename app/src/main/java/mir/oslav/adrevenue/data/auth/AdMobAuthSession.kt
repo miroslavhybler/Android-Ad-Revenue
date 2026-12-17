@@ -7,8 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 @Singleton
-class AdMobAuthSession @Inject constructor() {
-    private val _accessToken = MutableStateFlow<String?>(null)
+class AdMobAuthSession @Inject constructor(authClient: AdMobAuthClient) {
+    private val _accessToken = MutableStateFlow(authClient.initialAccessToken)
     val accessToken: StateFlow<String?> = _accessToken.asStateFlow()
 
     fun setAccessToken(accessToken: String) {

@@ -1,7 +1,6 @@
 package mir.oslav.adrevenue.data.auth
 
 import android.app.Activity
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
@@ -28,11 +27,11 @@ import mir.oslav.adrevenue.data.model.SignedInUser
 @Singleton
 class GoogleAuthClient @Inject constructor(
     @ApplicationContext context: Context,
-) {
+) : AdMobAuthClient {
     private val appContext = context.applicationContext
     private val credentialManager = CredentialManager.create(appContext)
 
-    suspend fun signIn(
+    override suspend fun signIn(
         activity: Activity,
         preferAuthorizedAccounts: Boolean,
     ): SignedInUser {
@@ -82,7 +81,7 @@ class GoogleAuthClient @Inject constructor(
         throw IllegalStateException("Google sign-in returned an unsupported credential.")
     }
 
-    suspend fun requestAdMobAuthorization(activity: Activity): AdMobAuthorizationResult {
+    override suspend fun requestAdMobAuthorization(activity: Activity): AdMobAuthorizationResult {
         val authorizationRequest = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(AdMobApiConstants.ReadonlyScope)))
             .build()
@@ -105,7 +104,7 @@ class GoogleAuthClient @Inject constructor(
         return AdMobAuthorizationResult.AccessToken(accessToken)
     }
 
-    fun readAuthorizationResult(data: Intent): String {
+    override fun readAuthorizationResult(data: Intent): String {
         val authorizationResult = Identity.getAuthorizationClient(appContext)
             .getAuthorizationResultFromIntent(data)
         val accessToken = authorizationResult.accessToken
@@ -115,7 +114,7 @@ class GoogleAuthClient @Inject constructor(
         return accessToken
     }
 
-    suspend fun signOut() {
+    override suspend fun signOut() {
         credentialManager.clearCredentialState(ClearCredentialStateRequest())
     }
 
@@ -127,11 +126,6 @@ class GoogleAuthClient @Inject constructor(
             Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING,
         )
     }
-}
-
-sealed interface AdMobAuthorizationResult {
-    data class AccessToken(val value: String) : AdMobAuthorizationResult
-    data class ResolutionRequired(val pendingIntent: PendingIntent) : AdMobAuthorizationResult
 }
 
 class MissingWebClientIdException : IllegalStateException(

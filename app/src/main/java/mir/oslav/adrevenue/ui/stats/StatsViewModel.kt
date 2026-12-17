@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
@@ -36,8 +37,9 @@ class StatsViewModel @Inject constructor(
     private val authSession: AdMobAuthSession,
     networkMonitor: NetworkMonitor,
     private val iconResolver: PlayStoreIconResolver,
+    private val clock: PublisherClock,
 ) : ViewModel() {
-    private val selection = MutableStateFlow(StatisticsSelection())
+    private val selection = MutableStateFlow(StatisticsSelection(anchorEpochMillis = clock.now()))
     private val refreshGeneration = MutableStateFlow(0L)
     private val operationState = MutableStateFlow(StatisticsOperationState())
     private val isPaneActive = MutableStateFlow(false)
@@ -232,7 +234,7 @@ class StatsViewModel @Inject constructor(
     fun setPaneActive(active: Boolean) {
         if (active && !isPaneActive.value) {
             selection.update { current ->
-                current.copy(anchorEpochMillis = System.currentTimeMillis())
+                current.copy(anchorEpochMillis = clock.now())
             }
         }
         isPaneActive.value = active
@@ -253,7 +255,7 @@ class StatsViewModel @Inject constructor(
         if (!isPaneActive.value || !isOnline.value) return
         operationState.update { state -> state.copy(isLoading = true, message = null) }
         selection.update { current ->
-            current.copy(anchorEpochMillis = System.currentTimeMillis())
+            current.copy(anchorEpochMillis = clock.now())
         }
         refreshGeneration.update { generation -> generation + 1L }
     }
@@ -265,7 +267,7 @@ class StatsViewModel @Inject constructor(
             it.copy(
                 timeRange = timeRange,
                 periodOffset = 0,
-                anchorEpochMillis = System.currentTimeMillis(),
+                anchorEpochMillis = clock.now(),
             )
         }
     }
@@ -471,7 +473,7 @@ private data class StatisticsSelection(
     val appId: String? = null,
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.Today,
     val periodOffset: Int = 0,
-    val anchorEpochMillis: Long = System.currentTimeMillis(),
+    val anchorEpochMillis: Long,
     val showTrend: Boolean = false,
     val showBreakdown: Boolean = false,
     val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,

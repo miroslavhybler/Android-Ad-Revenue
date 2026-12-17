@@ -83,7 +83,7 @@ class HomeViewModel @Inject constructor(
 
         if (!uiState.value.isOnline) {
             operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.Offline))
+                it.copy(isRefreshing = false, message = UiMessage(UiMessageKind.Offline))
             }
             return
         }

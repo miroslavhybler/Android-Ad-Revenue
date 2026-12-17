@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
+import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
@@ -12,18 +13,18 @@ import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
-import mir.oslav.adrevenue.data.network.AdMobApiClient
 
 @Singleton
 class AdMobRepository @Inject constructor(
     private val backend: AdMobBackend,
     private val cache: PersistentAdMobCache,
+    private val clock: PublisherClock,
 ) {
-    private val _snapshot = MutableStateFlow(CachedAdMobSnapshot())
+    private val _snapshot = MutableStateFlow(backend.restoreSnapshot(CachedAdMobSnapshot()))
     val snapshot: StateFlow<CachedAdMobSnapshot> = _snapshot.asStateFlow()
 
     suspend fun restore() {
-        saveInMemory(cache.read().withNormalizedSelection())
+        saveInMemory(backend.restoreSnapshot(cache.read()).withNormalizedSelection())
     }
 
     suspend fun discoverAccounts(
@@ -80,7 +81,7 @@ class AdMobRepository @Inject constructor(
                 apps = apps,
                 selectedAccountName = selectedAccount?.name,
                 report = report,
-                refreshedAtEpochMillis = report?.let { System.currentTimeMillis() },
+                refreshedAtEpochMillis = report?.let { clock.now() },
             ),
         )
     }
@@ -104,7 +105,7 @@ class AdMobRepository @Inject constructor(
                 selectedAccountName = account.name,
                 apps = apps,
                 report = report,
-                refreshedAtEpochMillis = System.currentTimeMillis(),
+                refreshedAtEpochMillis = clock.now(),
             ),
         )
     }
@@ -133,7 +134,7 @@ class AdMobRepository @Inject constructor(
             startDateEpochMillis = startDateEpochMillis,
             endDateEpochMillis = endDateEpochMillis,
             report = report,
-            refreshedAtEpochMillis = System.currentTimeMillis(),
+            refreshedAtEpochMillis = clock.now(),
             reportingTimeZone = report.reportingTimeZone,
             includesAdUnits = true,
         )
