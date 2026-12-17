@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningReduce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,12 +87,21 @@ class HomeViewModel @Inject constructor(
             currencyCode = result?.currencyCode ?: account?.currencyCode.orEmpty(),
             totalMicros = result?.totalMicros,
             refreshedAtEpochMillis = result?.refreshedAtEpochMillis,
-            apps = result?.apps ?: snapshot.apps,
+            apps = rankHomeApps(apps = result?.apps ?: snapshot.apps, amounts = result?.amounts.orEmpty()),
             amounts = result?.amounts.orEmpty(),
             partial = result?.partial == true,
             hasReport = result != null,
             report = result,
         )
+    }.runningReduce { previous, current ->
+        // Only carry the reading order across a pending request, never amounts or dates.
+        if (!current.hasReport && current.isOnline && current.message == null &&
+            previous.selectedAccount == current.selectedAccount &&
+            previous.snapshot.signedInUser == current.snapshot.signedInUser
+        ) {
+            val positions = previous.apps.mapIndexed { index, app -> app.appId to index }.toMap()
+            current.copy(apps = current.apps.sortedBy { positions[it.appId] ?: Int.MAX_VALUE })
+        } else current
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -211,6 +221,29 @@ data class HomeUiState(
     val selectedAccountName get() = snapshot.selectedAccountName
     val selectedAccount get() = snapshot.selectedAccount
     val shouldShowHome get() = snapshot.signedInUser != null && selectedAccount != null
+}
+
+/** Sort the actual readings, including zero and partial subtotals. Nullable descending
+ * comparison puts unavailable readings after every number without a sentinel amount. */
+internal fun rankHomeApps(
+    apps: List<AdMobApp>,
+    amounts: Map<String, Long?>,
+): List<AdMobApp> = apps.distinctBy { it.appId }.sortedWith(
+    compareByDescending<AdMobApp> { amounts[it.appId] }
+        .thenBy { it.displayName.trim().lowercase() }
+        .thenBy { it.appId },
+)
+
+internal fun homeAppQualifiers(apps: List<AdMobApp>): Map<String, String> {
+    val names = apps.groupingBy { it.displayName.trim().lowercase() }.eachCount()
+    val stores = apps.groupingBy { it.appStoreId }.eachCount()
+    return buildMap {
+        for (app in apps) {
+            if (names[app.displayName.trim().lowercase()] == 1) continue
+            val store = app.appStoreId?.takeIf { it.isNotBlank() && stores[it] == 1 }
+            put(app.appId, store ?: app.appId)
+        }
+    }
 }
 
 private data class HomeOperationState(

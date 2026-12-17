@@ -54,6 +54,7 @@ data class StatisticsStackedChartBar(
     val startDateEpochMillis: Long,
     val endDateEpochMillis: Long,
     val earningsMicrosBySeries: Map<String, Long>,
+    val incompleteSeries: Set<String> = emptySet(),
 )
 
 /** Complete data needed to render an app or ad-format stacked chart. */
@@ -245,6 +246,8 @@ internal fun buildStatisticsChartBreakdown(
         StatisticsStackedChartBar(
             startDateEpochMillis = bucket.startDateEpochMillis,
             endDateEpochMillis = bucket.endDateEpochMillis,
+            incompleteSeries = inBucket.filter { it.estimatedEarningsMicros == null }
+                .mapTo(mutableSetOf()) { it.breakdownKey(dimension) },
             earningsMicrosBySeries = inBucket.filter { it.estimatedEarningsMicros != null }
                 .groupBy { it.breakdownKey(dimension) }
                 .mapValues { (_, entries) -> entries.sumOf { checkNotNull(it.estimatedEarningsMicros) } },

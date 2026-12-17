@@ -26,6 +26,7 @@ class MockScenario @Inject constructor() : PublisherClock, NetworkMonitor {
     @Volatile var detailDeltaMicros = 0L
     @Volatile var omitDay: Int? = null // Number of calendar days before today.
     @Volatile var sparseApp = false
+    @Volatile var reverseEarnings = false
     @Volatile var zeroApp = false
     @Volatile var missingMetric = false
     @Volatile var empty = false

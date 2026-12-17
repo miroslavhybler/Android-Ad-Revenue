@@ -91,7 +91,7 @@ object MockAdMobFixtures {
                     )
                     val detail = splitByApp(
                         daily = daily,
-                        apps = apps,
+                        apps = if (scenario.reverseEarnings) apps.asReversed() else apps,
                         skipFirst = scenario.sparseApp && ago % 2 != 0,
                         zeroFirst = scenario.zeroApp,
                     )

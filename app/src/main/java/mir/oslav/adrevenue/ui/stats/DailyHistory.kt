@@ -43,17 +43,15 @@ internal fun LazyListScope.dailyHistory(
         val status = stringResource(if (expanded) R.string.day_expanded else R.string.day_collapsed)
         val missing = stringResource(R.string.day_missing_metric)
         val amount = day.earningsMicros?.let { formatStatisticsMoney(it, currencyCode) }
-        Column(
-            modifier = Modifier.fillMaxWidth().testTag("day-" + day.dateEpochMillis)
-                .then(
-                    if (day.reported) Modifier.semantics { stateDescription = status }
-                        .clickable(onClickLabel = action) { expanded = !expanded }
-                    else Modifier.semantics(mergeDescendants = true) {},
-                )
-                .padding(vertical = 4.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("day-" + day.dateEpochMillis)
+                    .then(
+                        if (day.reported) Modifier.semantics { stateDescription = status }
+                            .clickable(onClickLabel = action) { expanded = !expanded }
+                        else Modifier.semantics(mergeDescendants = true) {},
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.Center,
                 itemVerticalAlignment = Alignment.CenterVertically,
@@ -92,21 +90,31 @@ internal fun LazyListScope.dailyHistory(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                if (breakdown != null && day.chartMicros != null) {
-                    val amounts = breakdown.bars.firstOrNull { bar ->
+                if (breakdown != null) {
+                    val bar = breakdown.bars.firstOrNull { bar ->
                         bar.startDateEpochMillis == day.dateEpochMillis &&
                             bar.endDateEpochMillis == day.dateEpochMillis
-                    }?.earningsMicrosBySeries
-                    if (amounts != null && amounts.values.sum() == day.chartMicros) {
+                    }
+                    if (bar != null) {
                         val money = seriesMoneyFormat(currencyCode)
                         breakdown.series.forEach { series ->
                             // Absent series have no confirmed value. Keep explicit zeroes.
-                            val micros = amounts[series.key] ?: return@forEach
+                            val micros = bar.earningsMicrosBySeries[series.key]
+                            val incomplete = series.key in bar.incompleteSeries
+                            if (micros == null && !incomplete) return@forEach
+                            val reading = micros?.let {
+                                if (it in -9_999L..9_999L) money.format(BigDecimal.valueOf(it, 6))
+                                else formatStatisticsMoney(it, currencyCode)
+                            }
                             Text(
                                 text = stringResource(
                                     R.string.day_metric,
                                     breakdown.dimension.displayLabel(series.label),
-                                    money.format(BigDecimal.valueOf(micros, 6)),
+                                    when {
+                                        reading == null -> missing
+                                        incomplete -> stringResource(R.string.day_subtotal, reading)
+                                        else -> reading
+                                    },
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                             )

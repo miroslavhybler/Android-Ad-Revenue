@@ -2,6 +2,8 @@ package mir.oslav.adrevenue.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -100,7 +105,7 @@ fun HomePane(
         if (state.shouldShowHome && state.isOnline && viewModel.needsRefresh(state)) onRefreshClick()
     }
     HomePaneImpl(
-        state = state,
+        currentState = state,
         listState = listState,
         onPeriodSelected = { period ->
             if (period != state.selection) {
@@ -115,15 +120,25 @@ fun HomePane(
 
 @Composable
 private fun HomePaneImpl(
-    state: HomeUiState,
+    currentState: HomeUiState,
     listState: LazyListState,
     onPeriodSelected: (HomePeriod) -> Unit,
     onRefresh: () -> Unit,
     onNavigate: (Destination) -> Unit,
 ) {
     var showInfo by rememberSaveable { mutableStateOf(false) }
-    val apps = remember(state.apps) { state.apps.distinctBy { it.appId } }
-    val nameCounts = remember(apps) { apps.groupingBy { it.displayName.trim().lowercase() }.eachCount() }
+    // Keep the entire report together while a finger is down or the list is moving.
+    // Changing publisher or dates always discards the previous display immediately.
+    var pointerDown by remember { mutableStateOf(false) }
+    val settled = remember(currentState.snapshot.signedInUser, currentState.selectedAccount, currentState.period) {
+        mutableStateOf(currentState)
+    }
+    val state = if (pointerDown || listState.isScrollInProgress) settled.value else {
+        SideEffect { settled.value = currentState }
+        currentState
+    }
+    val apps = state.apps
+    val qualifiers = remember(apps) { homeAppQualifiers(apps) }
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -132,7 +147,20 @@ private fun HomePaneImpl(
             onRefresh = { if (state.isOnline && !state.isRefreshing) onRefresh() },
         ) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("home-list"),
+                modifier = Modifier.fillMaxSize().testTag("home-list").pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        pointerDown = true
+                        try {
+                            // Observe through the click handler's release without consuming input.
+                            do {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Final)
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            pointerDown = false
+                        }
+                    }
+                },
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             ) {
@@ -199,12 +227,7 @@ private fun HomePaneImpl(
                     }
                 }
                 items(items = apps, key = { app -> app.appId }) { app ->
-                    val duplicate = nameCounts.getValue(app.displayName.trim().lowercase()) > 1
-                    val qualifier = if (duplicate) {
-                        app.appStoreId?.takeIf { id ->
-                            id.isNotBlank() && apps.count { it.appStoreId == id } == 1
-                        } ?: app.appId
-                    } else null
+                    val qualifier = qualifiers[app.appId]
                     val title = if (qualifier != null) {
                         stringResource(R.string.home_distinct_app, app.displayName, qualifier)
                     } else app.displayName
@@ -213,7 +236,10 @@ private fun HomePaneImpl(
                         qualifier = qualifier,
                         iconUrl = state.snapshot.appIconUrls[app.appId],
                         amount = state.amounts[app.appId]?.let { micros ->
-                            formatStatisticsMoney(micros = micros, currencyCode = state.currencyCode)
+                            val amount = formatStatisticsMoney(micros = micros, currencyCode = state.currencyCode)
+                            if (state.report?.partialAppIds?.contains(app.appId) == true) {
+                                stringResource(R.string.day_subtotal, amount)
+                            } else amount
                         } ?: stringResource(if (state.hasReport) R.string.home_no_data else R.string.home_not_loaded),
                         onClick = {
                             onNavigate(
@@ -574,7 +600,7 @@ private fun HomePanePreview() {
     val day = 1_773_212_400_000L
     PreviewContainer {
         HomePaneImpl(
-            state = HomeUiState(
+            currentState = HomeUiState(
                 snapshot = CachedAdMobSnapshot(
                     accounts = listOf(publisher),
                     selectedAccountName = publisher.name,

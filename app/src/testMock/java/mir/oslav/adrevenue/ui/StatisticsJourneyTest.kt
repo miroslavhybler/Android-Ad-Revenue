@@ -124,7 +124,10 @@ class StatisticsJourneyTest {
         compose.onNodeWithText("Partial report", substring = true).assertDoesNotExist()
         val dayTag = "day-" + initial.days.last().dateEpochMillis
         list.performScrollToNode(hasTestTag(dayTag))
-        compose.onNodeWithTag(dayTag).performClick().assertTextContains("Impressions", substring = true)
+        compose.onNodeWithTag(dayTag).performClick()
+        compose.onNodeWithText("Impressions · 14,700").assertExists()
+        compose.onNodeWithTag(dayTag).performClick()
+        compose.onNodeWithText("Impressions · 14,700").assertDoesNotExist()
     }
 
     @Test

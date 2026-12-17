@@ -11,11 +11,12 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -37,6 +38,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w384dp-h640dp-mdpi")
@@ -55,7 +57,7 @@ class RevenueJourneyTest {
     }
 
     private fun awaitHome(): HomeViewModel {
-        until { compose.onAllNodesWithText("Trail Notes").fetchSemanticsNodes().isNotEmpty() }
+        until { compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty() }
         val home = compose.runOnIdle { ViewModelProvider(compose.activity)[HomeViewModel::class.java] }
         until { !home.uiState.value.isRefreshing && home.uiState.value.refreshedAtEpochMillis != null }
         compose.onNodeWithText("Sign in with Google").assertDoesNotExist()
@@ -78,6 +80,103 @@ class RevenueJourneyTest {
     }
 
     private fun app(index: Int) = compose.onNodeWithTag("home-app-ca-app-pub-mock~$index")
+
+    @Test
+    fun tappingAnAppWhileItsRankChangesStillOpensThePressedApp() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        app(1).performTouchInput { down(center) }
+        scenario.reverseEarnings = true
+        scenario.nowMillis += 60_000
+        compose.runOnIdle { home.accessTokenAvailable("synthetic") }
+        until { home.uiState.value.run { !isRefreshing && apps.first().displayName == "Habit Garden" } }
+        app(1).assertIsDisplayed().assertTextContains("$2.78")
+        app(1).performTouchInput { up() }
+        val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+        until { stats.uiState.value.run { appId != null && !isLoading && trend != null } }
+        check(stats.uiState.value.appId == "ca-app-pub-mock~1")
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitHome()
+        app(5).assertIsDisplayed().assertTextContains("$2.78")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun monthReadingPositionSurvivesHomeWeekHistoryAndAnotherApp() {
+        val home = awaitHome()
+        compose.onNodeWithText("Statistics").performClick()
+        val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+        until { stats.uiState.value.comparison != null }
+        compose.onNodeWithTag("stats-period").performClick()
+        compose.onNodeWithTag("stats-period-Month").performClick()
+        until { stats.uiState.value.run { trend?.days?.size == 11 && !isLoading } }
+        val month = stats.uiState.value.period
+        val entry = compose.onNodeWithTag("day-" + month.startDateEpochMillis)
+        compose.onNodeWithTag("stats-list").performScrollToIndex(10)
+        val top = entry.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        compose.onNodeWithText("Home").performClick()
+        awaitHome()
+        selectPeriod(HomePeriod.SevenDays)
+        until { home.uiState.value.run { selection == HomePeriod.SevenDays && hasReport && !isRefreshing } }
+        val week = home.uiState.value.period
+        compose.onNodeWithTag("home-history").performClick()
+        until { stats.uiState.value.run { period == week && !isLoading && trend?.days?.size == 7 } }
+        compose.onNodeWithTag("day-" + week.endDateEpochMillis).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Trail Notes", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitHome()
+        app(2).performClick()
+        until { stats.uiState.value.run { period == week && appId == "ca-app-pub-mock~2" && !isLoading } }
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitHome()
+        compose.onNodeWithText("Statistics").performClick()
+        until { stats.uiState.value.run { period == month && appId == null && !isLoading } }
+        check(entry.assertIsDisplayed().getUnclippedBoundsInRoot().top == top)
+    }
+
+    @Test
+    fun earningsReorderWithoutDirectoryChangesAndTodayHistoryLeadsWithItsOnlyDay() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        scenario.appCount = 20
+        refreshHome(home)
+        val firstPosition = app(1).assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val directory = home.uiState.value.snapshot.apps
+        scenario.reverseEarnings = true
+        refreshHome(home)
+        check(home.uiState.value.snapshot.apps == directory)
+        val first = app(20).assertIsDisplayed().assertTextContains("Tea Time")
+        check(first.getUnclippedBoundsInRoot().top == firstPosition)
+        val amount = home.uiState.value.amounts.getValue("ca-app-pub-mock~20")
+        first.performClick()
+        val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+        until { stats.uiState.value.run { appId == "ca-app-pub-mock~20" && !isLoading && trend != null } }
+        check(stats.uiState.value.trend?.totalMicros == amount)
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitHome()
+        scenario.fail = true
+        compose.onNodeWithTag("home-refresh").performClick()
+        until { home.uiState.value.run { message != null && !isRefreshing } }
+        app(20).assertIsDisplayed()
+        compose.onNodeWithTag("home-history").performClick()
+        val today = home.uiState.value.period
+        until { stats.uiState.value.run { period == today && appId == null && trend != null && !isLoading } }
+        check(stats.uiState.value.trend?.days?.size == 1)
+        val entry = compose.onNodeWithTag("day-" + today.startDateEpochMillis)
+        entry.assertIsDisplayed().assertTextContains("Mar 11, 2026")
+        compose.onNodeWithText("Tea Time", substring = true).assertDoesNotExist()
+        entry.performClick()
+        compose.onNodeWithText("Tea Time", substring = true).assertExists()
+        compose.onNodeWithText("Habit Garden", substring = true).assertExists()
+        entry.performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitHome()
+        app(20).assertIsDisplayed()
+        scenario.fail = false
+        scenario.reverseEarnings = false
+        refreshHome(home)
+        app(1).assertIsDisplayed()
+    }
 
     @Test
     fun simultaneousGapAndMismatchSurviveFailedRefreshAndClearOnRecoveryAcrossScreens() {

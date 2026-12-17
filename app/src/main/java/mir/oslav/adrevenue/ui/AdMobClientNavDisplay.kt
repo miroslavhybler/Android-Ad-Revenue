@@ -22,6 +22,8 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -72,6 +74,7 @@ fun MainScreen(
     val currentDestination = backStack.lastOrNull() as? Destination
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
     val publisher = homeState.value.selectedAccountName
+    val statisticsState = key(publisher) { rememberSaveableStateHolder() }
     LaunchedEffect(currentDestination, publisher) {
         val entry = currentDestination?.statisticsEntry(publisher)
         if (entry == null) statsViewModel.close() else statsViewModel.open(entry)
@@ -81,6 +84,7 @@ fun MainScreen(
         AdMobClientNavDisplay(
             backStack = backStack,
             homeList = homeList,
+            statisticsState = statisticsState,
             publisher = publisher,
             authViewModel = authViewModel,
             homeViewModel = homeViewModel,
@@ -182,6 +186,7 @@ private val mainNavigationDestinations = mainNavigationItems.map { item -> item.
 @Composable
 private fun AdMobClientNavDisplay(
     homeList: LazyListState,
+    statisticsState: SaveableStateHolder,
     publisher: String?,
     backStack: NavBackStack<NavKey>,
     authViewModel: AuthViewModel,
@@ -248,24 +253,27 @@ private fun AdMobClientNavDisplay(
             entry<Destination.Statistics>(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
-                StatsPane(
-                    entry = Destination.Statistics.statisticsEntry(publisher) ?: return@entry,
-                    onAppClick = { appId, appName ->
-                        val state = statsViewModel.uiState.value
-                        onNavigate(
-                            Destination.AppDetail(
-                                appId = appId,
-                                appName = appName,
-                                period = state.period,
-                                range = state.timeRange,
-                                offset = state.periodOffset,
-                                pinned = state.periodOffset < 0,
-                            ),
-                        )
-                    },
-                    onAuthorizationRequested = onStatisticsAuthorizationRequested,
-                    viewModel = statsViewModel,
-                )
+                val entry = Destination.Statistics.statisticsEntry(publisher) ?: return@entry
+                statisticsState.SaveableStateProvider(entry.publisher) {
+                    StatsPane(
+                        entry = entry,
+                        onAppClick = { appId, appName ->
+                            val state = statsViewModel.uiState.value
+                            onNavigate(
+                                Destination.AppDetail(
+                                    appId = appId,
+                                    appName = appName,
+                                    period = state.period,
+                                    range = state.timeRange,
+                                    offset = state.periodOffset,
+                                    pinned = state.periodOffset < 0,
+                                ),
+                            )
+                        },
+                        onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                        viewModel = statsViewModel,
+                    )
+                }
             }
 
             entry<Destination.Account>(

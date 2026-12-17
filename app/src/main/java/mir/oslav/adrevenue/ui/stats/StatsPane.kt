@@ -226,17 +226,19 @@ private fun StatsPaneImpl(
                                 onClick = { onShowTrendChanged(!state.showTrend) },
                                 label = { Text(text = stringResource(R.string.stats_average)) },
                             )
-                            FilterChip(
-                                selected = state.showBreakdown,
-                                modifier = Modifier.testTag("stats-breakdown"),
-                                onClick = { onShowBreakdownChanged(!state.showBreakdown) },
-                                label = { Text(text = stringResource(R.string.stats_breakdown)) },
-                            )
+                            if (!history) {
+                                FilterChip(
+                                    selected = state.showBreakdown,
+                                    modifier = Modifier.testTag("stats-breakdown"),
+                                    onClick = { onShowBreakdownChanged(!state.showBreakdown) },
+                                    label = { Text(text = stringResource(R.string.stats_breakdown)) },
+                                )
+                            }
                         }
                     }
                 }
-                // A single day has no trend to split. Always show all contributions there.
-                if (!hasChart || state.showBreakdown) {
+                // Daily history reveals contributors inside each date, never ahead of the dates.
+                if (!history && (!hasChart || state.showBreakdown)) {
                     item {
                         StatisticsBreakdownSelector(
                             selectedDimension = state.breakdownDimension,
@@ -273,7 +275,7 @@ private fun StatsPaneImpl(
                     trend = trend,
                     currencyCode = state.currencyCode,
                     period = state.period,
-                    breakdown = state.chartBreakdown,
+                    breakdown = if (history) state.dailyBreakdown else state.chartBreakdown,
                 )
             }
         }
