@@ -40,6 +40,7 @@ import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomePane
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
+import mir.oslav.adrevenue.ui.stats.StatisticsEntry
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
 import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
 import mir.oslav.adrevenue.ui.stats.StatsPane
@@ -70,28 +71,17 @@ fun MainScreen(
 
     val currentDestination = backStack.lastOrNull() as? Destination
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
-    LaunchedEffect(currentDestination, homeState.value.selectedAccountName) {
-        when (currentDestination) {
-            is Destination.AppDetail -> statsViewModel.open(
-                period = currentDestination.period,
-                range = currentDestination.range,
-                offset = currentDestination.offset,
-                appId = currentDestination.appId,
-            )
-            is Destination.History -> statsViewModel.open(
-                period = currentDestination.period,
-                range = currentDestination.range,
-                offset = currentDestination.offset,
-            )
-            Destination.Statistics -> statsViewModel.open()
-            else -> statsViewModel.close()
-        }
+    val publisher = homeState.value.selectedAccountName
+    LaunchedEffect(currentDestination, publisher) {
+        val entry = currentDestination?.statisticsEntry(publisher)
+        if (entry == null) statsViewModel.close() else statsViewModel.open(entry)
     }
     val showPrimaryNavigation = currentDestination in mainNavigationDestinations
     val content = @Composable {
         AdMobClientNavDisplay(
             backStack = backStack,
             homeList = homeList,
+            publisher = publisher,
             authViewModel = authViewModel,
             homeViewModel = homeViewModel,
             statsViewModel = statsViewModel,
@@ -192,6 +182,7 @@ private val mainNavigationDestinations = mainNavigationItems.map { item -> item.
 @Composable
 private fun AdMobClientNavDisplay(
     homeList: LazyListState,
+    publisher: String?,
     backStack: NavBackStack<NavKey>,
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
@@ -216,14 +207,16 @@ private fun AdMobClientNavDisplay(
         entryProvider = entryProvider {
             entry<Destination.AppDetail> { destination ->
                 AppDetailPane(
+                    entry = destination.statisticsEntry(publisher) ?: return@entry,
                     appName = destination.appName,
                     onBack = onBack,
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
                     viewModel = statsViewModel,
                 )
             }
-            entry<Destination.History> {
+            entry<Destination.History> { destination ->
                 StatsPane(
+                    entry = destination.statisticsEntry(publisher) ?: return@entry,
                     history = true,
                     onBack = onBack,
                     onAuthorizationRequested = onStatisticsAuthorizationRequested,
@@ -256,6 +249,7 @@ private fun AdMobClientNavDisplay(
                 metadata = ListDetailSceneStrategy.listPane(),
             ) {
                 StatsPane(
+                    entry = Destination.Statistics.statisticsEntry(publisher) ?: return@entry,
                     onAppClick = { appId, appName ->
                         val state = statsViewModel.uiState.value
                         onNavigate(
@@ -282,6 +276,16 @@ private fun AdMobClientNavDisplay(
             }
         },
     )
+}
+
+private fun Destination.statisticsEntry(publisher: String?): StatisticsEntry? {
+    publisher ?: return null
+    return when (this) {
+        is Destination.AppDetail -> StatisticsEntry(publisher, period, range, offset, appId)
+        is Destination.History -> StatisticsEntry(publisher, period, range, offset)
+        Destination.Statistics -> StatisticsEntry(publisher)
+        else -> null
+    }
 }
 
 @Keep

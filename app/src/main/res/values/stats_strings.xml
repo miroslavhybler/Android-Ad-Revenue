@@ -1,0 +1,21 @@
+<resources>
+    <string name="stats_past_day">Day</string>
+    <string name="stats_past_month">30 days</string>
+    <string name="stats_subtotal">Partial report · earnings subtotal</string>
+    <string name="stats_unknown">Earnings unavailable</string>
+    <string name="stats_cached">Cached %1$s</string>
+    <string name="stats_average">Average</string>
+    <string name="stats_breakdown">Breakdown</string>
+    <string name="stats_comparison">Earnings %1$s vs. previous 7 days</string>
+    <string name="stats_previous_dates">Compared with %1$s</string>
+    <string name="stats_comparison_metrics">Impressions %1$s · eCPM %2$s</string>
+    <string name="stats_positive">+%1$s</string>
+    <string name="stats_negative">−%1$s</string>
+    <string name="stats_small_gain">up less than %1$s</string>
+    <string name="stats_small_drop">down less than %1$s</string>
+    <string name="stats_show_details">Show comparison details</string>
+    <string name="stats_hide_details">Hide comparison details</string>
+    <string name="stats_unknown_app">Unknown app</string>
+    <string name="stats_unknown_unit">Unknown ad unit</string>
+    <string name="stats_unknown_format">Unknown ad format</string>
+</resources>

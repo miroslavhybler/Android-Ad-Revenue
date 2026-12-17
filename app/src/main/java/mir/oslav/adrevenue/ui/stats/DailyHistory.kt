@@ -26,13 +26,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import java.math.BigDecimal
 import java.text.NumberFormat
+import java.util.Currency
 import mir.oslav.adrevenue.R
 
 internal fun LazyListScope.dailyHistory(
     trend: RevenueTrend,
     currencyCode: String,
     period: StatisticsPeriod,
+    breakdown: StatisticsChartBreakdown? = null,
 ) {
     items(items = trend.days.asReversed(), key = { it.dateEpochMillis }) { day ->
         var expanded by rememberSaveable(period) { mutableStateOf(false) }
@@ -86,7 +89,39 @@ internal fun LazyListScope.dailyHistory(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+                if (breakdown != null && day.chartMicros != null) {
+                    val amounts = breakdown.bars.firstOrNull { bar ->
+                        bar.startDateEpochMillis == day.dateEpochMillis &&
+                            bar.endDateEpochMillis == day.dateEpochMillis
+                    }?.earningsMicrosBySeries
+                    if (amounts != null && amounts.values.sum() == day.chartMicros) {
+                        val money = seriesMoneyFormat(currencyCode)
+                        breakdown.series.forEach { series ->
+                            // Absent series have no confirmed value. Keep explicit zeroes.
+                            val micros = amounts[series.key] ?: return@forEach
+                            Text(
+                                text = stringResource(
+                                    R.string.day_metric,
+                                    breakdown.dimension.displayLabel(series.label),
+                                    money.format(BigDecimal.valueOf(micros, 6)),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+// Keep sub-cent amounts distinguishable from confirmed zero in the expanded breakdown.
+private fun seriesMoneyFormat(currencyCode: String): NumberFormat {
+    val unit = runCatching { Currency.getInstance(currencyCode) }.getOrNull()
+    val format = if (unit == null) NumberFormat.getNumberInstance()
+    else NumberFormat.getCurrencyInstance().apply { currency = unit }
+    return format.apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 6
     }
 }

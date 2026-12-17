@@ -1,8 +1,6 @@
 <resources>
     <string name="home_app_list">Apps</string>
     <string name="statistics_group_ad_units">Ad units</string>
-    <string name="statistics_per_ad_unit">Per ad unit</string>
-    <string name="statistics_unit_contribution_title">Earnings by ad unit</string>
     <string name="navigate_back">Back</string>
     <string name="app_name">Ad Revenue</string>
     <string name="auth_step_indicator">Step %1$d of 2</string>
@@ -31,8 +29,6 @@
     <string name="auth_account_not_selected">Not selected</string>
     <string name="home_about">About</string>
     <string name="home_sign_out">Sign out</string>
-    <string name="home_offline_empty_title">No internet connection</string>
-    <string name="home_cached_warning">Showing cached data. It may not be current.</string>
     <string name="home_updated">Updated %1$s</string>
     <string name="home_metric_estimated_earnings">Estimated earnings</string>
     <string name="home_metric_impressions">Impressions</string>
@@ -51,17 +47,11 @@
     <string name="statistics_previous_period">Previous period</string>
     <string name="statistics_next_period">Next period</string>
     <string name="statistics_refresh">Refresh statistics</string>
-    <string name="statistics_report_context">AdMob Network · %1$s</string>
     <string name="statistics_date_range">%1$s – %2$s</string>
-    <string name="statistics_data_through">Report through %1$s</string>
     <string name="statistics_chart_content_description">Estimated earnings chart. %1$s</string>
     <string name="statistics_chart_data_point">%1$s: %2$s</string>
-    <string name="statistics_show_trend">Show trend</string>
-    <string name="statistics_per_app">Per app</string>
-    <string name="statistics_per_ad_format">Per ad format</string>
     <string name="statistics_group_apps">Apps</string>
     <string name="statistics_group_ad_formats">Ad formats</string>
-    <string name="statistics_average">Average %1$s</string>
     <string name="statistics_target_settings">Revenue target settings</string>
     <string name="statistics_target_dialog_title">Revenue target</string>
     <string name="statistics_target_dialog_body">Set an earnings goal and the number of days it covers. The chart will convert it to the selected time range.</string>
@@ -73,17 +63,7 @@
     <string name="statistics_target_save">Save</string>
     <string name="statistics_target_cancel">Cancel</string>
     <string name="statistics_target_remove">Remove target</string>
-    <plurals name="statistics_target_configured">
-        <item quantity="one">Goal: %1$s every %2$d day</item>
-        <item quantity="other">Goal: %1$s every %2$d days</item>
-    </plurals>
-    <string name="statistics_target_period_summary">%1$s target: %2$s · Chart line: %3$s per bar</string>
-    <string name="statistics_chart_target_content_description">Target line at %1$s per bar.</string>
     <string name="statistics_no_data">No revenue data for this period.</string>
-    <string name="statistics_app_contribution_title">Earnings by app</string>
-    <string name="statistics_ad_format_contribution_title">Earnings by ad format</string>
-    <string name="statistics_app_contribution_content_description">App earnings contribution: %1$s</string>
-    <string name="statistics_offline_empty_body">There is no cached statistics data for this period. Connect to the internet to load it.</string>
     <string name="account_title">Account</string>
     <string name="account_google_account">Google account</string>
     <string name="account_admob_account">AdMob account</string>

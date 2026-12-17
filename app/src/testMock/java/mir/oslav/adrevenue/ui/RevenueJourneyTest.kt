@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.data.AdMobRepository
@@ -189,31 +190,36 @@ class RevenueJourneyTest {
         check(initial.uiState.value.snapshot.accounts.size == 2)
         scenario.setOnline(false)
         until { !initial.uiState.value.isOnline }
-        compose.activityRule.scenario.recreate()
-        val home = awaitHome()
-        compose.onNodeWithTag("home-freshness").assertTextContains("Saved", substring = true)
-        compose.onNodeWithTag("home-amount").assertTextContains("$8.34")
-        selectPeriod(HomePeriod.Yesterday)
-        until { home.uiState.value.selection == HomePeriod.Yesterday }
-        check(home.uiState.value.run { !hasReport && totalMicros == null && amounts.isEmpty() })
-        compose.onNodeWithText("Offline. No saved data for this period.").assertIsDisplayed()
-        compose.onNodeWithTag("home-refresh").assertIsNotEnabled()
-        scenario.setOnline(true)
-        until { home.uiState.value.run { isOnline && hasReport && !isRefreshing } }
-        compose.onNodeWithTag("home-amount").assertTextContains("$11.84")
+        compose.activityRule.scenario.close()
+        ActivityScenario.launch(MainActivity::class.java).use { launched ->
+            lateinit var home: HomeViewModel
+            launched.onActivity { home = ViewModelProvider(it)[HomeViewModel::class.java] }
+            check(home !== initial)
+            until { home.uiState.value.run { hasReport && !isOnline && totalMicros == 8_340_000L } }
+            compose.onNodeWithTag("home-freshness").assertTextContains("Saved", substring = true)
+            compose.onNodeWithTag("home-amount").assertTextContains("$8.34")
+            selectPeriod(HomePeriod.Yesterday)
+            until { home.uiState.value.selection == HomePeriod.Yesterday }
+            check(home.uiState.value.run { !hasReport && totalMicros == null && amounts.isEmpty() })
+            compose.onNodeWithText("Offline. No saved data for this period.").assertIsDisplayed()
+            compose.onNodeWithTag("home-refresh").assertIsNotEnabled()
+            scenario.setOnline(true)
+            until { home.uiState.value.run { isOnline && hasReport && !isRefreshing } }
+            compose.onNodeWithTag("home-amount").assertTextContains("$11.84")
 
-        compose.onNodeWithText("Account").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("pub-studio"))
-        compose.onNodeWithText("pub-studio").assertIsEnabled().performClick()
-        until { home.uiState.value.selectedAccountName == "accounts/pub-studio" }
-        compose.onNodeWithText("Home").performClick()
-        until { home.uiState.value.run { hasReport && !isRefreshing && currencyCode == "EUR" } }
-        val state = home.uiState.value
-        check(state.selection == HomePeriod.Today && state.period.reportingTimeZone == "Europe/Prague")
-        check(state.totalMicros == 16_680_000L)
-        compose.onNodeWithText("Orbit").assertIsDisplayed()
-        compose.onNodeWithText("Trail Notes").assertDoesNotExist()
-        compose.onNodeWithTag("home-amount").assertTextContains("€16.68")
+            compose.onNodeWithText("Account").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("pub-studio"))
+            compose.onNodeWithText("pub-studio").assertIsEnabled().performClick()
+            until { home.uiState.value.selectedAccountName == "accounts/pub-studio" }
+            compose.onNodeWithText("Home").performClick()
+            until { home.uiState.value.run { hasReport && !isRefreshing && currencyCode == "EUR" } }
+            val state = home.uiState.value
+            check(state.selection == HomePeriod.Today && state.period.reportingTimeZone == "Europe/Prague")
+            check(state.totalMicros == 16_680_000L)
+            compose.onNodeWithText("Orbit").assertIsDisplayed()
+            compose.onNodeWithText("Trail Notes").assertDoesNotExist()
+            compose.onNodeWithTag("home-amount").assertTextContains("€16.68")
+        }
     }
 
     @Test
@@ -225,7 +231,8 @@ class RevenueJourneyTest {
         until { stats.uiState.value.report != null && !stats.uiState.value.isLoading }
         check(stats.uiState.value.appId == "ca-app-pub-mock~1")
         val today = stats.uiState.value.period
-        compose.onNodeWithText("Today").performClick()
+        compose.onNodeWithTag("stats-period").performClick()
+        compose.onNodeWithTag("stats-period-Today").performClick()
         until { !stats.uiState.value.isLoading && stats.uiState.value.period == today }
         entry.scenario().nowMillis += 60_000L
         compose.onNodeWithContentDescription("Refresh statistics").assertIsEnabled().performClick()

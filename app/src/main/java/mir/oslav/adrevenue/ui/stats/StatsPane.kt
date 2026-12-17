@@ -1,25 +1,37 @@
 package mir.oslav.adrevenue.ui.stats
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,57 +39,63 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import java.text.NumberFormat
+import kotlin.math.abs
 import mir.oslav.adrevenue.R
-import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
-import mir.oslav.adrevenue.data.model.AdMobNetworkReport
-import mir.oslav.adrevenue.data.model.AdMobReportRow
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
 
 @Composable
 fun StatsPane(
+    entry: StatisticsEntry,
     onAuthorizationRequested: () -> Unit,
-    modifier: Modifier = Modifier,
     viewModel: StatsViewModel = hiltViewModel(),
     history: Boolean = false,
     appTitle: String? = null,
     onBack: (() -> Unit)? = null,
     onAppClick: ((String, String) -> Unit)? = null,
 ) {
-    val state = viewModel.uiState.collectAsStateWithLifecycle()
-    var isTargetDialogVisible by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(
-        key1 = state.value.shouldRequestAuthorization,
-        key2 = state.value.period,
-    ) {
-        if (state.value.shouldRequestAuthorization) {
-            onAuthorizationRequested()
-        }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // Navigation and report collection can advance on different frames.
+    if (state.entry != entry || state.accountName != entry.publisher) return
+    var editTarget by rememberSaveable(state.accountName) { mutableStateOf(false) }
+    LaunchedEffect(state.shouldRequestAuthorization, state.period) {
+        if (state.shouldRequestAuthorization) onAuthorizationRequested()
     }
 
     StatsPaneImpl(
-        state = state.value,
+        state = state,
+        history = history,
+        appTitle = appTitle,
+        onBack = onBack,
+        onAppClick = onAppClick,
         onTimeRangeSelected = viewModel::selectTimeRange,
         onPreviousPeriod = viewModel::showPreviousPeriod,
         onNextPeriod = viewModel::showNextPeriod,
@@ -85,29 +103,21 @@ fun StatsPane(
         onShowBreakdownChanged = viewModel::setShowBreakdown,
         onBreakdownDimensionSelected = viewModel::selectBreakdownDimension,
         onRefresh = viewModel::refresh,
-        onOpenTargetSettings = { isTargetDialogVisible = true },
-        modifier = modifier,
-        appTitle = if (history) stringResource(R.string.home_open_history) else appTitle,
-        onAppClick = onAppClick,
-        onBack = onBack,
+        onOpenTargetSettings = { editTarget = true },
     )
-
-    if (isTargetDialogVisible) {
+    if (editTarget) {
         RevenueTargetDialog(
-            target = state.value.revenueTarget,
-            currencyCode = state.value.currencyCode,
-            onSave = { amountMicros, rangeDays ->
-                viewModel.setRevenueTarget(
-                    amountMicros = amountMicros,
-                    rangeDays = rangeDays,
-                )
-                isTargetDialogVisible = false
+            target = state.revenueTarget,
+            currencyCode = state.currencyCode,
+            onSave = { amount, days ->
+                viewModel.setRevenueTarget(amountMicros = amount, rangeDays = days)
+                editTarget = false
             },
             onClear = {
                 viewModel.clearRevenueTarget()
-                isTargetDialogVisible = false
+                editTarget = false
             },
-            onDismiss = { isTargetDialogVisible = false },
+            onDismiss = { editTarget = false },
         )
     }
 }
@@ -123,319 +133,433 @@ private fun StatsPaneImpl(
     onBreakdownDimensionSelected: (StatisticsBreakdownDimension) -> Unit,
     onRefresh: () -> Unit,
     onOpenTargetSettings: () -> Unit,
-    modifier: Modifier = Modifier,
+    history: Boolean = false,
     appTitle: String? = null,
     onBack: (() -> Unit)? = null,
     onAppClick: ((String, String) -> Unit)? = null,
 ) {
-    val selectedCalendarPeriod = remember(state.timeRange, state.period) {
-        expandStatisticsPeriodForChart(
-            timeRange = state.timeRange,
-            period = state.period,
-        )
-    }
-    val selectedPeriodStart = formatStatisticsDate(
-        epochMillis = selectedCalendarPeriod.startDateEpochMillis,
-        reportingTimeZone = selectedCalendarPeriod.reportingTimeZone,
-    )
-    val selectedPeriodEnd = formatStatisticsDate(
-        epochMillis = selectedCalendarPeriod.endDateEpochMillis,
-        reportingTimeZone = selectedCalendarPeriod.reportingTimeZone,
-    )
-
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = appTitle ?: stringResource(id = R.string.statistics_title),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    },
-                    navigationIcon = {
-                        if (onBack != null) IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.navigate_back))
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = onRefresh,
-                            enabled = state.accountName != null && state.isOnline && !state.isLoading,
-                        ) {
+            Column(modifier = Modifier.statusBarsPadding()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = stringResource(
-                                    id = R.string.statistics_refresh,
-                                ),
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back),
                             )
                         }
-                        if (appTitle == null) IconButton(
-                            onClick = onOpenTargetSettings,
-                            enabled = state.accountName != null,
-                        ) {
+                    }
+                    Text(
+                        text = appTitle ?: stringResource(
+                            if (history) R.string.home_open_history else R.string.statistics_title,
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f).padding(start = if (onBack == null) 16.dp else 0.dp),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = state.accountName != null && state.isOnline && !state.isLoading,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = stringResource(R.string.statistics_refresh),
+                        )
+                    }
+                    if (appTitle == null && !history) {
+                        IconButton(onClick = onOpenTargetSettings, enabled = state.accountName != null) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(
-                                    id = R.string.statistics_target_settings,
-                                ),
+                                contentDescription = stringResource(R.string.statistics_target_settings),
                             )
                         }
-                    },
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(height = 4.dp),
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = state.isLoading,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                    if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         },
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 20.dp,
-                top = paddingValues.calculateTopPadding() + 12.dp,
-                end = 20.dp,
-                bottom = paddingValues.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(space = 16.dp),
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.horizontalScroll(state = rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
-                ) {
-                    StatisticsTimeRange.entries.forEach { timeRange ->
-                        FilterChip(
-                            selected = state.timeRange == timeRange,
-                            onClick = { onTimeRangeSelected(timeRange) },
-                            enabled = state.accountName != null,
-                            label = {
-                                Text(
-                                    text = stringResource(
-                                        id = when (timeRange) {
-                                            StatisticsTimeRange.Today -> R.string.statistics_range_today
-                                            StatisticsTimeRange.SevenDays -> R.string.home_full_week
-                                            StatisticsTimeRange.Last30 -> R.string.home_month
-                                            StatisticsTimeRange.Week -> R.string.statistics_range_week
-                                            StatisticsTimeRange.Month -> R.string.statistics_range_month
-                                            StatisticsTimeRange.Quarter -> R.string.statistics_range_quarter
-                                            StatisticsTimeRange.Year -> R.string.statistics_range_year
-                                        },
-                                    ),
-                                )
-                            },
-                        )
+    ) { padding ->
+        key(state.accountName, state.appId, state.period) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).testTag("stats-list"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    PeriodPicker(
+                        state = state,
+                        onTimeRangeSelected = onTimeRangeSelected,
+                        onPreviousPeriod = onPreviousPeriod,
+                        onNextPeriod = onNextPeriod,
+                    )
+                    EarningsSummary(state = state)
+                }
+                val trend = state.trend?.takeUnless { it.empty } ?: return@LazyColumn
+                state.comparison?.let { comparison ->
+                    item { ComparisonDetails(comparison = comparison, period = state.period) }
+                }
+                val hasChart = trend.days.size > 1 && trend.days.any { it.chartMicros != null }
+                if (hasChart) {
+                    item {
+                        RevenueChart(modifier = Modifier.testTag("stats-chart"), state = state)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = state.showTrend,
+                                onClick = { onShowTrendChanged(!state.showTrend) },
+                                label = { Text(text = stringResource(R.string.stats_average)) },
+                            )
+                            FilterChip(
+                                selected = state.showBreakdown,
+                                modifier = Modifier.testTag("stats-breakdown"),
+                                onClick = { onShowBreakdownChanged(!state.showBreakdown) },
+                                label = { Text(text = stringResource(R.string.stats_breakdown)) },
+                            )
+                        }
                     }
                 }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onPreviousPeriod,
-                        enabled = state.accountName != null,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(
-                                id = R.string.statistics_previous_period,
+                // A single day has no trend to split. Always show all contributions there.
+                if (!hasChart || state.showBreakdown) {
+                    item {
+                        StatisticsBreakdownSelector(
+                            selectedDimension = state.breakdownDimension,
+                            onDimensionSelected = onBreakdownDimensionSelected,
+                            dimensions = listOf(
+                                if (state.appId == null) StatisticsBreakdownDimension.App
+                                else StatisticsBreakdownDimension.AdUnit,
+                                StatisticsBreakdownDimension.AdFormat,
                             ),
                         )
                     }
-                    Column(
-                        modifier = Modifier.weight(weight = 1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                    items(items = state.contributions) { item ->
+                        val contribution = item.copy(label = state.breakdownDimension.displayLabel(item.label))
+                        val id = contribution.appId
+                        ContributionRow(
+                            contribution = contribution,
+                            currencyCode = state.currencyCode,
+                            drawLegend = hasChart && state.chartBreakdown != null,
+                            onClick = if (onAppClick != null && id != null) {
+                                { onAppClick(id, contribution.label) }
+                            } else null,
+                        )
+                    }
+                }
+                if (!history) {
+                    item {
                         Text(
-                            text = if (selectedPeriodStart == selectedPeriodEnd) {
-                                selectedPeriodStart
-                            } else {
-                                stringResource(
-                                    id = R.string.statistics_date_range,
-                                    selectedPeriodStart,
-                                    selectedPeriodEnd,
-                                )
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (
-                            state.accountName != null &&
-                            state.period.endDateEpochMillis <
-                            selectedCalendarPeriod.endDateEpochMillis
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    id = R.string.statistics_data_through,
-                                    formatStatisticsDate(
-                                        epochMillis = state.period.endDateEpochMillis,
-                                        reportingTimeZone = state.period.reportingTimeZone,
-                                    ),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        state.refreshedAtEpochMillis?.let { refreshedAt ->
-                            Text(
-                                text = stringResource(
-                                    id = R.string.home_updated,
-                                    formatStatisticsUpdatedAt(epochMillis = refreshedAt),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (state.accountName != null) {
-                            Text(
-                                text = stringResource(
-                                    id = R.string.statistics_report_context,
-                                    state.period.reportingTimeZone,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onNextPeriod,
-                        enabled = state.accountName != null && state.canShowNextPeriod,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = stringResource(
-                                id = R.string.statistics_next_period,
-                            ),
+                            text = stringResource(R.string.home_open_history),
+                            style = MaterialTheme.typography.titleMedium,
                         )
                     }
                 }
-            }
-
-            state.trend?.takeUnless { it.empty }?.let { trend ->
-                dailyHistory(trend = trend, currencyCode = state.currencyCode, period = state.period)
-            }
-
-            item    {
-                StatisticsBreakdownSelector(
-                    dimensions = if (appTitle == null) listOf(StatisticsBreakdownDimension.App, StatisticsBreakdownDimension.AdFormat)
-                        else listOf(StatisticsBreakdownDimension.AdUnit, StatisticsBreakdownDimension.AdFormat),
-                    selectedDimension = state.breakdownDimension,
-                    onDimensionSelected = onBreakdownDimensionSelected,
+                dailyHistory(
+                    trend = trend,
+                    currencyCode = state.currencyCode,
+                    period = state.period,
+                    breakdown = state.chartBreakdown,
                 )
             }
+        }
+    }
+}
 
-            if (state.shouldShowCachedWarning) {
-                item {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(text = stringResource(id = R.string.home_cached_warning)) },
+@Composable
+private fun PeriodPicker(
+    modifier: Modifier = Modifier,
+    state: StatsUiState,
+    onTimeRangeSelected: (StatisticsTimeRange) -> Unit,
+    onPreviousPeriod: () -> Unit,
+    onNextPeriod: () -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.weight(1f)) {
+            TextButton(
+                modifier = Modifier.testTag("stats-period"),
+                onClick = { open = true },
+                enabled = state.accountName != null,
+            ) {
+                Text(text = stringResource(rangeTitle(state.timeRange, state.periodOffset)))
+                Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                StatisticsTimeRange.entries.forEach { range ->
+                    val current = state.timeRange == range && state.periodOffset == 0
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(rangeTitle(range))) },
+                        modifier = Modifier.testTag("stats-period-" + range.name).semantics { selected = current },
+                        trailingIcon = {
+                            if (current) Icon(imageVector = Icons.Outlined.Check, contentDescription = null)
+                        },
+                        onClick = {
+                            open = false
+                            onTimeRangeSelected(range)
+                        },
                     )
                 }
             }
+        }
+        IconButton(onClick = onPreviousPeriod, enabled = state.accountName != null) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = stringResource(R.string.statistics_previous_period),
+            )
+        }
+        IconButton(onClick = onNextPeriod, enabled = state.canShowNextPeriod) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = stringResource(R.string.statistics_next_period),
+            )
+        }
+    }
+}
 
-            state.message?.let { message ->
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        UiMessageText(
-                            message = message,
-                            modifier = Modifier.padding(all = 16.dp),
-                        )
-                    }
-                }
-            }
+@StringRes
+private fun rangeTitle(range: StatisticsTimeRange, offset: Int = 0): Int = when (range) {
+    StatisticsTimeRange.Today -> when (offset) {
+        0 -> R.string.statistics_range_today
+        -1 -> R.string.home_yesterday
+        else -> R.string.stats_past_day
+    }
+    StatisticsTimeRange.SevenDays -> R.string.home_full_week
+    StatisticsTimeRange.Last30 -> if (offset == 0) R.string.home_month else R.string.stats_past_month
+    StatisticsTimeRange.Week -> R.string.statistics_range_week
+    StatisticsTimeRange.Month -> R.string.statistics_range_month
+    StatisticsTimeRange.Quarter -> R.string.statistics_range_quarter
+    StatisticsTimeRange.Year -> R.string.statistics_range_year
+}
 
-            if (state.shouldShowOfflineEmpty) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(all = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(space = 8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(id = R.string.home_offline_empty_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = stringResource(id = R.string.statistics_offline_empty_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
+@Composable
+private fun StatisticsPeriod.dateLabel(): String {
+    val start = formatStatisticsDate(epochMillis = startDateEpochMillis, reportingTimeZone = reportingTimeZone)
+    val end = formatStatisticsDate(epochMillis = endDateEpochMillis, reportingTimeZone = reportingTimeZone)
+    return if (start == end) start else stringResource(R.string.statistics_date_range, start, end)
+}
+
+@Composable
+private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState) {
+    val trend = state.trend
+    val total = trend?.totalMicros
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = state.period.dateLabel(),
+            modifier = Modifier.testTag("stats-report-dates"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (trend != null && total != null) {
+            Text(
+                text = stringResource(
+                    if (trend.partial) R.string.stats_subtotal else R.string.home_metric_estimated_earnings,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+                text = formatStatisticsMoney(total, state.currencyCode),
+                modifier = Modifier.fillMaxWidth().testTag("stats-total"),
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.primary,
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 36.sp),
+                maxLines = 1,
+            )
+            if (trend.days.size == 1) {
+                val goal = state.revenueTarget?.let {
+                    projectRevenueTarget(
+                        target = it,
+                        timeRange = state.timeRange,
+                        period = state.period,
+                        barCount = 1,
+                    )
                 }
-            } else if (state.isLoading && !state.hasVisibleChart) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 64.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-            } else if (state.hasVisibleChart) {
-                item {
-                    StatisticsRevenueChartCard(
-                        bars = state.chartBars,
-                        timeRange = checkNotNull(state.chartTimeRange),
-                        period = checkNotNull(state.chartPeriod),
-                        dataEndDateEpochMillis = checkNotNull(
-                            state.chartDataEndDateEpochMillis,
+                if (goal != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.revenue_chart_goal,
+                            formatStatisticsMoney(goal.chartLineAmountMicros, state.currencyCode),
                         ),
-                        currencyCode = state.chartCurrencyCode,
-                        showTrend = state.showTrend,
-                        showBreakdown = state.showBreakdown,
-                        breakdownDimension = state.breakdownDimension,
-                        breakdown = state.chartBreakdown,
-                        revenueTarget = state.revenueTarget,
-                        onShowTrendChanged = onShowTrendChanged,
-                        onShowBreakdownChanged = onShowBreakdownChanged,
-                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                if (state.contributions.isNotEmpty()) {
-                    item {
-                        StatisticsContributionCard(
-                            onAppClick = onAppClick,
-                            contributions = state.contributions,
-                            dimension = state.breakdownDimension,
-                            currencyCode = state.chartCurrencyCode,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+            }
+        } else if (trend != null) {
+            Text(text = stringResource(if (trend.empty) R.string.statistics_no_data else R.string.stats_unknown))
+        }
+        state.refreshedAtEpochMillis?.let { timestamp ->
+            val saved = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
+            Text(
+                text = stringResource(
+                    if (!state.isOnline || state.message != null) R.string.stats_cached else R.string.home_updated,
+                    saved,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!state.isOnline) {
+            Text(text = stringResource(if (trend != null) R.string.message_offline else R.string.home_no_cached_period))
+        } else if (state.message != null) {
+            UiMessageText(message = state.message.copy(details = null))
+        } else if (trend == null) {
+            Text(text = stringResource(if (state.isLoading) R.string.home_waiting else R.string.home_not_loaded))
+        }
+    }
+}
+
+@Composable
+private fun ComparisonDetails(
+    modifier: Modifier = Modifier,
+    comparison: WeekComparison,
+    period: StatisticsPeriod,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val status = stringResource(if (expanded) R.string.day_expanded else R.string.day_collapsed)
+    val action = stringResource(if (expanded) R.string.stats_hide_details else R.string.stats_show_details)
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("stats-comparison")
+            .background(colors.secondaryContainer, MaterialTheme.shapes.medium)
+            .semantics { stateDescription = status }
+            .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
+            .padding(horizontal = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.stats_comparison, signedPercent(comparison.earningsPercent)),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSecondaryContainer,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = colors.onSecondaryContainer,
+            )
+        }
+        if (expanded) {
+            Text(
+                text = stringResource(R.string.stats_previous_dates, period.previousSevenDays().dateLabel()),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSecondaryContainer,
+            )
+            Text(
+                text = stringResource(
+                    R.string.stats_comparison_metrics,
+                    signedPercent(comparison.impressionsPercent),
+                    signedPercent(comparison.ecpmPercent),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSecondaryContainer,
+                modifier = Modifier.padding(vertical = 8.dp).testTag("stats-comparison-details"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun signedPercent(value: Double): String {
+    val format = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 1 }
+    val absolute = abs(value)
+    if (absolute > 0 && absolute < 0.1) {
+        return stringResource(
+            if (value > 0) R.string.stats_small_gain else R.string.stats_small_drop,
+            format.format(0.001),
+        )
+    }
+    val amount = format.format(absolute / 100)
+    return when {
+        value < 0 -> stringResource(R.string.stats_negative, amount)
+        value > 0 -> stringResource(R.string.stats_positive, amount)
+        else -> amount
+    }
+}
+
+@Composable
+private fun ContributionRow(
+    modifier: Modifier = Modifier,
+    contribution: StatisticsContribution,
+    currencyCode: String,
+    drawLegend: Boolean,
+    onClick: (() -> Unit)?,
+) {
+    val amount = contribution.estimatedEarningsMicros?.let { formatStatisticsMoney(it, currencyCode) }
+    val value = when {
+        amount == null -> stringResource(R.string.home_not_loaded)
+        contribution.partial -> stringResource(R.string.day_subtotal, amount)
+        else -> amount
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier.testTag("stats-app-" + contribution.appId)
+                        .clickable(role = Role.Button, onClick = onClick)
+                } else Modifier.semantics(mergeDescendants = true) {},
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (drawLegend) {
+            val palette = statisticsChartColors(MaterialTheme.colorScheme.surface)
+            Box(
+                modifier = Modifier.size(12.dp)
+                    .background(palette.statisticsSeriesColor(contribution.colorIndex), CircleShape),
+            )
+        }
+        if (contribution.appId != null) {
+            val colors = MaterialTheme.colorScheme
+            var loaded by remember(contribution.iconUrl) { mutableStateOf(false) }
+            Box(
+                modifier = Modifier.size(32.dp).clip(MaterialTheme.shapes.small)
+                    .background(colors.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!loaded) {
+                    Text(
+                        text = contribution.label.take(1).uppercase(),
+                        modifier = Modifier.clearAndSetSemantics {},
+                        color = colors.onSecondaryContainer,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
-            } else if (!state.shouldShowOfflineEmpty && state.accountName != null) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(id = R.string.statistics_no_data),
-                            modifier = Modifier.padding(all = 18.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                contribution.iconUrl?.let { url ->
+                    AsyncImage(
+                        model = url,
+                        modifier = Modifier.fillMaxSize(),
+                        contentDescription = null,
+                        onSuccess = { loaded = true },
+                    )
                 }
             }
+        }
+        if (LocalDensity.current.fontScale > 1.25f || value.length > 12) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = contribution.label, style = MaterialTheme.typography.bodyLarge)
+                Text(text = value, style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Text(text = contribution.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(text = value, style = MaterialTheme.typography.titleMedium)
+        }
+        if (onClick != null) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -443,112 +567,31 @@ private fun StatsPaneImpl(
 @PreviewUI
 @Composable
 private fun StatsPanePreview() {
-    val previewBars = listOf(
-        1_787_126_400_000L to 2_020_000L,
-        1_787_212_800_000L to 2_680_000L,
-        1_787_299_200_000L to 1_580_000L,
-        1_787_385_600_000L to 2_140_000L,
-        1_787_472_000_000L to 1_760_000L,
-        1_787_558_400_000L to 2_430_000L,
-        1_787_644_800_000L to 1_920_000L,
-    ).map { (date, revenue) ->
-        StatisticsChartBar(
-            startDateEpochMillis = date,
-            endDateEpochMillis = date,
-            estimatedEarningsMicros = revenue,
+    val days = listOf(10L, 15L, 11L, 16L, 10L, 12L, 14L).mapIndexed { index, amount ->
+        RevenueDay(
+            dateEpochMillis = 1_787_126_400_000L + index * 86_400_000L,
+            reported = true,
+            earningsMicros = amount * 1_000_000L,
+            partial = false,
+            impressions = 15_000L,
+            clicks = 160L,
+            matchRate = 0.85,
         )
     }
-    val firstAppEarnings = previewBars.sumOf { bar ->
-        bar.estimatedEarningsMicros * 3L / 5L
-    }
-    val secondAppEarnings = previewBars.sumOf { bar ->
-        bar.estimatedEarningsMicros - bar.estimatedEarningsMicros * 3L / 5L
-    }
-    val previewBreakdown = StatisticsChartBreakdown(
-        dimension = StatisticsBreakdownDimension.App,
-        series = listOf(
-            StatisticsChartSeries(
-                key = "app-1",
-                label = "Revenue App",
-                estimatedEarningsMicros = firstAppEarnings,
-            ),
-            StatisticsChartSeries(
-                key = "app-2",
-                label = "Fitness App",
-                estimatedEarningsMicros = secondAppEarnings,
-            ),
-        ),
-        bars = previewBars.map { bar ->
-            val firstApp = bar.estimatedEarningsMicros * 3L / 5L
-            StatisticsStackedChartBar(
-                startDateEpochMillis = bar.startDateEpochMillis,
-                endDateEpochMillis = bar.endDateEpochMillis,
-                earningsMicrosBySeries = mapOf(
-                    "app-1" to firstApp,
-                    "app-2" to bar.estimatedEarningsMicros - firstApp,
-                ),
-            )
-        },
-    )
-
     PreviewContainer {
         StatsPaneImpl(
             state = StatsUiState(
-                timeRange = StatisticsTimeRange.Week,
+                accountName = "preview",
+                timeRange = StatisticsTimeRange.SevenDays,
                 period = StatisticsPeriod(
-                    startDateEpochMillis = 1_787_126_400_000,
-                    endDateEpochMillis = 1_787_644_800_000,
+                    startDateEpochMillis = days.first().dateEpochMillis,
+                    endDateEpochMillis = days.last().dateEpochMillis,
+                    reportingTimeZone = "UTC",
                 ),
-                accountName = "accounts/pub-1234567890123456",
                 currencyCode = "USD",
-                report = AdMobNetworkReport(
-                    currencyCode = "USD",
-                    dateRangeLabel = "Aug 19, 2026 - Aug 25, 2026",
-                    matchingRowCount = 7,
-                    rows = previewBars.map { bar ->
-                        AdMobReportRow(
-                            dateLabel = formatStatisticsBarLabel(
-                                bar = bar,
-                                timeRange = StatisticsTimeRange.Week,
-                                reportingTimeZone = "America/Los_Angeles",
-                            ),
-                            estimatedEarningsMicros = bar.estimatedEarningsMicros,
-                            impressions = null,
-                            clicks = null,
-                            matchRate = null,
-                            impressionRpmMicros = null,
-                            dateEpochMillis = bar.startDateEpochMillis,
-                        )
-                    },
-                ),
-                chartBars = previewBars,
-                chartTimeRange = StatisticsTimeRange.Week,
-                chartPeriod = StatisticsPeriod(
-                    startDateEpochMillis = 1_787_126_400_000,
-                    endDateEpochMillis = 1_787_644_800_000,
-                ),
-                chartDataEndDateEpochMillis = 1_787_644_800_000,
-                chartCurrencyCode = "USD",
-                chartBreakdown = previewBreakdown,
-                revenueTarget = CachedRevenueTarget(
-                    accountName = "accounts/pub-1234567890123456",
-                    amountMicros = 30_000_000,
-                    rangeDays = 30,
-                ),
-                showTrend = true,
-                showBreakdown = true,
-                contributions = listOf(
-                    StatisticsContribution(
-                        label = "Revenue App",
-                        estimatedEarningsMicros = firstAppEarnings,
-                        colorIndex = 0,
-                    ),
-                    StatisticsContribution(
-                        label = "Fitness App",
-                        estimatedEarningsMicros = secondAppEarnings,
-                        colorIndex = 1,
-                    ),
-                ),
+                trend = RevenueTrend(days),
+                comparison = WeekComparison(earningsPercent = -12.0, impressionsPercent = 10.0, ecpmPercent = -20.0),
+                refreshedAtEpochMillis = days.last().dateEpochMillis + 86_400_000L,
             ),
             onTimeRangeSelected = {},
             onPreviousPeriod = {},

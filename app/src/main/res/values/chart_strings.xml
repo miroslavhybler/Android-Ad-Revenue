@@ -1,0 +1,10 @@
+<resources>
+    <string name="revenue_chart_missing">Not reported</string>
+    <string name="revenue_chart_incomplete">Incomplete earnings</string>
+    <string name="revenue_chart_coverage">%1$s to %2$s. Days with complete earnings · %3$d of %4$d.</string>
+    <string name="revenue_chart_zero">Dots mark reported zeroes</string>
+    <string name="revenue_chart_gap">Gaps mark missing or incomplete days</string>
+    <string name="revenue_chart_goal">Daily goal %1$s</string>
+    <string name="revenue_chart_period_goal">Daily goal %1$s · Full period %2$s</string>
+    <string name="revenue_chart_mean">Average per reported day %1$s</string>
+</resources>

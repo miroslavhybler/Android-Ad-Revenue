@@ -63,12 +63,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
-import java.text.DateFormat
-import java.util.Date
 import mir.oslav.adrevenue.R
-import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
@@ -79,6 +79,7 @@ import mir.oslav.adrevenue.ui.UiMessageText
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
 import mir.oslav.adrevenue.ui.stats.formatStatisticsDate
 import mir.oslav.adrevenue.ui.stats.formatStatisticsMoney
+import mir.oslav.adrevenue.ui.stats.formatStatisticsUpdatedAt
 
 @Composable
 fun HomePane(
@@ -88,6 +89,12 @@ fun HomePane(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, state.period.reportingTimeZone) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.trackPublisherDay(state.period.reportingTimeZone)
+        }
+    }
     LaunchedEffect(state.selectedAccountName, state.period, state.isOnline) {
         if (state.shouldShowHome && state.isOnline) onRefreshClick()
     }
@@ -307,9 +314,7 @@ private fun EarningsSummary(
                 val freshness = if (timestamp == null) {
                     state.currencyCode
                 } else {
-                    val updated = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
-                        timeZone = adMobReportTimeZone(state.period.reportingTimeZone)
-                    }.format(Date(timestamp))
+                    val updated = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
                     stringResource(
                         if (state.isOnline && state.message == null) R.string.home_updated else R.string.home_cached_time,
                         updated,

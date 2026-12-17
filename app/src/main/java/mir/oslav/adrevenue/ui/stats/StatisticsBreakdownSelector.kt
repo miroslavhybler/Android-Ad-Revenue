@@ -46,3 +46,15 @@ internal fun StatisticsBreakdownSelector(
         }
     }
 }
+
+@Composable
+internal fun StatisticsBreakdownDimension.displayLabel(label: String): String {
+    if (label.isNotBlank()) return label
+    return stringResource(
+        when (this) {
+            StatisticsBreakdownDimension.App -> R.string.stats_unknown_app
+            StatisticsBreakdownDimension.AdUnit -> R.string.stats_unknown_unit
+            StatisticsBreakdownDimension.AdFormat -> R.string.stats_unknown_format
+        },
+    )
+}

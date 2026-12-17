@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -16,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,12 +60,15 @@ internal fun RevenueTargetDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(id = R.string.statistics_target_dialog_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(space = 12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(space = 12.dp),
+            ) {
                 Text(text = stringResource(id = R.string.statistics_target_dialog_body))
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { input -> amountInput = input },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("target-amount"),
                     label = {
                         Text(
                             text = if (currencyCode.isBlank()) {

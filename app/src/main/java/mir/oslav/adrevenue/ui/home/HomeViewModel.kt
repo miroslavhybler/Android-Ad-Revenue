@@ -4,10 +4,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Calendar
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
+import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
@@ -28,6 +31,7 @@ import mir.oslav.adrevenue.data.network.PlayStoreIconResolver
 import mir.oslav.adrevenue.ui.UiMessage
 import mir.oslav.adrevenue.ui.UiMessageKind
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
+import mir.oslav.adrevenue.ui.stats.publisherNoon
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -39,6 +43,7 @@ class HomeViewModel @Inject constructor(
     private val clock: PublisherClock,
 ) : ViewModel() {
     private val selection = savedStateHandle.getStateFlow("home.range", HomePeriod.Today)
+    private val dayStart = MutableStateFlow(0L)
     private val operationState = MutableStateFlow(HomeOperationState())
     private var refreshJob: Job? = null
     private var iconJob: Job? = null
@@ -62,7 +67,8 @@ class HomeViewModel @Inject constructor(
         networkMonitor.isOnline.catch { emit(false) },
         selection,
         operationState,
-    ) { snapshot, online, choice, operation ->
+        dayStart,
+    ) { snapshot, online, choice, operation, _ ->
         val account = snapshot.selectedAccount
         val period = choice.period(now = clock.now(), zone = account?.reportingTimeZone.orEmpty())
         val result = snapshot.homeReport(
@@ -89,6 +95,19 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState(),
     )
+
+    // Re-evaluate the relative range on resume and at the next local midnight, including DST.
+    suspend fun trackPublisherDay(zone: String) {
+        while (true) {
+            val now = clock.now()
+            dayStart.value = HomePeriod.Today.period(now, zone).startDateEpochMillis
+            val tomorrow = publisherNoon(now, adMobReportTimeZone(zone)).apply {
+                add(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+            }
+            delay((tomorrow.timeInMillis - now).coerceAtLeast(1L))
+        }
+    }
 
     fun selectPeriod(period: HomePeriod) {
         if (selection.value == period) return

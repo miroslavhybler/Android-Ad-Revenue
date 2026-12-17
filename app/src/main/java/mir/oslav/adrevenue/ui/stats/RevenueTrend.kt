@@ -23,6 +23,7 @@ data class RevenueDay(
 data class RevenueTrend(val days: List<RevenueDay>) {
     val empty: Boolean = days.none { it.reported }
     val partial: Boolean = !empty && days.any { it.chartMicros == null }
+    val averageMicros = days.mapNotNull { it.chartMicros }.takeIf { it.isNotEmpty() }?.average()
     val totalMicros: Long? = days.knownSum { it.earningsMicros }
     val impressions: Long? = days.completeSum { it.impressions }
     val ecpmMicros: Double? = ecpm(totalMicros.takeUnless { partial }, impressions)

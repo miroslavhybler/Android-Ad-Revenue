@@ -181,16 +181,19 @@ internal fun buildStatisticsChartBreakdown(
             .thenBy { item -> item.label },
     )
 
+    val daily = timeRange in listOf(
+        StatisticsTimeRange.Today, StatisticsTimeRange.SevenDays, StatisticsTimeRange.Last30, StatisticsTimeRange.Week,
+    )
+    val byDate = if (daily) rows.groupBy { it.dateEpochMillis } else emptyMap()
     val bars = buildStatisticsBuckets(timeRange = timeRange, period = period).map { bucket ->
+        val inBucket = if (daily) byDate[bucket.startDateEpochMillis].orEmpty()
+            else rows.filter { it.isIn(bucket) }
         StatisticsStackedChartBar(
             startDateEpochMillis = bucket.startDateEpochMillis,
             endDateEpochMillis = bucket.endDateEpochMillis,
-            earningsMicrosBySeries = rows.asSequence()
-                .filter { row -> row.isIn(bucket = bucket) }
-                .groupBy { row -> row.breakdownKey(dimension = dimension) }
-                .mapValues { (_, bucketRows) ->
-                    bucketRows.sumOf { row -> row.estimatedEarningsMicros ?: 0L }
-                },
+            earningsMicrosBySeries = inBucket.filter { it.estimatedEarningsMicros != null }
+                .groupBy { it.breakdownKey(dimension) }
+                .mapValues { (_, entries) -> entries.sumOf { checkNotNull(it.estimatedEarningsMicros) } },
         )
     }
 
@@ -255,7 +258,7 @@ private fun AdMobReportRow.isIn(bucket: StatisticsPeriod): Boolean {
     return rowDate in bucket.startDateEpochMillis..bucket.endDateEpochMillis
 }
 
-private fun AdMobReportRow.breakdownKey(dimension: StatisticsBreakdownDimension): String =
+internal fun AdMobReportRow.breakdownKey(dimension: StatisticsBreakdownDimension): String =
     when (dimension) {
         StatisticsBreakdownDimension.AdUnit -> adUnitId?.takeIf { it.isNotBlank() } ?: "unknown-unit"
         StatisticsBreakdownDimension.App -> statisticsAppSeriesKey()
@@ -273,16 +276,16 @@ internal fun AdMobReportRow.statisticsAppSeriesKey(): String = appId
 private fun AdMobReportRow.breakdownLabel(dimension: StatisticsBreakdownDimension): String =
     when (dimension) {
         StatisticsBreakdownDimension.AdUnit -> adUnitName?.takeIf { it.isNotBlank() }
-            ?: adUnitId?.takeIf { it.isNotBlank() } ?: "Unknown ad unit"
+            ?: adUnitId?.takeIf { it.isNotBlank() }.orEmpty()
         StatisticsBreakdownDimension.App -> appName
             ?.takeIf { value -> value.isNotBlank() }
             ?: appId?.takeIf { value -> value.isNotBlank() }
-            ?: UNKNOWN_APP_LABEL
+            .orEmpty()
 
         StatisticsBreakdownDimension.AdFormat -> adFormat
             ?.takeIf { value -> value.isNotBlank() }
             ?.toAdFormatLabel()
-            ?: UNKNOWN_AD_FORMAT_LABEL
+            .orEmpty()
     }
 
 private fun String.toAdFormatLabel(): String {
@@ -314,5 +317,3 @@ private const val DAYS_PER_MONTH_WINDOW = 30
 private const val MONTHS_PER_QUARTER = 3
 private const val UNKNOWN_APP_KEY = "unknown-app"
 private const val UNKNOWN_AD_FORMAT_KEY = "unknown-ad-format"
-private const val UNKNOWN_APP_LABEL = "Unknown app"
-private const val UNKNOWN_AD_FORMAT_LABEL = "Unknown ad format"
