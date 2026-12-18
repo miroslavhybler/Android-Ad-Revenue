@@ -75,6 +75,25 @@ class GalleryCatalogTest {
     }
 
     @Test
+    fun nativeFullScreenSnippet_keepsAttributionAndCloseOutsideTheScrollingAd() {
+        val code = GalleryVariant.NativeFullScreen.composeSnippet().replace(Regex("""\s+"""), " ")
+        val controls = code.substringBefore("AdMobNative(")
+        val ad = code.substringAfter("AdMobNative(", missingDelimiterValue = "")
+        listOf(
+            "onClick = { showAd = true }",
+            "if (showAd) Dialog(",
+            "val close = { showAd = false }",
+            "onDismissRequest = close",
+            "safeDrawingPadding()",
+            "\"Ad\"",
+            "TextButton(onClick = close)",
+            "\"Close ad\"",
+        ).forEach { expected -> assertTrue(expected, controls.contains(expected)) }
+        assertTrue(ad.contains(".verticalScroll("))
+        assertTrue(ad.contains(".height(maxOf(maxHeight,"))
+    }
+
+    @Test
     fun fullScreenSnippets_distinguishJetFromDirectGoogleSdkCalls() {
         assertEquals(
             setOf(GalleryFormat.RewardedInterstitial, GalleryFormat.AppOpen),

@@ -5,6 +5,7 @@ import android.content.ClipData
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -54,9 +55,8 @@ import mir.oslav.adrevenue.R
 
 private const val VERSION = "2.0.0-alpha02"
 private const val EXAMPLES = "https://github.com/miroslavhybler/jet-admob-ads/tree/$VERSION/example-app"
+private const val REPOSITORY = """maven(url = "https://jitpack.io")"""
 private val dependency = """
-    maven(url = "https://jitpack.io")
-
     implementation(
         "com.github.miroslavhybler:jet-admob-ads:$VERSION"
     )
@@ -93,7 +93,14 @@ internal fun GallerySetup(onDismiss: () -> Unit) {
                 text = stringResource(id = R.string.gallery_setup_title),
                 style = MaterialTheme.typography.titleLarge,
             )
-            Text(text = stringResource(id = R.string.gallery_install))
+            Text(
+                text = stringResource(id = R.string.gallery_install),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(text = stringResource(id = R.string.gallery_repository_location))
+            CodeBlock(title = stringResource(id = R.string.gallery_repository), code = REPOSITORY)
+            Text(text = stringResource(id = R.string.gallery_dependency_location))
             CodeBlock(title = stringResource(id = R.string.gallery_dependency), code = dependency)
             Text(text = stringResource(id = R.string.gallery_initialize))
             CodeBlock(title = stringResource(id = R.string.gallery_init), code = initialization)
@@ -135,7 +142,8 @@ internal fun CodeBlock(modifier: Modifier = Modifier, title: String, code: Strin
         }
     }
     val horizontal = key(code) { rememberScrollState() }
-    var wrap by rememberSaveable { mutableStateOf(value = false) }
+    var wrap by rememberSaveable { mutableStateOf(value = true) }
+    var hasWrappedLines by remember(code) { mutableStateOf(value = false) }
     val tokenColor = MaterialTheme.colorScheme.primary
     val highlighted = remember(code, tokenColor) {
         buildAnnotatedString {
@@ -151,42 +159,47 @@ internal fun CodeBlock(modifier: Modifier = Modifier, title: String, code: Strin
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column {
-            Row(
-                modifier = Modifier.padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    modifier = Modifier.weight(weight = 1f).semantics { heading() },
+                    modifier = Modifier.padding(vertical = 8.dp).semantics { heading() },
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (wrap || horizontal.canScrollForward || horizontal.canScrollBackward) {
-                    IconToggleButton(checked = wrap, onCheckedChange = { wrap = it }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.WrapText,
-                            contentDescription = stringResource(id = R.string.gallery_wrap),
-                        )
-                    }
-                }
-                TextButton(
-                    modifier = Modifier.semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        onClick(label = copyLabel, action = null)
-                    },
-                    onClick = {
-                        scope.launch {
-                            copied = try {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, code)))
-                                true
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: RuntimeException) {
-                                false
-                            }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val canToggleWrap = if (wrap) hasWrappedLines else horizontal.maxValue > 0
+                    if (canToggleWrap) {
+                        IconToggleButton(checked = wrap, onCheckedChange = { wrap = it }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.WrapText,
+                                contentDescription = stringResource(id = R.string.gallery_wrap),
+                            )
                         }
-                    },
-                ) {
-                    Text(text = stringResource(id = if (copied == true) R.string.gallery_copied else R.string.gallery_copy))
+                    }
+                    TextButton(
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            onClick(label = copyLabel, action = null)
+                        },
+                        onClick = {
+                            scope.launch {
+                                copied = try {
+                                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, code)))
+                                    true
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: RuntimeException) {
+                                    false
+                                }
+                            }
+                        },
+                    ) {
+                        val label = if (copied == true) R.string.gallery_copied else R.string.gallery_copy
+                        Text(text = stringResource(id = label))
+                    }
                 }
             }
             if (copied == false) {
@@ -205,6 +218,9 @@ internal fun CodeBlock(modifier: Modifier = Modifier, title: String, code: Strin
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     softWrap = wrap,
+                    onTextLayout = { layout ->
+                        if (wrap) hasWrappedLines = layout.lineCount > code.count { it == '\n' } + 1
+                    },
                 )
             }
         }

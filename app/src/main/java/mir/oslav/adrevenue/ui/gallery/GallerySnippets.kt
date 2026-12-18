@@ -20,7 +20,7 @@ internal fun GalleryVariant.composeSnippet(): String = when (this) {
     )
     GalleryVariant.NativeSmall -> nativeAd(format = "Small")
     GalleryVariant.NativeMedium -> nativeAd(format = "Medium")
-    GalleryVariant.NativeFullScreen -> nativeAd(format = "FullScreen")
+    GalleryVariant.NativeFullScreen -> fullScreenNativeAd()
     GalleryVariant.NativeVideo -> nativeAd(format = "Medium", testId = "NATIVE_VIDEO")
     GalleryVariant.Interstitial -> """
         val state = rememberAdMobInterstitialAdState(
@@ -60,7 +60,10 @@ private fun fixedBanner(size: String, testId: String = "FIXED_SIZE_BANNER"): Str
         adSize = AdMobBannerState
             .$size,
     )
-    AdMobBanner(state = state)
+    AdMobBanner(
+        state = state,
+        preOccupySpace = true,
+    )
 """.trimIndent()
 
 private fun adaptiveBanner(method: String, inline: Boolean = false): String {
@@ -96,6 +99,52 @@ private fun nativeAd(format: String, testId: String = "NATIVE"): String = """
                 top = 20.dp, bottom = 8.dp,
             ),
         )
+    }
+""".trimIndent()
+
+private fun fullScreenNativeAd(): String = """
+    var showAd by remember { mutableStateOf(false) }
+    Button(onClick = { showAd = true }) {
+        Text(text = "Show test ad")
+    }
+    val close = { showAd = false }
+    if (showAd) Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        val state = rememberAdMobNativeAdState(
+            adUnitId = AdMobAdsUtil.TestIds.NATIVE,
+        )
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.safeDrawingPadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "Ad", modifier = Modifier.weight(1f))
+                    TextButton(onClick = close) {
+                        Text(text = "Close ad")
+                    }
+                }
+                BoxWithConstraints(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    val width = minOf(maxWidth, 480.dp)
+                    val media = width * (9f / 16f)
+                    val scale = LocalDensity.current.fontScale
+                    val details = 160.dp + 160.dp * scale
+                    AdMobNative(
+                        modifier = Modifier.widthIn(max = width)
+                            .verticalScroll(rememberScrollState())
+                            .height(maxOf(maxHeight, media + details)),
+                        state = state,
+                        adFormat = NativeAdFormat.FullScreen,
+                        contentPadding = PaddingValues(0.dp),
+                    )
+                }
+            }
+        }
     }
 """.trimIndent()
 

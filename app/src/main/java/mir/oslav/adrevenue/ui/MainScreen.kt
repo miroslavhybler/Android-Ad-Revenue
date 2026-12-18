@@ -1,17 +1,21 @@
 package mir.oslav.adrevenue.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.sp
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
@@ -58,7 +62,20 @@ internal fun MainNavigation(
                             )
                         },
                         label = {
-                            Text(text = stringResource(id = navigationItem.labelResource))
+                            val largeText = LocalDensity.current.fontScale > 1.3f
+                            val label = if (largeText && navigationItem.destination == Destination.Statistics) {
+                                R.string.navigation_statistics_short
+                            } else {
+                                navigationItem.labelResource
+                            }
+                            Text(
+                                text = stringResource(id = label),
+                                maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(
+                                    minFontSize = 9.sp,
+                                    maxFontSize = LocalTextStyle.current.fontSize,
+                                ),
+                            )
                         },
                     )
                 }

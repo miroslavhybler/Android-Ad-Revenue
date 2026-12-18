@@ -1,19 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="gallery_title">Ad gallery</string>
-    <string name="gallery_back">Back</string>
-    <string name="gallery_disclosure">Google test ads only · No revenue</string>
+    <string name="gallery_back">Back to ad gallery</string>
+    <string name="gallery_back_to_sign_in">Back to sign-in</string>
+    <string name="gallery_disclosure">Test ads only · No revenue</string>
     <string name="gallery_setup">Setup</string>
     <string name="gallery_setup_title">Set up jet-admob-ads</string>
-    <string name="gallery_install">Add JitPack to the repositories in settings.gradle.kts and the library to your app dependencies. Use Android API 24+ and compile against API 37 or newer.</string>
-    <string name="gallery_initialize">Configure consent and privacy first. Initialize the Next-Gen SDK once on a worker thread with the sample app ID. Wait for initialization before creating any ad state.</string>
-    <string name="gallery_prereqs">Put the snippet inside a composable hosted by an Activity. Opt in with @OptIn(JetAdMobAlpha::class) and import the referenced types. Use test IDs during development.</string>
+    <string name="gallery_install">Requires minSdk 24+ and compileSdk 37+.</string>
+    <string name="gallery_repository">JitPack</string>
+    <string name="gallery_repository_location">In settings.gradle.kts, add JitPack under dependencyResolutionManagement › repositories.</string>
+    <string name="gallery_dependency_location">In app/build.gradle.kts, add the library under dependencies.</string>
+    <string name="gallery_initialize">Set up consent and privacy first. Initialize the SDK once with the sample app ID before creating any ad state.</string>
+    <string name="gallery_prereqs">Use the example in a composable hosted by an Activity. Add @OptIn(JetAdMobAlpha::class) and the required imports. Keep test IDs during development.</string>
     <string name="gallery_examples">Open the example app on GitHub</string>
     <string name="gallery_no_browser">No browser available. Copy the example link to open it elsewhere.</string>
     <string name="gallery_link">Example link</string>
-    <string name="gallery_dependency">Gradle</string>
+    <string name="gallery_dependency">Dependency</string>
     <string name="gallery_init">Initialization</string>
-    <string name="gallery_sdk">This format uses the Google Next-Gen SDK directly with a test ID from jet-admob-ads.</string>
+    <string name="gallery_sdk">Uses Google’s Next-Gen SDK with a jet-admob-ads test ID.</string>
     <string name="gallery_snippet">Compose snippet</string>
     <string name="gallery_wrap">Wrap code lines</string>
     <string name="gallery_copy">Copy</string>
@@ -26,8 +30,11 @@
     <string name="gallery_show">Show test ad</string>
     <string name="gallery_loading">Loading test ad…</string>
     <string name="gallery_retry">Try again</string>
-    <string name="gallery_again">Load another test ad</string>
-    <string name="gallery_too_wide">This ad needs %1$d dp. You have %2$d dp. Widen the window or choose another size.</string>
+    <string name="gallery_again">Load another ad</string>
+    <string name="gallery_code_only">Code only at this width</string>
+    <string name="gallery_too_wide">Preview needs %1$d dp. This window is %2$d dp wide.</string>
+    <string name="gallery_use_adaptive">Use anchored adaptive</string>
+    <string name="gallery_use_small">Use small native</string>
     <string name="gallery_offline">You’re offline. Reconnect to load a test ad.</string>
     <string name="gallery_init_failed">The ads SDK couldn’t start. Check your connection and try again.</string>
     <string name="gallery_no_inventory">Google has no test ad for this placement right now. Try another format or retry later.</string>

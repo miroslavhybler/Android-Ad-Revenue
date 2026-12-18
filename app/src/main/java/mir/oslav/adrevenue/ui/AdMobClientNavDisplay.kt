@@ -6,11 +6,16 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
@@ -68,6 +73,8 @@ fun AdMobClientNavDisplay(
     val onNavigate: (Destination) -> Unit = backStack::navigate
     val onBack: () -> Unit = backStack::navigateBack
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    // Capture the position before the disappearing bottom bar can resize the outgoing catalog.
+    var galleryPosition by rememberSaveable(Destination.Gallery in backStack) { mutableStateOf(0 to 0) }
 
     MainNavigation(
         currentDestination = currentDestination.takeUnless { authState.value.shouldShowAuth },
@@ -131,9 +138,17 @@ fun AdMobClientNavDisplay(
                 }
 
                 entry<Destination.Gallery> {
+                    val listState = rememberLazyListState(
+                        initialFirstVisibleItemIndex = galleryPosition.first,
+                        initialFirstVisibleItemScrollOffset = galleryPosition.second,
+                    )
                     GalleryScreen(
+                        listState = listState,
                         onBack = onBack.takeIf { backStack.firstOrNull() == Destination.Auth },
-                        onNavigate = onNavigate,
+                        onNavigate = { destination ->
+                            galleryPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                            onNavigate(destination)
+                        },
                     )
                 }
                 entry<Destination.GalleryExample> { destination ->

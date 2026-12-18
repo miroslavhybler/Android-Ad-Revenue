@@ -181,7 +181,7 @@ private fun TestBanner(
         adListener = listener,
     )
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        AdMobBanner(state = state)
+        AdMobBanner(state = state, preOccupySpace = variant.fixedWidthDp > 0)
     }
 }
 

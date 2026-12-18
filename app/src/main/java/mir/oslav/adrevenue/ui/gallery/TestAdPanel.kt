@@ -2,8 +2,11 @@ package mir.oslav.adrevenue.ui.gallery
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -67,14 +70,6 @@ internal fun TestAdPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(space = 8.dp),
     ) {
-        if (widthDp < variant.fixedWidthDp) {
-            Text(
-                modifier = inset,
-                text = stringResource(R.string.gallery_too_wide, variant.fixedWidthDp, widthDp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            return@Column
-        }
         val current = status
         when (current) {
             PreviewStatus.Loading, PreviewStatus.Rendered, is PreviewStatus.Ready, PreviewStatus.Showing -> {
@@ -87,27 +82,35 @@ internal fun TestAdPanel(
                             SdkAvailability.Failed -> status = PreviewStatus.InitFailed
                         }
                     }
-                    if (current == PreviewStatus.Loading) {
-                        LaunchedEffect(key1 = Unit) {
-                            delay(timeMillis = LOAD_TIMEOUT_MS)
-                            if (status == PreviewStatus.Loading) status = PreviewStatus.TimedOut
+                    // Use the same slot for progress and the preview so loading doesn't push the code down.
+                    Box(contentAlignment = Alignment.Center) {
+                        if (current == PreviewStatus.Loading) {
+                            LaunchedEffect(key1 = Unit) {
+                                delay(timeMillis = LOAD_TIMEOUT_MS)
+                                if (status == PreviewStatus.Loading) status = PreviewStatus.TimedOut
+                            }
+                            Row(
+                                modifier = inset.heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(size = 24.dp))
+                                StatusText(message = R.string.gallery_loading)
+                            }
                         }
-                        CircularProgressIndicator(modifier = Modifier.size(size = 24.dp))
-                        StatusText(message = R.string.gallery_loading)
-                    }
-                    if (initialized) {
-                        if (variant.format.usesGoogleSdkDirectly) {
-                            SdkFullScreen(variant = variant, onStatus = { status = it }, onReward = { earned = true })
-                        } else {
-                            JetTestAd(
-                                variant = variant, widthDp = widthDp,
-                                onStatus = { status = it }, onReward = { earned = true },
-                            )
+                        if (initialized) {
+                            if (variant.format.usesGoogleSdkDirectly) {
+                                SdkFullScreen(variant = variant, onStatus = { status = it }, onReward = { earned = true })
+                            } else {
+                                JetTestAd(
+                                    variant = variant, widthDp = widthDp,
+                                    onStatus = { status = it }, onReward = { earned = true },
+                                )
+                            }
                         }
                     }
                     if (current is PreviewStatus.Ready) {
                         Button(
-                            modifier = inset.fillMaxWidth(),
+                            modifier = inset.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                             onClick = { if (rewarded) offer = true else current.show() },
                         ) {
                             Text(text = stringResource(id = R.string.gallery_show))

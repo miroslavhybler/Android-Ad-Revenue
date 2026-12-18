@@ -49,5 +49,7 @@ internal enum class GalleryVariant(
 internal val GalleryFormat.variants: List<GalleryVariant>
     get() = GalleryVariant.entries.filter { it.format == this }
 
+internal fun GalleryVariant.fitsWidth(widthDp: Int): Boolean = widthDp >= fixedWidthDp
+
 internal val GalleryFormat.usesGoogleSdkDirectly: Boolean
     get() = this == GalleryFormat.AppOpen || this == GalleryFormat.RewardedInterstitial

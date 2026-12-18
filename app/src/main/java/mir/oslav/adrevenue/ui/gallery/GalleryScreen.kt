@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Science
@@ -45,27 +47,46 @@ import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 
 @Composable
-fun GalleryScreen(onBack: (() -> Unit)?, onNavigate: (Destination) -> Unit) {
+fun GalleryScreen(
+    onBack: (() -> Unit)?,
+    onNavigate: (Destination) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+) {
     GalleryScreenImpl(
+        listState = listState,
         onBack = onBack,
         onSelect = { onNavigate(Destination.GalleryExample(format = it)) },
     )
 }
 
 @Composable
-private fun GalleryScreenImpl(onBack: (() -> Unit)?, onSelect: (GalleryFormat) -> Unit) {
+private fun GalleryScreenImpl(
+    listState: LazyListState,
+    onBack: (() -> Unit)?,
+    onSelect: (GalleryFormat) -> Unit,
+) {
     Scaffold { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            GalleryHeader(title = stringResource(id = R.string.gallery_title), onBack = onBack)
+            GalleryHeader(
+                title = stringResource(id = R.string.gallery_title),
+                onBack = onBack,
+                backLabel = stringResource(id = R.string.gallery_back_to_sign_in),
+            )
             BoxWithConstraints(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
                 val minWidth = 142.dp * LocalDensity.current.fontScale.coerceAtLeast(minimumValue = 1f)
-                val artHeight = if (maxWidth > 560.dp) 128.dp else 80.dp
                 val columns = ((maxWidth - 20.dp) / (minWidth + 12.dp)).toInt().coerceIn(1, 3)
+                // Shrink the illustrations before forcing the last row below the navigation bar.
+                val artHeight = when {
+                    columns == 2 && maxHeight < 500.dp -> 60.dp
+                    columns == 3 && maxHeight >= 500.dp -> 128.dp
+                    else -> 80.dp
+                }
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(space = 12.dp),
                 ) {
                     items(items = GalleryFormat.entries.chunked(size = columns), key = { it.first().name }) { row ->
@@ -117,7 +138,12 @@ private fun FormatLabel(modifier: Modifier = Modifier, format: GalleryFormat) {
 }
 
 @Composable
-internal fun GalleryHeader(modifier: Modifier = Modifier, title: String, onBack: (() -> Unit)?) {
+internal fun GalleryHeader(
+    modifier: Modifier = Modifier,
+    title: String,
+    onBack: (() -> Unit)?,
+    backLabel: String,
+) {
     var setup by rememberSaveable { mutableStateOf(value = false) }
     Column(modifier = modifier.widthIn(max = 840.dp).fillMaxWidth()) {
         Row(
@@ -128,7 +154,7 @@ internal fun GalleryHeader(modifier: Modifier = Modifier, title: String, onBack:
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(id = R.string.gallery_back),
+                        contentDescription = backLabel,
                     )
                 }
             }
@@ -165,5 +191,5 @@ internal fun GalleryHeader(modifier: Modifier = Modifier, title: String, onBack:
 @PreviewUI
 @Composable
 private fun GalleryScreenPreview() {
-    PreviewContainer { GalleryScreenImpl(onBack = {}, onSelect = {}) }
+    PreviewContainer { GalleryScreenImpl(listState = rememberLazyListState(), onBack = {}, onSelect = {}) }
 }

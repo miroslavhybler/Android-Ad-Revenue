@@ -49,9 +49,10 @@
     <string name="home_accounts">Accounts</string>
     <string name="navigation_home">Home</string>
     <string name="navigation_statistics">Statistics</string>
+    <string name="navigation_statistics_short">Stats</string>
     <string name="navigation_account">Account</string>
     <string name="navigation_gallery">Gallery</string>
-    <string name="auth_open_gallery">Explore Compose ad gallery without signing in</string>
+    <string name="auth_open_gallery">Explore ad gallery without signing in</string>
     <string name="statistics_title">Statistics</string>
     <string name="statistics_range_today">Today</string>
     <string name="statistics_range_week">Week</string>

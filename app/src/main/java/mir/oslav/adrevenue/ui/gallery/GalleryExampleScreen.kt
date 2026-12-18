@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -63,9 +64,14 @@ private fun GalleryExampleScreenImpl(
             modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            GalleryHeader(title = stringResource(id = format.title), onBack = onBack)
+            GalleryHeader(
+                title = stringResource(id = format.title),
+                onBack = onBack,
+                backLabel = stringResource(id = R.string.gallery_back),
+            )
             BoxWithConstraints(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
                 val widthDp = maxWidth.value.toInt()
+                val showArt = maxWidth >= 340.dp * LocalDensity.current.fontScale
                 val inset = Modifier.padding(horizontal = 16.dp)
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(state = rememberScrollState())
@@ -74,7 +80,7 @@ private fun GalleryExampleScreenImpl(
                 ) {
                     if (variants.size > 1) {
                         VariantPicker(
-                            modifier = inset, variants = variants, current = selected,
+                            modifier = inset, variants = variants, current = selected, widthDp = widthDp,
                             onSelect = { selected = it },
                         )
                     }
@@ -83,11 +89,32 @@ private fun GalleryExampleScreenImpl(
                         horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlacementArt(modifier = Modifier.size(size = 82.dp), format = format, variant = selected)
+                        if (showArt) {
+                            PlacementArt(modifier = Modifier.size(size = 82.dp), format = format, variant = selected)
+                        }
                         Text(text = stringResource(id = selected.guidance), style = MaterialTheme.typography.bodyMedium)
                     }
-                    key(selected, widthDp) {
-                        TestAdPanel(variant = selected, widthDp = widthDp, prepare = prepare)
+                    if (selected.fitsWidth(widthDp = widthDp)) {
+                        key(selected, widthDp) {
+                            TestAdPanel(variant = selected, widthDp = widthDp, prepare = prepare)
+                        }
+                    } else {
+                        val banner = format == GalleryFormat.Banner
+                        Column(modifier = inset, verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
+                            Text(
+                                text = stringResource(R.string.gallery_too_wide, selected.fixedWidthDp, widthDp),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    selected = if (banner) GalleryVariant.Anchored else GalleryVariant.NativeSmall
+                                },
+                            ) {
+                                val action = if (banner) R.string.gallery_use_adaptive else R.string.gallery_use_small
+                                Text(text = stringResource(id = action))
+                            }
+                        }
                     }
                     if (format.usesGoogleSdkDirectly) {
                         Text(
@@ -113,6 +140,7 @@ private fun VariantPicker(
     modifier: Modifier = Modifier,
     variants: List<GalleryVariant>,
     current: GalleryVariant,
+    widthDp: Int,
     onSelect: (GalleryVariant) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(value = false) }
@@ -129,7 +157,18 @@ private fun VariantPicker(
             variants.forEach { variant ->
                 DropdownMenuItem(
                     modifier = Modifier.semantics { selected = variant == current },
-                    text = { Text(text = stringResource(id = variant.title)) },
+                    text = {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Text(text = stringResource(id = variant.title))
+                            if (!variant.fitsWidth(widthDp = widthDp)) {
+                                Text(
+                                    text = stringResource(id = R.string.gallery_code_only),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
                     onClick = {
                         expanded = false
                         onSelect(variant)
