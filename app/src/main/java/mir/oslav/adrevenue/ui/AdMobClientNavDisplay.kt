@@ -4,6 +4,8 @@ import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -254,6 +256,12 @@ private fun AdMobClientNavDisplay(
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
 ) {
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    // Switching tabs replaces the root. Keep the directional transitions for drill-downs.
+    val mainPane = remember {
+        ListDetailSceneStrategy.listPane() + NavDisplay.transitionSpec {
+            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+        }
+    }
     // Removing the navigation bar gives an outgoing list extra height. Measuring
     // it in that space would clamp its scroll offset before Navigation saves it.
     val viewport = remember { PrimaryViewport() }
@@ -354,7 +362,7 @@ private fun AdMobClientNavDisplay(
             }
 
             entry<Destination.Home>(
-                metadata = ListDetailSceneStrategy.listPane(),
+                metadata = mainPane,
             ) {
                 Box(viewport.modifier(backStack)) {
                     HomePane(
@@ -367,7 +375,7 @@ private fun AdMobClientNavDisplay(
             }
 
             entry<Destination.Statistics>(
-                metadata = ListDetailSceneStrategy.listPane(),
+                metadata = mainPane,
             ) {
                 val entry = Destination.Statistics.statisticsEntry(publisher) ?: return@entry
                 Box(viewport.modifier(backStack)) {
@@ -384,7 +392,7 @@ private fun AdMobClientNavDisplay(
             }
 
             entry<Destination.Account>(
-                metadata = ListDetailSceneStrategy.listPane(),
+                metadata = mainPane,
             ) {
                 AccountPane(onSignOut = onSignOut, onReconnect = { onRefreshClick(true) })
             }

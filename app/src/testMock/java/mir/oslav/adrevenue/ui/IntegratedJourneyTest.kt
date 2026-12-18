@@ -2,6 +2,7 @@ package mir.oslav.adrevenue.ui
 
 import android.os.Looper
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -135,19 +136,25 @@ class IntegratedJourneyTest {
         tag("stats-comparison").assertTextContains("Feb 26, 2026", substring = true).performClick()
         show("stats-breakdown").performClick()
         until { state.showBreakdown }
+        // Apps grouped under Other in the pie must still open their individual reports.
+        val smallest = state.contributions.last()
+        show("stats-app-${smallest.appId}").assertTextContains(smallest.label).assertHasClickAction()
         val contribution = show("stats-app-$tea").assertTextContains("−$1.59")
+        val accountMetrics = requireNotNull(state.metrics)
         val rowTop = contribution.getUnclippedBoundsInRoot().top
         contribution.performClick()
         awaitReport { appId == tea && period == week && comparison != null }
         tag("stats-total").assertTextContains("$7.92")
-        show("stats-metrics").performClick()
-        until { state.metrics?.available == true }
+        show("stats-chart")
+        show("stats-distribution")
+        show("metric-plot")
         show("metric-legend").assertTextContains("Ad requests", substring = true)
         val appMetrics = requireNotNull(state.metrics)
         check(appMetrics.buckets.size == 7)
         check(appMetrics.buckets.sumOf { it.values.getValue(ReportMetric.Earnings) } == 7_920_950.0)
         back()
-        awaitReport { appId == null && period == week && comparison != null && metrics == null }
+        awaitReport { appId == null && period == week && comparison != null }
+        check(state.metrics == accountMetrics)
         check(contribution.assertIsDisplayed().getUnclippedBoundsInRoot().top == rowTop)
         choose(StatisticsTimeRange.Year)
         check(state.trend?.days?.size == 71)

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +73,7 @@ class HomeViewModel @Inject constructor(
         selection,
         operationState,
         dayStart,
-    ) { snapshot, online, choice, operation, _ ->
+    ) { snapshot, online, choice, operation, publisherDayStart ->
         val account = snapshot.selectedAccount
         val period = choice.period(now = clock.now(), zone = account?.reportingTimeZone.orEmpty())
         val result = snapshot.homeReport(
@@ -84,10 +85,12 @@ class HomeViewModel @Inject constructor(
             isRefreshing = operation.isRefreshing,
             signingOut = operation.signingOut,
             clearFailed = operation.clearFailed,
+            visibilitySaveFailed = operation.visibilitySaveFailed,
             message = operation.message.forReport(snapshot.findStatisticsReport(period)),
             snapshot = snapshot,
             period = period,
             selection = choice,
+            publisherDayStart = publisherDayStart,
             currencyCode = result?.currencyCode ?: account?.currencyCode.orEmpty(),
             totalMicros = result?.totalMicros,
             refreshedAtEpochMillis = result?.refreshedAtEpochMillis,
@@ -132,6 +135,20 @@ class HomeViewModel @Inject constructor(
         refreshJob?.cancel()
         savedStateHandle["home.range"] = period
         operationState.value = HomeOperationState()
+    }
+
+    fun setHomeAppHidden(accountName: String, appId: String, hidden: Boolean) {
+        viewModelScope.launch {
+            val failed = try {
+                repository.setHomeAppHidden(accountName = accountName, appId = appId, hidden = hidden)
+                false
+            } catch (_: IOException) {
+                true
+            }
+            if (repository.snapshot.value.selectedAccountName == accountName) {
+                operationState.value = operationState.value.copy(visibilitySaveFailed = failed)
+            }
+        }
     }
 
     fun needsRefresh(state: HomeUiState): Boolean =
@@ -226,6 +243,7 @@ class HomeViewModel @Inject constructor(
 
 data class HomeUiState(
     val clearFailed: Boolean = false,
+    val visibilitySaveFailed: Boolean = false,
     val reconnectRequired: Boolean = false,
     val signingOut: Boolean = false,
     val isOnline: Boolean = true,
@@ -234,6 +252,7 @@ data class HomeUiState(
     val snapshot: CachedAdMobSnapshot = CachedAdMobSnapshot(),
     val selection: HomePeriod = HomePeriod.Today,
     val period: StatisticsPeriod = StatisticsPeriod(0, 0),
+    val publisherDayStart: Long = 0L,
     val totalMicros: Long? = null,
     val currencyCode: String = "",
     val refreshedAtEpochMillis: Long? = null,
@@ -244,6 +263,7 @@ data class HomeUiState(
     val report: CachedHomeReport? = null,
 ) {
     val selectedAccountName get() = snapshot.selectedAccountName
+    val hiddenAppIds get() = snapshot.hiddenHomeAppIds[selectedAccountName].orEmpty()
     val selectedAccount get() = snapshot.selectedAccount
     val shouldShowHome get() = snapshot.signedInUser != null && selectedAccount != null
 }
@@ -273,6 +293,7 @@ internal fun homeAppQualifiers(apps: List<AdMobApp>): Map<String, String> {
 
 private data class HomeOperationState(
     val clearFailed: Boolean = false,
+    val visibilitySaveFailed: Boolean = false,
     val signingOut: Boolean = false,
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,

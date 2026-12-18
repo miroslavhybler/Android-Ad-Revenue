@@ -66,11 +66,12 @@ class RevenueTrendTest {
             assertEquals(7, account.reportedDays)
             assertTrue(account.partial && account.mismatch)
             assertFalse(account.subtotal || account.missingMetric)
-            assertEquals(date(4), account.days.single { it.chartMicros == null }.dateEpochMillis)
+            assertEquals(summary.map { it.estimatedEarningsMicros }, account.days.map { it.chartMicros })
             val app = revenueTrend(week, detail, appId = "other", summaryRows = summary)
             assertEquals(delta, app.totalMicros)
             assertTrue(app.mismatch && app.subtotal)
-            assertNull(app.days.first().chartMicros)
+            assertEquals(delta, app.days.first().chartMicros)
+            assertEquals(1, app.days.count { it.chartMicros != null })
             val disputed = after.copy(report = detail)
             assertNull(compareWeeks(disputed, before, date(11)))
             assertNull(compareWeeks(disputed, before, date(11), appId = "selected"))
@@ -89,7 +90,7 @@ class RevenueTrendTest {
         val trend = revenueTrend(week.previousSevenDays(), altered, summaryRows = before.summaryRows)
         assertEquals(trend.totalMicros, trend.detailMicros)
         assertTrue(trend.mismatch)
-        assertEquals(2, trend.days.count { it.chartMicros == null })
+        assertEquals(7, trend.days.count { it.chartMicros != null })
         assertNull(compareWeeks(cache(week, current), before.copy(report = altered), date(11)))
         assertTrue(comparableAppChanges(cache(week, current), before.copy(report = altered), date(11)).isEmpty())
     }
@@ -119,7 +120,8 @@ class RevenueTrendTest {
         assertTrue(account.missingMetric && account.partial)
         assertFalse(account.mismatch || account.subtotal)
         assertEquals(7, account.reportedDays)
-        assertEquals(date(8), account.days.single { it.chartMicros == null }.dateEpochMillis)
+        assertEquals(12_000_000L, account.days.single { it.dateEpochMillis == date(8) }.chartMicros)
+        assertEquals(7, account.days.count { it.chartMicros != null })
         val other = revenueTrend(week, detail, appId = "other", summaryRows = totals)
         assertTrue(other.missingMetric && !other.empty)
         assertNull(other.totalMicros)
@@ -158,7 +160,8 @@ class RevenueTrendTest {
         assertTrue(trend.days.first().subtotal)
         assertEquals(28_000_000L, trend.days.last().earningsMicros)
         assertFalse(trend.days.last().subtotal)
-        assertEquals(5, trend.days.count { it.chartMicros != null })
+        assertEquals(date(4), trend.days.single { it.chartMicros == null }.dateEpochMillis)
+        assertEquals(28_000_000L, trend.days.last().chartMicros)
     }
 
     @Test

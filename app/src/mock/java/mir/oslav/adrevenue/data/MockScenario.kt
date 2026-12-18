@@ -80,6 +80,7 @@ class MockScenario private constructor(
     @Volatile var appCount = 5
     @Volatile var multiplePublishers = false
     @Volatile var detailDeltaMicros = 0L
+    @Volatile var detailDeltaFrequency = DetailDeltaFrequency.Once
     @Volatile var omitDay: Int? = null // Number of calendar days before today.
     @Volatile var omitRequestsDay: Int? = null // Calendar days before the fixed March 11 anchor.
     @Volatile var legacyRequests = false
@@ -102,4 +103,6 @@ class MockScenario private constructor(
     fun setOnline(online: Boolean) {
         _online.value = online
     }
+
+    enum class DetailDeltaFrequency { Once, Daily, Monthly }
 }

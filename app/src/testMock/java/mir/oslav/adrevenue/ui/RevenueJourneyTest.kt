@@ -6,9 +6,12 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -24,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.MockAdMobBackend
@@ -80,6 +84,53 @@ class RevenueJourneyTest {
     }
 
     private fun app(index: Int) = compose.onNodeWithTag("home-app-ca-app-pub-mock~$index")
+
+    @Test
+    fun periodChangeKeepsTodayAndItsRowsUntilTheWholeWeekArrives() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        scenario.beforeReport = {
+            started.complete(Unit)
+            resume.await()
+        }
+        try {
+            selectPeriod(HomePeriod.SevenDays)
+            until { started.isCompleted && home.uiState.value.isRefreshing }
+            check(home.uiState.value.run { selection == HomePeriod.SevenDays && !hasReport })
+            compose.onNodeWithContentDescription("Loading earnings for 7 full days").assertIsDisplayed()
+            compose.onNodeWithTag("home-period").assertTextContains("Today")
+            compose.onNodeWithTag("home-amount").assertTextContains("$8.34")
+            app(1).assertIsDisplayed().assertTextContains("$2.78")
+            compose.onNodeWithTag("home-refresh").assertIsNotEnabled()
+        } finally {
+            scenario.beforeReport = null
+            resume.complete(Unit)
+        }
+        until { home.uiState.value.run { selection == HomePeriod.SevenDays && hasReport && !isRefreshing } }
+        compose.onNodeWithTag("home-period-progress").assertDoesNotExist()
+        compose.onNodeWithTag("home-period").assertTextContains("7 full days")
+        compose.onNodeWithTag("home-amount").assertTextContains("$88.00")
+        app(1).assertIsDisplayed().assertTextContains("$29.33")
+        compose.onNodeWithTag("home-refresh").assertIsEnabled()
+    }
+
+    @Test
+    fun failedRangeChangeStopsProgressAndAllowsRetryWithoutMislabelingToday() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        scenario.fail = true
+        selectPeriod(HomePeriod.Yesterday)
+        until { home.uiState.value.run { selection == HomePeriod.Yesterday && message != null && !isRefreshing } }
+        compose.onNodeWithTag("home-period-progress").assertDoesNotExist()
+        compose.onNodeWithTag("home-period").assertTextContains("Yesterday")
+        compose.onNodeWithTag("home-amount").assertDoesNotExist()
+        compose.onNodeWithTag("home-app-" + home.uiState.value.apps.first().appId).assertTextContains("Unavailable")
+        scenario.fail = false
+        refreshHome(home)
+        compose.onNodeWithTag("home-amount").assertTextContains("$11.84")
+    }
 
     @Test
     fun tappingAnAppWhileItsRankChangesStillOpensThePressedApp() {
@@ -230,7 +281,7 @@ class RevenueJourneyTest {
             val history = stats.uiState.value
             check(history.refreshedAtEpochMillis == result.refreshedAtEpochMillis)
             check(history.trend?.totalMicros == estimate && history.comparison == null)
-            check(history.trend?.detailMicros == estimate + scenario.detailDeltaMicros)
+            check(history.trend.detailMicros == estimate + scenario.detailDeltaMicros)
             compose.onNodeWithText("app subtotal", substring = true).assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
             awaitHome()
@@ -252,10 +303,51 @@ class RevenueJourneyTest {
         scenario.detailDeltaMicros = 0L
         scenario.setOnline(true)
         until { stats.uiState.value.run { isOnline && !isLoading } }
-        compose.onNodeWithContentDescription("Refresh statistics").performClick()
-        until { stats.uiState.value.run { comparison != null && !isLoading } }
+        scenario.nowMillis += 60_000
+        compose.onNodeWithContentDescription("Refresh statistics").assertIsEnabled().performClick()
+        until {
+            stats.uiState.value.run { comparison != null && !isLoading && refreshedAtEpochMillis == scenario.now() }
+        }
         compose.onNodeWithContentDescription("Back").performClick()
         until { !home.uiState.value.partial && home.uiState.value.totalMicros == 88_000_000L }
+    }
+
+    @Test
+    fun duplicateAppsWithNoRevenueCanBeHiddenAndRestoredIndividually() {
+        val home = awaitHome()
+        val scenario = controls.scenario()
+        scenario.appCount = 6
+        scenario.empty = true
+        refreshHome(home)
+        val first = "ca-app-pub-mock~1"
+        val duplicate = "ca-app-pub-mock~6"
+        val manage = compose.onNodeWithTag("home-manage-apps")
+        fun choice(id: String) = compose.onNodeWithTag("home-show-$id").also {
+            compose.onNodeWithTag("home-app-choices").performScrollToNode(hasTestTag("home-show-$id"))
+            it.assertIsDisplayed().assertTextContains("Trail Notes").assertTextContains(id)
+        }
+        manage.assertIsDisplayed().performClick()
+        choice(first).assertIsOn()
+        choice(duplicate).assertIsOn().performClick()
+        until { home.uiState.value.hiddenAppIds == setOf(duplicate) }
+        choice(duplicate).assertIsOff()
+        choice(first).assertIsOn()
+        compose.onNodeWithText("Close").performClick()
+        manage.assertTextContains("1 hidden")
+        scenario.empty = false
+        refreshHome(home)
+        compose.onNodeWithTag("home-amount").assertTextContains("$8.34")
+        app(1).assertIsDisplayed().assertTextContains("Trail Notes")
+        val list = compose.onNodeWithTag("home-list")
+        list.performScrollToIndex(5)
+        app(6).assertDoesNotExist()
+        list.performScrollToIndex(0)
+        manage.performClick()
+        choice(duplicate).assertIsOff().performClick()
+        until { home.uiState.value.hiddenAppIds.isEmpty() }
+        compose.onNodeWithText("Close").performClick()
+        list.performScrollToNode(hasTestTag("home-app-$duplicate"))
+        app(6).assertIsDisplayed().assertHasClickAction()
     }
 
     @Test
@@ -321,7 +413,9 @@ class RevenueJourneyTest {
         val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
         until {
             stats.uiState.value.run {
-                appId == "ca-app-pub-mock~1" && period == week && report != null && !isLoading
+                // Home already cached the selected week. Wait for its comparison
+                // request to finish before tapping the manual refresh control.
+                appId == "ca-app-pub-mock~1" && period == week && comparison != null && !isLoading
             }
         }
         val scenario = controls.scenario()

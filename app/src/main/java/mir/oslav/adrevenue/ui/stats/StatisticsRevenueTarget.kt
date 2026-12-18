@@ -25,12 +25,15 @@ internal fun projectRevenueTarget(
     val displayedDays = statisticsPeriodDays(period = period)
     val fullPeriod = expandStatisticsPeriodForChart(timeRange = timeRange, period = period)
     val fullRangeDays = if (fullPeriod == period) displayedDays else statisticsPeriodDays(fullPeriod)
+    val fullTargetMicros = dailyTargetMicros * fullRangeDays
 
     return StatisticsTargetProjection(
         configuredAmountMicros = target.amountMicros,
         configuredRangeDays = target.rangeDays,
-        selectedRangeAmountMicros = dailyTargetMicros * fullRangeDays,
-        chartLineAmountMicros = dailyTargetMicros * displayedDays / barCount,
+        selectedRangeAmountMicros = fullTargetMicros,
+        // A year chart uses monthly bars. A month still in progress must not lower every month's goal.
+        chartLineAmountMicros = if (timeRange == StatisticsTimeRange.Year) fullTargetMicros / 12
+            else dailyTargetMicros * displayedDays / barCount,
     )
 }
 

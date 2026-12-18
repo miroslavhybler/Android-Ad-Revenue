@@ -6,6 +6,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.data.MockScenario
+import mir.oslav.adrevenue.data.MockScenario.DetailDeltaFrequency
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
@@ -142,10 +143,16 @@ object MockAdMobFixtures {
                         } else apps.indices.map { apps.size - it },
                     )
                     if (includeAppDimension) {
-                        detail.forEach { row ->
+                        val adjustFirstRow = when (scenario.detailDeltaFrequency) {
+                            DetailDeltaFrequency.Once -> isEmpty()
+                            DetailDeltaFrequency.Daily -> true
+                            DetailDeltaFrequency.Monthly -> day.get(Calendar.DAY_OF_MONTH) == 1
+                        }
+                        detail.forEachIndexed { indexInDay, row ->
                             val earnings = when {
                                 scenario.missingMetric && row.appId == apps.first().appId -> null
-                                isEmpty() -> requireNotNull(row.estimatedEarningsMicros) + scenario.detailDeltaMicros
+                                indexInDay == 0 && adjustFirstRow ->
+                                    requireNotNull(row.estimatedEarningsMicros) + scenario.detailDeltaMicros
                                 else -> row.estimatedEarningsMicros
                             }
                             add(row.copy(estimatedEarningsMicros = earnings).withEcpm())

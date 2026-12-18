@@ -103,6 +103,61 @@ class HomeRepositoryTest {
     }
 
     @Test
+    fun hiddenDuplicateSurvivesRefreshAndRestartWithoutChangingRevenue() = runBlocking {
+        scenario.appCount = 6
+        scenario.empty = true
+        refresh()
+        val original = repository.snapshot.value
+        val duplicate = original.apps.last()
+        assertEquals(original.apps.first().displayName, duplicate.displayName)
+        assertNull(original.homeReports.single().totalMicros)
+
+        repository.setHomeAppHidden(accountName = publisher.name, appId = duplicate.appId, hidden = true)
+        val hidden = mapOf(publisher.name to setOf(duplicate.appId))
+        assertEquals(original.copy(hiddenHomeAppIds = hidden), cache.read())
+
+        scenario.empty = false
+        refresh()
+        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+        restarted.restore()
+        val saved = restarted.snapshot.value
+        assertEquals(hidden, saved.hiddenHomeAppIds)
+        assertEquals(original.apps, saved.apps)
+        val home = requireNotNull(saved.homeReport(today, today))
+        assertEquals(original.apps, home.apps)
+        assertTrue(requireNotNull(home.amounts[duplicate.appId]) > 0L)
+        assertEquals(8_340_000L, home.totalMicros)
+        assertEquals(home.totalMicros, home.amounts.values.filterNotNull().sum())
+        assertEquals(home.totalMicros, saved.statisticsReports.single().report.totalEstimatedEarningsMicros)
+    }
+
+    @Test
+    fun homeVisibilityIsScopedToTheSelectedPublisherAndClearedOnSignOut() = runBlocking {
+        val firstId = repository.snapshot.value.apps.first().appId
+        repository.setHomeAppHidden(accountName = publisher.name, appId = firstId, hidden = true)
+        val other = MockAdMobFixtures.secondAccount
+        repository.selectAccount(accountName = other.name, accessToken = "synthetic")
+        val otherId = repository.snapshot.value.apps.first().appId
+        repository.setHomeAppHidden(accountName = other.name, appId = otherId, hidden = true)
+
+        // A delayed action from the previous publisher must not change either selection.
+        repository.setHomeAppHidden(accountName = publisher.name, appId = firstId, hidden = false)
+        assertEquals(
+            mapOf(publisher.name to setOf(firstId), other.name to setOf(otherId)),
+            cache.read().hiddenHomeAppIds,
+        )
+        repository.selectAccount(accountName = publisher.name, accessToken = "synthetic")
+        repository.setHomeAppHidden(accountName = publisher.name, appId = firstId, hidden = false)
+        val restored = cache.read().hiddenHomeAppIds
+        assertTrue(restored[publisher.name].isNullOrEmpty())
+        assertEquals(setOf(otherId), restored[other.name])
+
+        repository.signOut()
+        assertTrue(repository.snapshot.value.hiddenHomeAppIds.isEmpty())
+        assertTrue(cache.read().hiddenHomeAppIds.isEmpty())
+    }
+
+    @Test
     fun retiredAppRemainsInItsCachedPeriodAndStatisticsFallbackOnly() = runBlocking {
         val directory = repository.snapshot.value.apps.take(4)
         val retired = repository.snapshot.value.apps.last()

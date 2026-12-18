@@ -36,7 +36,7 @@ internal fun RevenueTrend.monthly(
             dateEpochMillis = dates.first,
             reported = !totals.empty,
             earningsMicros = totals.totalMicros,
-            partial = !closed || readings.any { it.chartMicros == null },
+            partial = !closed || totals.partial,
             impressions = totals.impressions.takeIf { closed },
             clicks = readings.completeCount { day -> day.clicks.takeIf { closed && day.reported } },
             matchRate = null,
@@ -45,6 +45,7 @@ internal fun RevenueTrend.monthly(
             missingMetric = totals.missingMetric,
             subtotal = totals.subtotal || (!closed && totals.totalMicros != null),
             adRequests = readings.completeCount { day -> day.adRequests.takeIf { closed && day.reported } },
+            hasCompleteEarnings = closed && readings.all { it.chartMicros != null },
         )
     }
     return RevenueTrend(days = months)
@@ -55,8 +56,10 @@ internal fun StatisticsChartBreakdown.monthly(period: StatisticsPeriod): Statist
         val dates = month.startDateEpochMillis..month.endDateEpochMillis
         val totals = mutableMapOf<String, Long>()
         val incomplete = mutableSetOf<String>()
+        var missing = false
         for (day in bars) {
             if (day.startDateEpochMillis !in dates) continue
+            if (day.earningsMicrosBySeries.isEmpty()) missing = true
             incomplete.addAll(day.incompleteSeries)
             for ((key, amount) in day.earningsMicrosBySeries) {
                 totals[key] = (totals[key] ?: 0L) + amount
@@ -67,6 +70,7 @@ internal fun StatisticsChartBreakdown.monthly(period: StatisticsPeriod): Statist
             endDateEpochMillis = dates.last,
             earningsMicrosBySeries = totals,
             incompleteSeries = incomplete,
+            hasMissingDays = missing,
         )
     }
     return copy(bars = monthlyBars)

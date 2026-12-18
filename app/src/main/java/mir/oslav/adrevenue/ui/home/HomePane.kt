@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,13 +32,16 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -60,12 +64,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -76,7 +84,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import mir.oslav.adrevenue.R
-import mir.oslav.adrevenue.ui.coverageMessage
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
@@ -84,6 +91,8 @@ import mir.oslav.adrevenue.ui.Destination
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
+import mir.oslav.adrevenue.ui.animateReportChange
+import mir.oslav.adrevenue.ui.coverageMessage
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
 import mir.oslav.adrevenue.ui.stats.formatStatisticsDate
 import mir.oslav.adrevenue.ui.stats.formatStatisticsMoney
@@ -116,6 +125,11 @@ fun HomePane(
             viewModel.selectPeriod(period)
         },
         onRefresh = { onRefreshClick(true) },
+        onAppHiddenChange = { appId, hidden ->
+            state.selectedAccountName?.let { publisher ->
+                viewModel.setHomeAppHidden(accountName = publisher, appId = appId, hidden = hidden)
+            }
+        },
         onNavigate = onNavigate,
     )
 }
@@ -126,26 +140,42 @@ private fun HomePaneImpl(
     listState: LazyListState,
     onPeriodSelected: (HomePeriod) -> Unit,
     onRefresh: () -> Unit,
+    onAppHiddenChange: (String, Boolean) -> Unit,
     onNavigate: (Destination) -> Unit,
 ) {
     var showInfo by rememberSaveable { mutableStateOf(false) }
-    // Keep the entire report together while a finger is down or the list is moving.
-    // Changing publisher or dates always discards the previous display immediately.
+    var manageApps by rememberSaveable(currentState.selectedAccountName) { mutableStateOf(false) }
+    // Keep amounts, labels and navigation on one report. A relative label such as
+    // Today expires at publisher midnight, even during a pending range change.
     var pointerDown by remember { mutableStateOf(false) }
-    val settled = remember(currentState.snapshot.signedInUser, currentState.selectedAccount, currentState.period) {
-        mutableStateOf(currentState)
+    var settled by remember(
+        currentState.snapshot.signedInUser,
+        currentState.selectedAccount,
+        currentState.publisherDayStart,
+    ) { mutableStateOf(currentState) }
+    // The requested period is emitted before the automatic refresh starts.
+    val waitingForPeriod = settled.hasReport && settled.selection != currentState.selection &&
+        !currentState.hasReport && currentState.isOnline && currentState.message == null &&
+        !currentState.signingOut && !currentState.reconnectRequired
+    val state = when {
+        waitingForPeriod -> settled.copy(isRefreshing = true)
+        pointerDown || listState.isScrollInProgress -> settled
+        else -> {
+            SideEffect { settled = currentState }
+            currentState
+        }
     }
-    val state = if (pointerDown || listState.isScrollInProgress) settled.value else {
-        SideEffect { settled.value = currentState }
-        currentState
-    }
-    val apps = state.apps
+    // Keep local choices live while the previous report is on screen during a refresh.
+    val hiddenIds = currentState.hiddenAppIds
+    val apps = remember(state.apps, hiddenIds) { state.apps.filterNot { it.appId in hiddenIds } }
+    val hiddenCount = state.apps.size - apps.size
     val qualifiers = remember(apps) { homeAppQualifiers(apps) }
+    val reportMotion = Modifier.animateReportChange(period = state.period)
 
     Scaffold { padding ->
         PullToRefreshBox(
             modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
-            isRefreshing = state.isRefreshing,
+            isRefreshing = state.isRefreshing && !waitingForPeriod,
             onRefresh = { if (state.isOnline && !state.isRefreshing) onRefresh() },
         ) {
             LazyColumn(
@@ -193,6 +223,7 @@ private fun HomePaneImpl(
                             }
                         }
                         EarningsSummary(
+                            modifier = reportMotion,
                             state = state,
                             onPeriodSelected = onPeriodSelected,
                             onDetails = { showInfo = true },
@@ -213,11 +244,30 @@ private fun HomePaneImpl(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(R.string.home_app_list),
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() },
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = stringResource(R.string.home_app_list),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                if (state.apps.isNotEmpty()) {
+                                    TextButton(
+                                        modifier = Modifier.testTag("home-manage-apps"),
+                                        onClick = { manageApps = true },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Tune,
+                                            contentDescription = stringResource(R.string.home_manage_apps),
+                                        )
+                                        if (hiddenCount > 0) {
+                                            Text(
+                                                text = pluralStringResource(R.plurals.home_hidden_count, hiddenCount, hiddenCount),
+                                                modifier = Modifier.padding(start = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             TextButton(
                                 modifier = Modifier.testTag("home-history"),
                                 onClick = {
@@ -237,7 +287,9 @@ private fun HomePaneImpl(
                                 )
                             }
                         }
-                        if (apps.isEmpty() && state.hasReport && !state.isRefreshing) {
+                        if (apps.isEmpty() && hiddenCount > 0) {
+                            Text(text = stringResource(R.string.home_all_hidden))
+                        } else if (apps.isEmpty() && state.hasReport) {
                             Text(text = stringResource(R.string.home_no_apps))
                         }
                     }
@@ -247,7 +299,7 @@ private fun HomePaneImpl(
                     val title = if (qualifier != null) {
                         stringResource(R.string.home_distinct_app, app.displayName, qualifier)
                     } else app.displayName
-                    // Only move the keyed app. Amounts and dates switch together with no crossfade.
+                    // Reorder keyed rows independently of the synchronized period animation.
                     Column(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
@@ -256,6 +308,7 @@ private fun HomePaneImpl(
                         ).background(MaterialTheme.colorScheme.background),
                     ) {
                         RevenueRow(
+                            modifier = reportMotion,
                             app = app,
                             qualifier = qualifier,
                             iconUrl = state.snapshot.appIconUrls[app.appId],
@@ -292,9 +345,28 @@ private fun HomePaneImpl(
                     }
                 }
             }
+            if (waitingForPeriod) {
+                val description = stringResource(
+                    R.string.home_loading_period,
+                    stringResource(currentState.selection.label()),
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().testTag("home-period-progress")
+                        .semantics { contentDescription = description },
+                )
+            }
         }
     }
 
+    if (manageApps) {
+        HomeAppVisibilityDialog(
+            apps = state.apps,
+            hiddenIds = hiddenIds,
+            saveFailed = currentState.visibilitySaveFailed,
+            onAppHiddenChange = onAppHiddenChange,
+            onDismiss = { manageApps = false },
+        )
+    }
     if (showInfo) {
         ReportDetails(
             state = state,
@@ -304,6 +376,73 @@ private fun HomePaneImpl(
                 onNavigate(Destination.Account)
             },
         )
+    }
+}
+
+@Composable
+private fun HomeAppVisibilityDialog(
+    modifier: Modifier = Modifier,
+    apps: List<AdMobApp>,
+    hiddenIds: Set<String>,
+    saveFailed: Boolean,
+    onAppHiddenChange: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // Keep same-name entries together even when their earnings and ranks change.
+    val directory = remember(apps) {
+        apps.sortedWith(compareBy<AdMobApp> { it.displayName.trim().lowercase() }.thenBy { it.appId })
+    }
+    AlertDialog(
+        modifier = modifier,
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.home_visible_apps)) },
+        text = {
+            LazyColumn(modifier = Modifier.fillMaxWidth().testTag("home-app-choices")) {
+                item {
+                    Text(
+                        text = stringResource(R.string.home_visibility_info),
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                items(items = directory, key = { it.appId }) { app ->
+                    val visible = app.appId !in hiddenIds
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("home-show-" + app.appId)
+                            .toggleable(value = visible, role = Role.Checkbox) { show ->
+                                onAppHiddenChange(app.appId, !show)
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = app.displayName, style = MaterialTheme.typography.titleSmall)
+                            if (app.appId != app.displayName) AppIdentifier(appId = app.appId)
+                        }
+                        Checkbox(checked = visible, onCheckedChange = null)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (saveFailed) {
+                Text(text = stringResource(R.string.home_visibility_failed), color = MaterialTheme.colorScheme.error)
+            }
+            TextButton(onClick = onDismiss) { Text(text = stringResource(R.string.home_close)) }
+        },
+    )
+}
+
+@Composable
+private fun AppIdentifier(modifier: Modifier = Modifier, appId: String) {
+    val split = appId.indexOf('~')
+    val style = MaterialTheme.typography.bodySmall
+    // Let the app-specific part wrap as one unit. Expose the intact ID to accessibility.
+    FlowRow(modifier = modifier.clearAndSetSemantics { text = AnnotatedString(appId) }) {
+        if (split > 0) Text(text = appId.take(split), style = style)
+        Text(text = appId.drop(split.coerceAtLeast(0)), style = style, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -354,8 +493,8 @@ private fun EarningsSummary(
                 Text(
                     text = stringResource(
                         when {
-                            state.isRefreshing -> R.string.home_waiting
                             state.hasReport -> R.string.home_no_data
+                            state.isRefreshing -> R.string.home_waiting
                             else -> R.string.home_not_loaded
                         },
                     ),
@@ -489,6 +628,7 @@ private fun HomeStatus(modifier: Modifier = Modifier, state: HomeUiState) {
                     expectedDays = report.expectedDays,
                     missingMetric = report.missingMetric,
                     mismatch = report.mismatch,
+                    totalMicros = report.totalMicros,
                     detailMicros = report.detailMicros,
                     currencyCode = state.currencyCode,
                 ),
@@ -523,7 +663,9 @@ private fun RevenueRow(
         AppIcon(app = app, iconUrl = iconUrl)
         Column(modifier = Modifier.weight(1f)) {
             Text(text = app.displayName, style = typography.titleMedium)
-            if (qualifier != null) {
+            if (qualifier == app.appId) {
+                AppIdentifier(appId = app.appId)
+            } else if (qualifier != null) {
                 Text(text = qualifier, style = typography.bodySmall, color = colors.onSurfaceVariant)
             }
             if (stack) Text(text = amount, style = typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -643,6 +785,7 @@ private fun HomePanePreview() {
             onNavigate = {},
             onPeriodSelected = {},
             onRefresh = {},
+            onAppHiddenChange = { _, _ -> },
         )
     }
 }

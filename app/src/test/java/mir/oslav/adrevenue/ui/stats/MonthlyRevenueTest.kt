@@ -112,7 +112,7 @@ class MonthlyRevenueTest {
     }
 
     @Test
-    fun missingMonth_zeroMonthAndIncompleteDayHaveDistinctResults() {
+    fun missingMonth_zeroMonthAndDisputedBreakdownHaveDistinctResults() {
         val data = RevenueTrend(
             days = daily.days.map { day ->
                 when (day.dateEpochMillis) {
@@ -133,8 +133,9 @@ class MonthlyRevenueTest {
         assertEquals(0L, months.days[2].chartMicros)
         assertEquals(30_000_000L, months.days[3].earningsMicros)
         assertTrue(months.days[3].mismatch)
-        assertNull(months.days[3].chartMicros)
-        assertEquals(10, months.days.count { it.chartMicros != null })
+        assertTrue(months.days[3].partial)
+        assertEquals(30_000_000L, months.days[3].chartMicros)
+        assertEquals(11, months.days.count { it.chartMicros != null })
     }
 
     @Test
@@ -191,6 +192,16 @@ class MonthlyRevenueTest {
         assertEquals(mapOf("a" to 11_600_000L, "b" to 17_400_000L), months.bars[1].earningsMicrosBySeries)
         assertEquals(366, breakdown.bars.size)
         assertTrue(breakdown.bars.all { it.startDateEpochMillis == it.endDateEpochMillis })
+
+        val sparse = breakdown.copy(
+            bars = breakdown.bars.map { bar ->
+                if (bar.startDateEpochMillis == date(2, 3)) bar.copy(earningsMicrosBySeries = emptyMap()) else bar
+            },
+        )
+        val chart = dayBars(daily.monthly(year, nextYear), sparse.monthly(year))
+        assertEquals(12, chart.count { it?.stacked == true })
+        assertEquals(28_000_000L, chart[1]?.total)
+        assertEquals(chart[1], chart.single { it?.subtotal == true })
     }
 
     private fun date(month: Int, day: Int = 1): Long = GregorianCalendar(TimeZone.getTimeZone(zone)).apply {

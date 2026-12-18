@@ -21,22 +21,24 @@ data class RevenueDay(
     val missingMetric: Boolean = false,
     val subtotal: Boolean = partial,
     val adRequests: Long? = null,
+    // A complete reading from the selected source can coexist with a disputed breakdown.
+    val hasCompleteEarnings: Boolean = !partial,
 ) {
-    // Keep an unreliable reading in history without drawing a false dip.
-    val chartMicros: Long? = earningsMicros.takeUnless { partial }
+    val chartMicros: Long? = earningsMicros.takeIf { reported && hasCompleteEarnings }
     val ecpmMicros: Double? = ecpm(chartMicros, impressions)
 }
 
 data class RevenueTrend(val days: List<RevenueDay>) {
     val reportedDays: Int = days.count { it.reported }
     val empty: Boolean = reportedDays == 0
+    val hasDailyChart: Boolean = days.size > 1 && days.any { it.reported && it.earningsMicros != null }
     val mismatch: Boolean = days.any { it.mismatch }
     val missingMetric: Boolean = days.any { it.missingMetric }
     val totalMicros: Long? = days.knownSum { it.earningsMicros }
     val detailMicros: Long? = days.knownSum { it.detailMicros }
     // A complete account estimate may still have a conflicting breakdown.
     val subtotal: Boolean = totalMicros != null && days.any { it.subtotal || it.earningsMicros == null }
-    val partial: Boolean = !empty && (subtotal || days.any { it.chartMicros == null })
+    val partial: Boolean = !empty && (subtotal || days.any { it.partial || it.chartMicros == null })
     val averageMicros = days.mapNotNull { it.chartMicros }.takeIf { it.isNotEmpty() }?.average()
     val impressions: Long? = days.completeCount { day -> day.impressions.takeIf { day.reported } }
     val ecpmMicros: Double? = ecpm(totalMicros.takeUnless { partial }, impressions)
@@ -99,6 +101,7 @@ internal fun revenueTrend(
             missingMetric = missing,
             subtotal = if (account) day.subtotal else partial && amount != null,
             adRequests = rows.completeCount { it.adRequests },
+            hasCompleteEarnings = rows.isNotEmpty() && rows.all { it.estimatedEarningsMicros != null },
         )
     }
     return RevenueTrend(days = days)

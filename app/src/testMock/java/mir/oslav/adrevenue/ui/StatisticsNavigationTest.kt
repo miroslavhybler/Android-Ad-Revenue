@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CompletableDeferred
 import mir.oslav.adrevenue.di.MockEntryPoint
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.stats.StatisticsBreakdownDimension
@@ -104,6 +105,57 @@ class StatisticsNavigationTest {
         compose.waitForIdle()
     }
 
+    @Test
+    fun uncachedRangeRetainsTheDatedChartUntilReplacement() {
+        openStatistics()
+        val week = requireNotNull(state.trend)
+        val oldDates = dates.fetchSemanticsNode().config[SemanticsProperties.Text]
+        val progress = compose.onNodeWithTag("stats-loading")
+        val chart = compose.onNodeWithTag("stats-chart")
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        scenario.beforeReport = {
+            started.complete(Unit)
+            resume.await()
+        }
+        try {
+            picker.performClick()
+            compose.onNodeWithTag("stats-period-Month").performClick()
+            until { started.isCompleted && state.isLoading && state.trend == null }
+            progress.assertIsDisplayed().assert(hasContentDescription("Mar 1, 2026", substring = true))
+            check(dates.fetchSemanticsNode().config[SemanticsProperties.Text] == oldDates)
+            total.assertTextContains("$88.00")
+            chart.assertIsDisplayed()
+        } finally {
+            scenario.beforeReport = null
+            resume.complete(Unit)
+        }
+        until { !state.isLoading && state.trend != null && state.timeRange == StatisticsTimeRange.Month }
+        progress.assertDoesNotExist()
+        check(dates.fetchSemanticsNode().config[SemanticsProperties.Text] != oldDates)
+        val amount = requireNotNull(state.trend?.totalMicros)
+        check(amount != week.totalMicros)
+        total.assertTextContains(formatStatisticsMoney(amount, state.currencyCode))
+        chart.assertIsDisplayed()
+    }
+
+    @Test
+    fun failedRangeChangeStopsShowingThePreviousChartAndCanRetry() {
+        openStatistics()
+        choose(StatisticsTimeRange.Month)
+        scenario.fail = true
+        previous.performClick()
+        until { state.periodOffset == -1 && state.message != null && !state.isLoading }
+        compose.onNodeWithTag("stats-loading").assertDoesNotExist()
+        total.assertDoesNotExist()
+        compose.onNodeWithTag("stats-chart").assertDoesNotExist()
+        scenario.fail = false
+        compose.onNodeWithContentDescription("Refresh statistics").performClick()
+        until { state.trend?.days?.size == 28 && !state.isLoading }
+        total.assertIsDisplayed()
+        compose.onNodeWithTag("stats-chart").assertIsDisplayed()
+    }
+
     private fun checkPinned() {
         val viewport = list.getUnclippedBoundsInRoot()
         for (control in listOf(picker, previous, next)) {
@@ -157,7 +209,7 @@ class StatisticsNavigationTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wrappingControlsAndYearKeepTheModeSwitchAnchored() {
+    fun largeTextAndYearKeepTheMetricsHeadingAnchored() {
         org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
         compose.activityRule.scenario.recreate()
         openStatistics()
@@ -167,14 +219,17 @@ class StatisticsNavigationTest {
                 previous.performClick()
                 until { state.periodOffset == -1 && !state.isLoading && state.monthlyTrend?.days?.size == 12 }
             }
+            list.performScrollToNode(hasTestTag("stats-metrics"))
             val mode = compose.onNodeWithTag("stats-metrics").performScrollTo()
             val before = mode.getUnclippedBoundsInRoot()
             mode.assertIsDisplayed().performClick()
-            until { state.metrics?.available == true }
+            compose.waitForIdle()
+            check(mode.fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Collapsed")
             val after = mode.assertIsDisplayed().getUnclippedBoundsInRoot()
             check(before.top == after.top && before.left == after.left)
             mode.performClick()
-            until { state.metrics == null }
+            compose.waitForIdle()
+            check(mode.fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Expanded")
             check(mode.getUnclippedBoundsInRoot() == before)
         }
     }
@@ -206,6 +261,9 @@ class StatisticsNavigationTest {
         check(state.showBreakdown)
         check(control == breakdown.getUnclippedBoundsInRoot())
 
+        compose.onNodeWithTag("stats-target-progress").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("stats-metrics"))
+        mode.performScrollTo()
         // Deliver the keyboard-mode notification that an actual DPAD produces.
         compose.runOnIdle {
             org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
@@ -217,17 +275,25 @@ class StatisticsNavigationTest {
         mode.performSemanticsAction(SemanticsActions.RequestFocus)
         mode.assertIsFocused()
         val bounds = mode.getUnclippedBoundsInRoot()
+        val toggleMetrics = requireNotNull(mode.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { repeat(2) { check(toggleMetrics()) } }
+        compose.waitForIdle()
+        check(mode.fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Expanded")
         mode.performKeyInput { pressKey(Key.Enter) }
-        until { state.metrics?.available == true }
+        compose.waitForIdle()
         mode.assertIsFocused()
-        compose.onNodeWithTag("stats-target-progress").assertIsDisplayed()
-        compose.onNodeWithTag("stats-chart").assertDoesNotExist()
+        check(mode.fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Collapsed")
+        compose.onNodeWithTag("metric-plot").assertDoesNotExist()
+        check(state.chartBreakdown != null && state.targetDifferenceMicros == 18_000_000L)
         val alternate = mode.getUnclippedBoundsInRoot()
         check(alternate.top == bounds.top && alternate.left == bounds.left)
         mode.performKeyInput { pressKey(Key.Enter) }
-        until { state.metrics == null }
+        compose.waitForIdle()
         mode.assertIsFocused()
+        check(mode.fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Expanded")
         check(state.showBreakdown && bounds == mode.getUnclippedBoundsInRoot())
+        list.performScrollToIndex(0)
+        compose.waitForIdle()
         check(chart.getUnclippedBoundsInRoot() == start)
         total.assertTextContains("$88.00")
     }

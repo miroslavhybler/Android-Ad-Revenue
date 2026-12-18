@@ -51,6 +51,9 @@ class MetricComparisonTest {
 
     @Test
     fun missingDateAndMissingRequestsLeaveDifferentGaps() {
+        val trailing = compare(sample.dropLast(2))
+        assertEquals(4, trailing.latestIndex)
+        assertTrue(trailing.buckets.takeLast(2).all { it.values.isEmpty() })
         val missing = compare(sample.filterNot { it.dateEpochMillis == date(8) })
         assertEquals(7, missing.buckets.size)
         assertEquals(date(8), missing.buckets[4].date)

@@ -11,6 +11,7 @@ internal fun coverageMessage(
     expectedDays: Int,
     missingMetric: Boolean,
     mismatch: Boolean,
+    totalMicros: Long?,
     detailMicros: Long?,
     currencyCode: String,
 ): String {
@@ -20,8 +21,10 @@ internal fun coverageMessage(
         else -> null
     }
     if (!mismatch) return coverage ?: stringResource(R.string.home_partial)
-    val warning = if (detailMicros != null) {
-        stringResource(R.string.report_detail_subtotal, formatStatisticsMoney(detailMicros, currencyCode))
+    // When the two rounded amounts look identical, a second number is confusing.
+    val detail = detailMicros?.let { formatStatisticsMoney(it, currencyCode) }
+    val warning = if (detail != null && detail != totalMicros?.let { formatStatisticsMoney(it, currencyCode) }) {
+        stringResource(R.string.report_detail_subtotal, detail)
     } else stringResource(R.string.report_disagreement)
     return stringResource(R.string.report_status, coverage ?: stringResource(R.string.report_partial), warning)
 }

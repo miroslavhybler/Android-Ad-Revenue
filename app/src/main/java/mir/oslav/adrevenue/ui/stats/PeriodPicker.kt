@@ -4,6 +4,10 @@ import android.icu.text.DateIntervalFormat
 import android.icu.util.DateInterval
 import android.icu.util.TimeZone
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,8 +45,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import java.util.Locale
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.animateReportChange
 
 private enum class PeriodPart { Picker, Dates, Arrows }
 
@@ -60,6 +66,12 @@ internal fun PeriodPicker(
     val shortDate = remember(state.period, locale) { state.period.compactDateLabel(locale) }
     val dateStyle = MaterialTheme.typography.bodyMedium
     val measurer = rememberTextMeasurer()
+    val dateMotion = Modifier.animateReportChange(state.period)
+    val collapse by animateFloatAsState(
+        targetValue = if (compact) 1f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = LinearEasing),
+        label = "Period toolbar",
+    )
 
     // Measure both controls before choosing the date text. The same three slots remain composed
     // as the list moves, keeping the menu anchor and accessibility focus in place.
@@ -95,28 +107,50 @@ internal fun PeriodPicker(
         val picker = menu.measure(loose.copy(maxWidth = (loose.maxWidth - arrows.width).coerceAtLeast(0)))
 
         val middleWidth = loose.maxWidth - picker.width - arrows.width
-        val inline = compact && measurer.measure(
+        val fits = measurer.measure(
             text = shortDate,
             style = dateStyle,
             softWrap = false,
         ).size.width + 12.dp.roundToPx() <= middleWidth
-        val date = subcompose(PeriodPart.Dates) {
-            val tag = Modifier.testTag("stats-report-dates")
+
+        // Crossfade before closing the second row, so the full date never clips or moves
+        // across a button. Reversing the scroll opens space before revealing it again.
+        val progress = if (fits) collapse else 0f
+        val fade = FastOutSlowInEasing.transform((progress * 2f).coerceAtMost(1f))
+        val shrink = FastOutSlowInEasing.transform((progress * 2f - 1f).coerceAtLeast(0f))
+        val inline = fade >= 0.5f
+        val dates = subcompose(PeriodPart.Dates) {
+            val tag = dateMotion.testTag("stats-report-dates")
             Text(
                 text = if (inline) shortDate else fullDate,
                 modifier = if (inline) tag.clearAndSetSemantics { contentDescription = fullDate } else tag,
                 style = dateStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }.single().measure(loose)
-        val rowHeight = maxOf(picker.height, arrows.height, if (inline) date.height else 0)
-        val height = rowHeight + if (inline) 0 else date.height
+            // Only the first text owns the date's semantics and focus throughout the transition.
+            if (progress > 0f && progress < 1f) {
+                Text(
+                    text = if (inline) fullDate else shortDate,
+                    modifier = dateMotion.clearAndSetSemantics {},
+                    style = dateStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }.map { it.measure(loose) }
+        val below = if (inline) dates.getOrNull(1) else dates.first()
+        val between = if (inline) dates.first() else dates.getOrNull(1)
+        val rowHeight = maxOf(picker.height, arrows.height, between?.height ?: 0)
+        val height = rowHeight + lerp(below?.height ?: 0, 0, shrink)
         layout(width = constraints.maxWidth, height = height) {
             picker.placeRelative(0, (rowHeight - picker.height) / 2)
-            if (inline) {
-                date.placeRelative(picker.width + (middleWidth - date.width) / 2, (rowHeight - date.height) / 2)
-            } else {
-                date.placeRelative(0, rowHeight)
+            if (below != null && fade < 1f) {
+                below.placeRelativeWithLayer(0, rowHeight) { alpha = 1f - fade }
+            }
+            if (between != null && fade > 0f) {
+                between.placeRelativeWithLayer(
+                    x = picker.width + (middleWidth - between.width) / 2,
+                    y = (rowHeight - between.height) / 2,
+                ) { alpha = fade }
             }
             arrows.placeRelative(constraints.maxWidth - arrows.width, (rowHeight - arrows.height) / 2)
         }
@@ -138,7 +172,7 @@ private fun RangeMenu(
             contentPadding = PaddingValues(8.dp),
         ) {
             RangeTitle(
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).animateReportChange(state.period),
                 range = state.timeRange,
                 offset = state.periodOffset,
             )

@@ -76,12 +76,14 @@ import mir.oslav.adrevenue.core.adMobReportTimeZone
 
 @Composable
 internal fun MetricChart(
+    modifier: Modifier = Modifier,
     model: MetricComparison,
+    selectedDate: Long?,
+    onDateSelected: (Long) -> Unit,
     period: StatisticsPeriod,
     currency: String,
     monthly: Boolean,
     onCountChanged: (ReportMetric) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val reference = model.reference ?: return
     if (!model.available) return
@@ -91,14 +93,13 @@ internal fun MetricChart(
         val pattern = DateFormat.getBestDateTimePattern(locale, if (monthly) "yMMMM" else "yMMMd")
         SimpleDateFormat(pattern, locale).apply { timeZone = adMobReportTimeZone(zone) }
     }
-    var cursor by rememberSaveable(period, monthly) { mutableStateOf<Long?>(null) }
-    val index = model.buckets.indexOfFirst { it.date == cursor }.takeIf { it >= 0 } ?: model.latestIndex
+    val index = model.buckets.indexOfFirst { it.date == selectedDate }.takeIf { it >= 0 } ?: model.latestIndex
     val selected = model.buckets[index]
     val palette = statisticsChartColors(MaterialTheme.colorScheme.surface)
     val integers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val unavailable = ReportMetric.entries.filter { it !in model.metrics && it !in model.availableCounts }
     fun select(position: Int) {
-        cursor = model.buckets[position].date
+        onDateSelected(model.buckets[position].date)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {

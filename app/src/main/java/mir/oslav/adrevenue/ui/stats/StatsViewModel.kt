@@ -95,7 +95,9 @@ class StatsViewModel @Inject constructor(
         val bySeries = rows.groupBy { it.breakdownKey(dimension) }
         val contributions = breakdown.series.mapIndexed { index, series ->
             val seriesRows = bySeries.getValue(series.key)
-            val appId = seriesRows.first().appId.takeIf { dimension == StatisticsBreakdownDimension.App }
+            val appId = seriesRows.first().appId?.takeIf {
+                dimension == StatisticsBreakdownDimension.App && it.isNotBlank()
+            }
             StatisticsContribution(
                 key = "$dimension:${series.key}",
                 appId = appId,
@@ -115,7 +117,7 @@ class StatsViewModel @Inject constructor(
         val monthly = if (selectedPeriod.timeRange == StatisticsTimeRange.Year) {
             trend?.monthly(period, cachedReport.refreshedAtEpochMillis)
         } else null
-        val metrics = if (selectedPeriod.compareMetrics && trend != null) {
+        val metrics = if (trend != null && !trend.empty) {
             metricComparison(
                 trend = monthly ?: trend,
                 period = period,
@@ -125,7 +127,6 @@ class StatsViewModel @Inject constructor(
                 preferredReference = selectedPeriod.preferredReference,
             )
         } else null
-        val lines = metrics?.available == true
         val previous = if (selectedPeriod.compareWeek && operation.comparedPeriod == period && online && message == null) {
             reports.findStatisticsReport(period.previousSevenDays())?.takeUnless { it.refreshFailed }
         } else null
@@ -144,6 +145,9 @@ class StatsViewModel @Inject constructor(
             timeRange = selectedPeriod.timeRange,
             periodOffset = selectedPeriod.periodOffset,
             period = period,
+            publisherDayStart = calculateStatisticsPeriod(
+                StatisticsTimeRange.Today, 0, selectedPeriod.anchorEpochMillis, period.reportingTimeZone,
+            ).startDateEpochMillis,
             showTrend = selectedPeriod.showTrend,
             showBreakdown = selectedPeriod.showBreakdown,
             breakdownDimension = selectedPeriod.breakdownDimension,
@@ -161,7 +165,7 @@ class StatsViewModel @Inject constructor(
             comparison = comparison,
             refreshedAtEpochMillis = cachedReport?.refreshedAtEpochMillis,
             dailyBreakdown = breakdown,
-            chartBreakdown = breakdown.takeIf { !lines && selectedPeriod.showBreakdown && rows.isNotEmpty() },
+            chartBreakdown = breakdown.takeIf { selectedPeriod.showBreakdown && rows.isNotEmpty() },
             contributions = contributions.map { row ->
                 val appId = row.appId
                 if (appId == null || comparison == null && changes.isEmpty()) row else row.copy(
@@ -353,7 +357,6 @@ class StatsViewModel @Inject constructor(
         selection.update {
             it.copy(
                 timeRange = timeRange,
-                compareMetrics = false,
                 preferredReference = null,
                 pinnedPeriod = null,
                 relativeOffset = 0,
@@ -380,16 +383,12 @@ class StatsViewModel @Inject constructor(
         }
     }
 
-    fun toggleMetrics() {
-        selection.update { it.copy(compareMetrics = !it.compareMetrics) }
-    }
-
     fun selectCountMetric(metric: ReportMetric) {
         if (metric != ReportMetric.Requests && metric != ReportMetric.Impressions) return
         val state = uiState.value
         selection.update { selected ->
-            if (selected.entry != state.entry || !selected.compareMetrics) selected
-            else selected.copy(countMetric = metric, preferredReference = state.metrics?.reference)
+            if (selected.entry != state.entry || state.metrics == null) selected
+            else selected.copy(countMetric = metric, preferredReference = state.metrics.reference)
         }
     }
 
@@ -476,24 +475,21 @@ class StatsViewModel @Inject constructor(
         val accessToken = checkNotNull(value = request.accessToken)
         val force = request.refreshGeneration != handledRefresh
         handledRefresh = request.refreshGeneration
-        operationState.update {
-            it.copy(
-                isLoading = true,
-                isAuthorizing = false,
-                needsAuthorization = false,
-                savedWeeks = repository.snapshot.value.takeIf { saved ->
-                    request.compare && it.comparedPeriod == request.period &&
-                        saved.selectedAccountName == request.accountName
-                },
-                comparedPeriod = it.comparedPeriod.takeIf { compared -> compared == request.period },
-                message = null,
-            )
-        }
+        val comparedPeriod = operationState.value.comparedPeriod?.takeIf { it == request.period }
+        val loading = StatisticsOperationState(
+            isLoading = true,
+            savedWeeks = repository.snapshot.value.takeIf { saved ->
+                request.compare && comparedPeriod != null && saved.selectedAccountName == accountName
+            },
+            comparedPeriod = comparedPeriod,
+        )
 
         suspend fun load(period: StatisticsPeriod) = withContext(Dispatchers.IO) {
             val snapshot = repository.snapshot.value
             val cached = snapshot.resolveReport(period, request.sourceYear)
             if (!force && cached?.isFresh(clock.now()) == true) return@withContext
+            // A cache hit must not flash the loader or briefly disable manual refresh.
+            operationState.value = loading
             repository.refreshStatisticsReport(
                 accessToken = accessToken,
                 accountName = accountName,
@@ -555,6 +551,7 @@ data class StatsUiState(
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
     val periodOffset: Int = 0,
     val period: StatisticsPeriod,
+    val publisherDayStart: Long = 0L,
     val showTrend: Boolean = false,
     val showBreakdown: Boolean = false,
     val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,
@@ -603,7 +600,6 @@ internal data class StatisticsSelection(
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
     val relativeOffset: Int = 0,
     val anchorEpochMillis: Long,
-    val compareMetrics: Boolean = false,
     val countMetric: ReportMetric = ReportMetric.Requests,
     val preferredReference: Long? = null,
     val pinnedPeriod: StatisticsPeriod? = null,

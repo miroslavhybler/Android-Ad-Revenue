@@ -20,6 +20,8 @@ data class CachedAdMobSnapshot constructor(
     val statisticsReports: List<CachedStatisticsReport> = emptyList(),
     val revenueTargets: List<CachedRevenueTarget> = emptyList(),
     val homeReports: List<CachedHomeReport> = emptyList(),
+    // A local display preference, keyed by publisher. Reports always retain every app.
+    val hiddenHomeAppIds: Map<String, Set<String>> = emptyMap(),
 ) {
     val selectedAccount: AdMobAccount?
         get() = accounts.firstOrNull { it.name == selectedAccountName }

@@ -271,6 +271,7 @@ class AdMobRepository @Inject constructor(
                 refreshedAtEpochMillis = current.refreshedAtEpochMillis.takeIf { sameScope },
                 statisticsReports = current.statisticsReports.filter { it.accountName in compatible },
                 homeReports = current.homeReports.filter { it.accountName in compatible },
+                hiddenHomeAppIds = current.hiddenHomeAppIds.filterKeys { name -> accounts.any { it.name == name } },
                 revenueTargets = current.revenueTargets.filter { target ->
                     val old = current.accounts.firstOrNull { it.name == target.accountName }
                     accounts.any { it.name == target.accountName && it.currencyCode == old?.currencyCode }
@@ -282,6 +283,17 @@ class AdMobRepository @Inject constructor(
             reportRequests.clear()
             error("Publisher settings changed.")
         }
+    }
+
+    suspend fun setHomeAppHidden(accountName: String, appId: String, hidden: Boolean) = writes.withLock {
+        val current = _snapshot.value
+        if (current.selectedAccountName != accountName || appId.isBlank()) return@withLock
+        val byPublisher = current.hiddenHomeAppIds
+        val previous = byPublisher[accountName].orEmpty()
+        if ((appId in previous) == hidden) return@withLock
+        val updated = if (hidden) previous + appId else previous - appId
+        val preferences = if (updated.isEmpty()) byPublisher - accountName else byPublisher + (accountName to updated)
+        savePersistent(current.copy(hiddenHomeAppIds = preferences))
     }
 
     suspend fun saveAppIconUrl(appId: String, url: String) = writes.withLock {

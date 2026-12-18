@@ -55,6 +55,7 @@ data class StatisticsStackedChartBar(
     val endDateEpochMillis: Long,
     val earningsMicrosBySeries: Map<String, Long>,
     val incompleteSeries: Set<String> = emptySet(),
+    val hasMissingDays: Boolean = false,
 )
 
 /** Complete data needed to render an app or ad-format stacked chart. */
@@ -233,7 +234,8 @@ internal fun buildStatisticsChartBreakdown(
         )
     }.sortedWith(
         compareByDescending<StatisticsChartSeries> { item -> item.estimatedEarningsMicros }
-            .thenBy { item -> item.label },
+            .thenBy { item -> item.label }
+            .thenBy { item -> item.key },
     )
 
     val daily = timeRange in listOf(

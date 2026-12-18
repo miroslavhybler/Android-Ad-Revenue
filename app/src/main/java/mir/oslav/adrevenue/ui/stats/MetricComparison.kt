@@ -78,7 +78,8 @@ internal fun metricComparison(
         metrics = metrics,
         reference = reference?.date,
         countMetric = if (alternate in metrics) alternate else count,
-        latestIndex = buckets.lastIndex,
+        // Keep trailing gaps on the timeline, but open the cursor on readable values.
+        latestIndex = buckets.indexOfLast { it.changes.size >= 2 }.takeIf { it >= 0 } ?: buckets.lastIndex,
         minPercent = ticks.first(),
         maxPercent = ticks.last(),
         ticks = ticks,

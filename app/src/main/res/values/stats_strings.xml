@@ -28,7 +28,9 @@
     <string name="stats_unknown_format">Unknown ad format</string>
     <string name="stats_return_top">Return to summary</string>
     <string name="stats_requests">Ad requests</string>
-    <string name="stats_bars">Earnings bars</string>
     <string name="stats_compare_metrics">Compare metrics</string>
-    <string name="stats_metrics_unavailable">Compare at least two metrics over two completed days or months. Each needs a positive starting value.</string>
+    <string name="stats_metrics_need_days">Trend lines need at least two full days.</string>
+    <string name="stats_metrics_need_months">Yearly trends need at least two full months.</string>
+    <string name="stats_metrics_unavailable">Trends need two metrics that start above zero and have a later reading.</string>
+    <string name="stats_compare_week">Compare 7 full days</string>
 </resources>

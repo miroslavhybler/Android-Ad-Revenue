@@ -1,6 +1,7 @@
 package mir.oslav.adrevenue.ui
 
 import android.os.Looper
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -258,6 +259,8 @@ class StatisticsJourneyTest {
         until { state.appId == null && !state.isLoading && state.trend?.partial == true }
         check(state.contributions.single { it.appId == "ca-app-pub-mock~1" }.estimatedEarningsMicros == null)
         check(state.contributions.single { it.appId == "ca-app-pub-mock~2" }.estimatedEarningsMicros != null)
+        list.performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertIsDisplayed().assertTextContains("Unavailable").assertHasClickAction()
         scenario.empty = true
         check(requireNotNull(refresh().trend).empty)
         compose.onNodeWithText("No revenue data for this period.").assertIsDisplayed()

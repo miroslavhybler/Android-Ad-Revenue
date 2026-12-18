@@ -1,9 +1,22 @@
 <resources>
+    <string name="distribution_app">Earnings by app</string>
+    <string name="distribution_format">Earnings by ad format</string>
+    <string name="distribution_unit">Earnings by ad unit</string>
+    <string name="distribution_other">Other</string>
+    <string name="distribution_positive">Positive earnings · %1$s</string>
+    <string name="distribution_reported">Reported · %1$s</string>
+    <string name="distribution_no_positive">No positive earnings to split.</string>
+    <string name="distribution_unavailable">No breakdown reported.</string>
+    <string name="distribution_small">&lt;%1$s</string>
+    <string name="distribution_large">&gt;%1$s</string>
+    <string name="revenue_chart_grouped">%1$s. %2$s</string>
+    <string name="revenue_chart_no_detail">Plain bars show totals without a breakdown.</string>
     <string name="revenue_chart_missing">Not reported</string>
     <string name="revenue_chart_incomplete">Incomplete earnings</string>
     <string name="revenue_chart_coverage">%1$s to %2$s. Days with complete earnings · %3$d of %4$d.</string>
     <string name="revenue_chart_zero">Dots mark reported zeroes</string>
-    <string name="revenue_chart_gap">Gaps mark missing or incomplete days</string>
+    <string name="revenue_chart_gap">Gaps mark days without earnings data</string>
+    <string name="revenue_chart_subtotals">Outlines show incomplete subtotals</string>
     <string name="revenue_chart_goal">Daily goal %1$s</string>
     <string name="revenue_chart_period_goal">Daily goal %1$s · Full period %2$s</string>
     <string name="revenue_chart_mean">Average per reported day %1$s</string>
