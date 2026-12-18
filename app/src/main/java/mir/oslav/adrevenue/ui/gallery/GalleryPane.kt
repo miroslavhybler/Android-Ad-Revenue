@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -22,18 +23,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.MobileAds
 import com.jet.admob.AdMobAdsUtil
 import com.jet.admob.AdMobBanner
 import com.jet.admob.AdMobBannerState
@@ -43,6 +48,43 @@ import com.jet.admob.NativeAdColors
 import com.jet.admob.NativeAdFormat
 import com.jet.admob.rememberAdMobBannerState
 import com.jet.admob.rememberAdMobNativeAdState
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+
+private val sdkStarted = AtomicBoolean(false)
+private val sdkReady = MutableStateFlow(false)
+
+private data class GalleryAds(
+    val banner: AdMobBannerState,
+    val feed: AdMobNativeAdState,
+    val detail: AdMobNativeAdState,
+)
+
+@Composable
+private fun rememberGalleryAds(): GalleryAds? {
+    val context = LocalContext.current.applicationContext
+    val ready by sdkReady.collectAsStateWithLifecycle()
+    // Both ad state factories start loading immediately. Creating them during SDK
+    // startup can block the main thread while WebView waits for that same thread.
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            if (sdkStarted.compareAndSet(false, true)) {
+                MobileAds.initialize(context) { sdkReady.value = true }
+            }
+        }
+    }
+    if (!ready) return null
+    return GalleryAds(
+        banner = rememberAdMobBannerState(
+            adUnitId = AdMobAdsUtil.TestIds.FIXED_SIZE_BANNER,
+            adSize = AdSize.BANNER,
+        ),
+        feed = rememberAdMobNativeAdState(AdMobAdsUtil.TestIds.NATIVE),
+        detail = rememberAdMobNativeAdState(AdMobAdsUtil.TestIds.NATIVE),
+    )
+}
 
 /** Real SDK test inventory, rendered through jet-admob-ads. No publisher account is needed. */
 @Composable
@@ -52,12 +94,7 @@ fun GalleryPane(
 ) {
     var showImplementation by remember { mutableStateOf(value = false) }
     // These owners stay composed while LazyColumn disposes and recreates off-screen items.
-    val bannerState = rememberAdMobBannerState(
-        adUnitId = AdMobAdsUtil.TestIds.FIXED_SIZE_BANNER,
-        adSize = AdSize.BANNER,
-    )
-    val feedNativeState = rememberAdMobNativeAdState(AdMobAdsUtil.TestIds.NATIVE)
-    val detailNativeState = rememberAdMobNativeAdState(AdMobAdsUtil.TestIds.NATIVE)
+    val ads = rememberGalleryAds()
 
     Scaffold(
         topBar = {
@@ -109,19 +146,21 @@ fun GalleryPane(
             }
             if (showImplementation) {
                 item { ImplementationContent() }
+            } else if (ads == null) {
+                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             } else {
-                item(key = "banner-example") { BannerExample(bannerState) }
+                item(key = "banner-example") { BannerExample(ads.banner) }
                 item(key = "feed-intro") {
                     Text("A scrolling article feed", style = MaterialTheme.typography.titleLarge)
                 }
                 items(count = 6, key = { "article-before-$it" }) { index ->
                     ArticleRow(index + 1)
                 }
-                item(key = "feed-native-ad") { FeedExample(feedNativeState) }
+                item(key = "feed-native-ad") { FeedExample(ads.feed) }
                 items(count = 6, key = { "article-after-$it" }) { index ->
                     ArticleRow(index + 7)
                 }
-                item(key = "detail-example") { DetailExample(detailNativeState) }
+                item(key = "detail-example") { DetailExample(ads.detail) }
             }
         }
     }

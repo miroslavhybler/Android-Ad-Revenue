@@ -1,105 +1,125 @@
 package mir.oslav.adrevenue.ui.stats
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import ir.ehsannarmani.compose_charts.PieChart
+import ir.ehsannarmani.compose_charts.models.LabelHelperProperties
+import ir.ehsannarmani.compose_charts.models.Pie
 import mir.oslav.adrevenue.R
 
-private val contributionColors = listOf(
-    Color(0xFF5D54C5), Color(0xFF006875), Color(0xFF7B5800),
-    Color(0xFFB04A67), Color(0xFF4D7C5A), Color(0xFF7A5C99),
-)
-
 @Composable
-internal fun StatisticsAppContributionCard(
-    contributions: List<StatisticsAppContribution>,
+internal fun StatisticsContributionCard(
+    contributions: List<StatisticsContribution>,
+    dimension: StatisticsBreakdownDimension,
     currencyCode: String,
     modifier: Modifier = Modifier,
+    onAppClick: ((String, String) -> Unit)? = null,
 ) {
     val totalMicros = contributions.sumOf { it.estimatedEarningsMicros }
-    val colors = remember(contributions.size) {
-        contributions.indices.map { index -> contributionColors[index % contributionColors.size] }
+    val cardColors = CardDefaults.cardColors()
+    val seriesColors = statisticsChartColors(cardColors.containerColor)
+    val colors = remember(contributions, seriesColors) {
+        contributions.map { contribution ->
+            seriesColors.statisticsSeriesColor(contribution.colorIndex)
+        }
     }
     val animatedEarnings = contributions.map { contribution ->
         animateFloatAsState(
             targetValue = contribution.estimatedEarningsMicros.toFloat(),
             animationSpec = tween(durationMillis = 450),
-            label = "${contribution.appName} earnings",
+            label = "${contribution.label} earnings",
         ).value
     }
-    val animatedTotal = animatedEarnings.sum().coerceAtLeast(1f)
+    val pieData = contributions.mapIndexed { index, contribution ->
+        Pie(
+            label = contribution.label,
+            data = animatedEarnings[index].coerceAtLeast(0f).toDouble(),
+            color = colors[index],
+        )
+    }
 
-    Card(modifier = modifier) {
+    Card(modifier = modifier, colors = cardColors) {
         Column(
             modifier = Modifier.padding(all = 16.dp),
             verticalArrangement = Arrangement.spacedBy(space = 12.dp),
         ) {
             Text(
-                text = stringResource(R.string.statistics_app_contribution_title),
+                text = stringResource(
+                    id = when (dimension) {
+                        StatisticsBreakdownDimension.AdUnit -> R.string.statistics_unit_contribution_title
+                        StatisticsBreakdownDimension.App ->
+                            R.string.statistics_app_contribution_title
+
+                        StatisticsBreakdownDimension.AdFormat ->
+                            R.string.statistics_ad_format_contribution_title
+                    },
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            Canvas(
+            PieChart(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(height = 190.dp),
-            ) {
-                val diameter = minOf(a = size.width, b = size.height)
-                val topLeft = androidx.compose.ui.geometry.Offset(
-                    x = (size.width - diameter) / 2f,
-                    y = (size.height - diameter) / 2f,
-                )
-                var startAngle = -90f
-                contributions.forEachIndexed { index, _ ->
-                    val sweep = animatedEarnings[index] / animatedTotal * 360f
-                    drawArc(
-                        color = colors[index],
-                        startAngle = startAngle,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = androidx.compose.ui.geometry.Size(
-                            width = diameter,
-                            height = diameter
-                        ),
-                        style = Stroke(width = 30.dp.toPx()),
-                    )
-                    startAngle += sweep
-                }
-            }
+                data = pieData,
+                startDegree = -90f,
+                selectedScale = 1f,
+                selectedPaddingDegree = 0f,
+                labelHelperProperties = LabelHelperProperties(enabled = false),
+                style = Pie.Style.Stroke(width = 30.dp),
+            )
             contributions.forEachIndexed { index, contribution ->
                 val percentage =
                     contribution.estimatedEarningsMicros.toDouble() / totalMicros * 100.0
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    if (contribution.iconUrl != null) {
+                val appId = contribution.appId
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .then(
+                            if (dimension == StatisticsBreakdownDimension.App && appId != null && onAppClick != null) {
+                                Modifier.clickable(role = Role.Button) { onAppClick(appId, contribution.label) }
+                            } else Modifier,
+                        )
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Canvas(modifier = Modifier.size(10.dp)) {
+                        drawCircle(color = colors[index])
+                    }
+                    if (
+                        dimension == StatisticsBreakdownDimension.App &&
+                        contribution.iconUrl != null
+                    ) {
                         AsyncImage(
                             modifier = Modifier
                                 .size(size = 28.dp)
@@ -110,17 +130,16 @@ internal fun StatisticsAppContributionCard(
                             placeholder = painterResource(id = R.drawable.ic_jetpack_compose_logo),
                             error = painterResource(id = R.drawable.ic_jetpack_compose_logo),
                         )
-                    } else {
+                    } else if (dimension == StatisticsBreakdownDimension.App) {
                         Icon(
                             imageVector = Icons.Outlined.Apps,
                             contentDescription = null,
-                            tint = colors[index],
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(size = 28.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(width = 8.dp))
                     Text(
-                        text = contribution.appName,
+                        text = contribution.label,
                         modifier = Modifier.weight(weight = 1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -133,7 +152,7 @@ internal fun StatisticsAppContributionCard(
                                 currencyCode
                             ),
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                 }

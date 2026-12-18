@@ -38,6 +38,7 @@ class StatsViewModel @Inject constructor(
     private val iconResolver: PlayStoreIconResolver,
 ) : ViewModel() {
     private val selection = MutableStateFlow(StatisticsSelection())
+    private val refreshGeneration = MutableStateFlow(0L)
     private val operationState = MutableStateFlow(StatisticsOperationState())
     private val isPaneActive = MutableStateFlow(false)
     private val isOnline = networkMonitor.isOnline
@@ -49,7 +50,7 @@ class StatsViewModel @Inject constructor(
         )
 
     private val initialUiState = StatsUiState(
-        period = selection.value.toPeriod(),
+        period = selection.value.toPeriod(reportingTimeZone = ""),
     )
     private val baseUiState = combine(
         flow = repository.snapshot,
@@ -57,34 +58,66 @@ class StatsViewModel @Inject constructor(
         flow3 = selection,
         flow4 = operationState,
     ) { snapshot, online, selectedPeriod, operation ->
-        val period = selectedPeriod.toPeriod()
+        val period = selectedPeriod.toPeriod(
+            reportingTimeZone = snapshot.selectedAccount?.reportingTimeZone.orEmpty(),
+        )
+        val chartPeriod = expandStatisticsPeriodForChart(
+            timeRange = selectedPeriod.timeRange,
+            period = period,
+        )
         val cachedReport = snapshot.findStatisticsReport(period = period)
-        val reportRows = cachedReport?.report?.rows.orEmpty()
-        val appMetadata = snapshot.apps.associateBy { app -> app.appId }
-        val appContributions = reportRows
-            .asSequence()
-            .filter { row -> row.appName != null && (row.estimatedEarningsMicros ?: 0L) > 0L }
-            .groupBy { row -> row.appName!! }
-            .map { (appName, rows) ->
-                StatisticsAppContribution(
-                    appName = appName,
-                    appStoreId = rows.firstNotNullOfOrNull { row -> appMetadata[row.appId]?.appStoreId },
-                    iconUrl = rows.firstNotNullOfOrNull { row -> snapshot.appIconUrls[row.appId] },
-                    estimatedEarningsMicros = rows.sumOf { row ->
-                        row.estimatedEarningsMicros ?: 0L
-                    },
-                )
-            }
-            .sortedByDescending { contribution -> contribution.estimatedEarningsMicros }
-            .toList()
+        val reportRows = cachedReport?.report?.rows.orEmpty().filter { row ->
+            selectedPeriod.appId == null || row.appId == selectedPeriod.appId
+        }
+        val appBreakdown = buildStatisticsChartBreakdown(
+            rows = reportRows,
+            timeRange = selectedPeriod.timeRange,
+            period = chartPeriod,
+            dimension = StatisticsBreakdownDimension.App,
+        )
+        val selectedBreakdown = when (selectedPeriod.breakdownDimension) {
+            StatisticsBreakdownDimension.App -> appBreakdown
+            StatisticsBreakdownDimension.AdUnit,
+            StatisticsBreakdownDimension.AdFormat -> buildStatisticsChartBreakdown(
+                rows = reportRows,
+                timeRange = selectedPeriod.timeRange,
+                period = chartPeriod,
+                dimension = selectedPeriod.breakdownDimension,
+            )
+        }
+        val rowsByApp = reportRows.groupBy { row -> row.statisticsAppSeriesKey() }
+        val contributions = selectedBreakdown.series.mapIndexedNotNull { colorIndex, series ->
+            if (series.estimatedEarningsMicros <= 0L) return@mapIndexedNotNull null
+            StatisticsContribution(
+                appId = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
+                    rowsByApp.getValue(series.key).firstNotNullOfOrNull { it.appId }
+                } else null,
+                label = series.label,
+                iconUrl = if (selectedPeriod.breakdownDimension == StatisticsBreakdownDimension.App) {
+                    rowsByApp.getValue(series.key).firstNotNullOfOrNull { row ->
+                        snapshot.appIconUrls[row.appId]
+                    }
+                } else {
+                    null
+                },
+                estimatedEarningsMicros = series.estimatedEarningsMicros,
+                colorIndex = colorIndex,
+            )
+        }
+        val chartBreakdown = selectedBreakdown.takeIf {
+            selectedPeriod.showBreakdown && reportRows.isNotEmpty()
+        }
         val currencyCode = cachedReport?.report?.currencyCode
             ?.takeIf { code -> code.isNotBlank() }
             ?: snapshot.selectedAccount?.currencyCode.orEmpty()
         StatsUiState(
+            appId = selectedPeriod.appId,
             timeRange = selectedPeriod.timeRange,
             periodOffset = selectedPeriod.periodOffset,
             period = period,
             showTrend = selectedPeriod.showTrend,
+            showBreakdown = selectedPeriod.showBreakdown,
+            breakdownDimension = selectedPeriod.breakdownDimension,
             isOnline = online,
             isLoading = operation.isLoading,
             needsAuthorization = operation.needsAuthorization,
@@ -99,15 +132,19 @@ class StatsViewModel @Inject constructor(
                     buildStatisticsChartBars(
                         rows = nonEmptyRows,
                         timeRange = selectedPeriod.timeRange,
-                        period = period,
+                        period = chartPeriod,
                     )
                 }
                 .orEmpty(),
             chartTimeRange = selectedPeriod.timeRange.takeIf { reportRows.isNotEmpty() },
-            chartPeriod = period.takeIf { reportRows.isNotEmpty() },
+            chartPeriod = chartPeriod.takeIf { reportRows.isNotEmpty() },
+            chartDataEndDateEpochMillis = period.endDateEpochMillis.takeIf {
+                reportRows.isNotEmpty()
+            },
             chartCurrencyCode = currencyCode,
-            appContributions = appContributions,
-            revenueTarget = snapshot.findRevenueTarget(),
+            chartBreakdown = chartBreakdown,
+            contributions = contributions,
+            revenueTarget = snapshot.findRevenueTarget().takeIf { selectedPeriod.appId == null },
         )
     }
 
@@ -138,22 +175,29 @@ class StatsViewModel @Inject constructor(
 
         viewModelScope.launch {
             combine(
-                selection
-                    .map { selectedPeriod -> selectedPeriod.toPeriod() }
+                combine(selection, refreshGeneration) { selectedPeriod, generation ->
+                    StatisticsRefreshSelection(
+                        selection = selectedPeriod,
+                        generation = generation,
+                    )
+                }
                     .distinctUntilChanged(),
                 repository.snapshot
-                    .map { snapshot -> snapshot.selectedAccountName }
+                    .map { snapshot -> snapshot.selectedAccount }
                     .distinctUntilChanged(),
                 authSession.accessToken,
                 isOnline,
                 isPaneActive,
-            ) { period, accountName, accessToken, online, paneActive ->
+            ) { refreshSelection, account, accessToken, online, paneActive ->
                 StatisticsLoadRequest(
-                    period = period,
-                    accountName = accountName,
+                    period = refreshSelection.selection.toPeriod(
+                        reportingTimeZone = account?.reportingTimeZone.orEmpty(),
+                    ),
+                    accountName = account?.name,
                     accessToken = accessToken,
                     isOnline = online,
                     isPaneActive = paneActive,
+                    refreshGeneration = refreshSelection.generation,
                 )
             }
                 .filter { request -> request.isPaneActive }
@@ -186,7 +230,32 @@ class StatsViewModel @Inject constructor(
     }
 
     fun setPaneActive(active: Boolean) {
+        if (active && !isPaneActive.value) {
+            selection.update { current ->
+                current.copy(anchorEpochMillis = System.currentTimeMillis())
+            }
+        }
         isPaneActive.value = active
+    }
+
+    fun selectApp(appId: String?) {
+        selection.update { current ->
+            current.copy(
+                appId = appId,
+                breakdownDimension = if (appId == null) StatisticsBreakdownDimension.App
+                    else StatisticsBreakdownDimension.AdUnit,
+                showBreakdown = appId != null,
+            )
+        }
+    }
+
+    fun refresh() {
+        if (!isPaneActive.value || !isOnline.value) return
+        operationState.update { state -> state.copy(isLoading = true, message = null) }
+        selection.update { current ->
+            current.copy(anchorEpochMillis = System.currentTimeMillis())
+        }
+        refreshGeneration.update { generation -> generation + 1L }
     }
 
     fun selectTimeRange(timeRange: StatisticsTimeRange) {
@@ -214,6 +283,14 @@ class StatsViewModel @Inject constructor(
 
     fun setShowTrend(showTrend: Boolean) {
         selection.update { it.copy(showTrend = showTrend) }
+    }
+
+    fun setShowBreakdown(showBreakdown: Boolean) {
+        selection.update { it.copy(showBreakdown = showBreakdown) }
+    }
+
+    fun selectBreakdownDimension(dimension: StatisticsBreakdownDimension) {
+        selection.update { it.copy(breakdownDimension = dimension) }
     }
 
     fun setRevenueTarget(amountMicros: Long, rangeDays: Int) {
@@ -334,10 +411,13 @@ class StatsViewModel @Inject constructor(
 }
 
 data class StatsUiState(
-    val timeRange: StatisticsTimeRange = StatisticsTimeRange.Week,
+    val appId: String? = null,
+    val timeRange: StatisticsTimeRange = StatisticsTimeRange.Today,
     val periodOffset: Int = 0,
     val period: StatisticsPeriod,
     val showTrend: Boolean = false,
+    val showBreakdown: Boolean = false,
+    val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,
     val isOnline: Boolean = true,
     val isLoading: Boolean = false,
     val needsAuthorization: Boolean = false,
@@ -349,9 +429,11 @@ data class StatsUiState(
     val chartBars: List<StatisticsChartBar> = emptyList(),
     val chartTimeRange: StatisticsTimeRange? = null,
     val chartPeriod: StatisticsPeriod? = null,
+    val chartDataEndDateEpochMillis: Long? = null,
     val chartCurrencyCode: String = "",
+    val chartBreakdown: StatisticsChartBreakdown? = null,
     val revenueTarget: CachedRevenueTarget? = null,
-    val appContributions: List<StatisticsAppContribution> = emptyList(),
+    val contributions: List<StatisticsContribution> = emptyList(),
     val isShowingPreviousChart: Boolean = false,
 ) {
     val canShowNextPeriod: Boolean
@@ -361,7 +443,10 @@ data class StatsUiState(
         get() = report != null
 
     val hasVisibleChart: Boolean
-        get() = chartBars.isNotEmpty() && chartTimeRange != null && chartPeriod != null
+        get() = chartBars.isNotEmpty() &&
+                chartTimeRange != null &&
+                chartPeriod != null &&
+                chartDataEndDateEpochMillis != null
 
     val shouldRequestAuthorization: Boolean
         get() = needsAuthorization && isOnline && accountName != null
@@ -373,25 +458,36 @@ data class StatsUiState(
         get() = !isOnline && hasCachedData
 }
 
-data class StatisticsAppContribution(
-    val appName: String,
-    val appStoreId: String? = null,
+/** One app or ad-format contribution rendered by the statistics donut. */
+data class StatisticsContribution(
+    val label: String,
     val iconUrl: String? = null,
     val estimatedEarningsMicros: Long,
+    val colorIndex: Int = 0,
+    val appId: String? = null,
 )
 
 private data class StatisticsSelection(
-    val timeRange: StatisticsTimeRange = StatisticsTimeRange.Week,
+    val appId: String? = null,
+    val timeRange: StatisticsTimeRange = StatisticsTimeRange.Today,
     val periodOffset: Int = 0,
     val anchorEpochMillis: Long = System.currentTimeMillis(),
     val showTrend: Boolean = false,
+    val showBreakdown: Boolean = false,
+    val breakdownDimension: StatisticsBreakdownDimension = StatisticsBreakdownDimension.App,
 ) {
-    fun toPeriod(): StatisticsPeriod = calculateStatisticsPeriod(
+    fun toPeriod(reportingTimeZone: String): StatisticsPeriod = calculateStatisticsPeriod(
         timeRange = timeRange,
         periodOffset = periodOffset,
         anchorEpochMillis = anchorEpochMillis,
+        reportingTimeZone = reportingTimeZone,
     )
 }
+
+private data class StatisticsRefreshSelection(
+    val selection: StatisticsSelection,
+    val generation: Long,
+)
 
 private data class StatisticsOperationState(
     val isLoading: Boolean = false,
@@ -406,6 +502,7 @@ private data class StatisticsLoadRequest(
     val accessToken: String?,
     val isOnline: Boolean,
     val isPaneActive: Boolean,
+    val refreshGeneration: Long,
 )
 
 private fun CachedAdMobSnapshot.findStatisticsReport(
@@ -413,9 +510,10 @@ private fun CachedAdMobSnapshot.findStatisticsReport(
 ): CachedStatisticsReport? {
     val accountName = selectedAccountName ?: return null
     return statisticsReports.firstOrNull { cached ->
-        cached.accountName == accountName &&
+        cached.includesAdUnits && cached.accountName == accountName &&
                 cached.startDateEpochMillis == period.startDateEpochMillis &&
-                cached.endDateEpochMillis == period.endDateEpochMillis
+                cached.endDateEpochMillis == period.endDateEpochMillis &&
+                cached.reportingTimeZone == period.reportingTimeZone
     }
 }
 
@@ -431,6 +529,7 @@ internal fun StatsUiState.retainChartWhileLoading(previous: StatsUiState): Stats
         !previous.hasVisibleChart ||
         accountName == null ||
         accountName != previous.accountName
+        || appId != previous.appId
     ) {
         return this
     }
@@ -439,8 +538,14 @@ internal fun StatsUiState.retainChartWhileLoading(previous: StatsUiState): Stats
         chartBars = previous.chartBars,
         chartTimeRange = previous.chartTimeRange,
         chartPeriod = previous.chartPeriod,
+        chartDataEndDateEpochMillis = previous.chartDataEndDateEpochMillis,
         chartCurrencyCode = previous.chartCurrencyCode,
-        appContributions = previous.appContributions,
+        chartBreakdown = previous.chartBreakdown?.takeIf { breakdown ->
+            showBreakdown && breakdown.dimension == breakdownDimension
+        },
+        contributions = previous.contributions.takeIf {
+            previous.breakdownDimension == breakdownDimension
+        }.orEmpty(),
         isShowingPreviousChart = true,
     )
 }

@@ -1,0 +1,23 @@
+package mir.oslav.adrevenue.data.auth
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.Intent
+import mir.oslav.adrevenue.data.model.SignedInUser
+
+interface AdMobAuthClient {
+    val initialAccessToken: String? get() = null
+
+    suspend fun signIn(activity: Activity, preferAuthorizedAccounts: Boolean): SignedInUser
+
+    suspend fun requestAdMobAuthorization(activity: Activity): AdMobAuthorizationResult
+
+    fun readAuthorizationResult(data: Intent): String
+
+    suspend fun signOut()
+}
+
+sealed interface AdMobAuthorizationResult {
+    data class AccessToken(val value: String) : AdMobAuthorizationResult
+    data class ResolutionRequired(val pendingIntent: PendingIntent) : AdMobAuthorizationResult
+}

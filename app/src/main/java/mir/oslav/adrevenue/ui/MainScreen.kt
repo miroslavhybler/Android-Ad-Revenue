@@ -116,6 +116,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
             else replaceWith(destination = destination)
         }
 
+        is Destination.AppDetail,
         Destination.SettingsAndAbout -> {
             removeAll(predicate = { it == destination })
             add(element = destination)
