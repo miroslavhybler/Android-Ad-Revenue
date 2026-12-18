@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
@@ -56,6 +57,7 @@ fun AuthPane(
     AuthPaneImpl(
         state = state.value,
         onSignInClick = onSignInClick,
+        onNavigate = onNavigate,
         onAccountSelected = viewModel::selectAccount,
         onContinueClick = viewModel::continueToDashboard,
         onRetryClick = viewModel::retryAccountLoading,
@@ -68,29 +70,42 @@ fun AuthPane(
 private fun AuthPaneImpl(
     state: AuthUiState,
     onSignInClick: () -> Unit,
+    onNavigate: (Destination) -> Unit,
     onAccountSelected: (String) -> Unit,
     onContinueClick: () -> Unit,
     onRetryClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val compactSignIn = state.step == AuthStep.SignIn && LocalWindowInfo.current.containerDpSize.height < 500.dp
+    val actions = @Composable {
+        AuthBottomAction(
+            state = state,
+            onSignInClick = onSignInClick,
+            onBrowseGuides = { onNavigate(Destination.PublicGuides) },
+            onContinueClick = onContinueClick,
+            onRetryClick = onRetryClick,
+            onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+        )
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            AuthHeader(step = state.step)
-        },
-        bottomBar = {
-            AuthBottomAction(
-                state = state,
-                onSignInClick = onSignInClick,
-                onContinueClick = onContinueClick,
-                onRetryClick = onRetryClick,
-                onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
-            )
-        },
+        topBar = { if (!compactSignIn) AuthHeader(step = state.step) },
+        bottomBar = { if (!compactSignIn) actions() },
     ) { innerPadding ->
+        if (compactSignIn) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .padding(paddingValues = innerPadding)
+                    .verticalScroll(state = rememberScrollState()),
+            ) {
+                SignInStep(modifier = Modifier.padding(horizontal = 20.dp), state = state)
+                actions()
+            }
+            return@Scaffold
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -100,6 +115,10 @@ private fun AuthPaneImpl(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (state.step == AuthStep.SignIn) Modifier.verticalScroll(rememberScrollState())
+                        else Modifier
+                    )
                     .padding(
                         start = 20.dp,
                         top = 28.dp,
@@ -147,6 +166,7 @@ private fun AuthPanePreview(
         AuthPaneImpl(
             state = state,
             onSignInClick = {},
+            onNavigate = {},
             onAccountSelected = {},
             onContinueClick = {},
             onRetryClick = {},

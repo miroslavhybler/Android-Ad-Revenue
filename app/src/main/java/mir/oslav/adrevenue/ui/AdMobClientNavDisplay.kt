@@ -4,12 +4,18 @@ import androidx.annotation.Keep
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.NavKey
@@ -25,11 +31,114 @@ import mir.oslav.adrevenue.ui.stats.StatsPane
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
 import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
+import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
 import mir.oslav.adrevenue.ui.search.SearchPane
+
+@Composable
+fun AdMobClientNavDisplay(
+    isRestoring: Boolean,
+    shouldShowAuth: Boolean,
+    shouldShowHome: Boolean,
+    authViewModel: AuthViewModel,
+    homeViewModel: HomeViewModel,
+    statsViewModel: StatsViewModel,
+    onSignInClick: () -> Unit,
+    onUseAnotherGoogleAccountClick: () -> Unit,
+    onRefreshClick: () -> Unit,
+    onStatisticsAuthorizationRequested: () -> Unit,
+) {
+    val backStack = rememberNavBackStack(Destination.Auth)
+
+    val searchListState = rememberLazyListState()
+    LaunchedEffect(key1 = shouldShowAuth, key2 = shouldShowHome) {
+        when {
+            shouldShowAuth -> {
+                // A restored signed-out stack can already contain the public guide reader.
+                if (backStack.firstOrNull() != Destination.Auth) {
+                    backStack.replaceWith(destination = Destination.Auth)
+                }
+            }
+            shouldShowHome && backStack.lastOrNull() == Destination.Auth -> {
+                backStack.replaceWith(destination = Destination.Home)
+            }
+        }
+    }
+
+    val currentDestination = backStack.lastOrNull() as? Destination
+    val showPrimaryNavigation = currentDestination in mainNavigationDestinations
+    val content = @Composable {
+        DestinationDisplay(
+            searchListState = searchListState,
+            backStack = backStack,
+            authViewModel = authViewModel,
+            homeViewModel = homeViewModel,
+            statsViewModel = statsViewModel,
+            onNavigate = backStack::navigate,
+            onBack = backStack::navigateBack,
+            onSignInClick = onSignInClick,
+            onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+            onRefreshClick = onRefreshClick,
+            onStatisticsAuthorizationRequested = onStatisticsAuthorizationRequested,
+        )
+    }
+
+    if (isRestoring) {
+        // Do not compose AuthPane while the persisted session is being restored.
+        // This prevents a signed-in user from seeing a one-frame auth screen.
+        Box(modifier = Modifier.fillMaxSize())
+    } else if (showPrimaryNavigation) {
+        MainNavigationBar(
+            currentDestination = currentDestination,
+            onNavigate = backStack::navigate,
+            content = content,
+        )
+    } else {
+        content()
+    }
+}
+
+private fun NavBackStack<NavKey>.replaceWith(destination: Destination) {
+    if (size == 1 && firstOrNull() == destination) return
+    clear()
+    add(element = destination)
+}
+
+private fun NavBackStack<NavKey>.navigate(destination: Destination) {
+    when (destination) {
+        Destination.Auth,
+        Destination.Home,
+        Destination.Statistics,
+        Destination.Search,
+        Destination.Account -> replaceWith(destination = destination)
+
+        is Destination.SearchDocumentDetail -> {
+            // In two-pane mode a new selection replaces the article alongside the list.
+            if (lastOrNull() is Destination.SearchDocumentDetail) removeLastOrNull()
+            add(element = destination)
+        }
+
+        Destination.PublicGuides,
+        is Destination.AppDetail,
+        Destination.SettingsAndAbout -> {
+            removeAll(predicate = { it == destination })
+            add(element = destination)
+        }
+    }
+}
+
+private fun NavBackStack<NavKey>.navigateBack() {
+    if (size > 1) {
+        removeLastOrNull()
+    }
+}
+
+private val mainNavigationDestinations: List<Destination> =
+    mainNavigationItems.map(transform = { item -> item.destination })
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun AdMobClientNavDisplay(
+private fun DestinationDisplay(
+    searchListState: LazyListState,
     backStack: NavBackStack<NavKey>,
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
@@ -41,8 +150,15 @@ fun AdMobClientNavDisplay(
     onRefreshClick: () -> Unit,
     onStatisticsAuthorizationRequested: () -> Unit,
 ) {
-    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+        backNavigationBehavior = BackNavigationBehavior.PopLatest,
+    )
 
+    val selectedDocument = (backStack.lastOrNull() as? Destination.SearchDocumentDetail)?.result
+    val searchMetadata = ListDetailSceneStrategy.listPane(
+        sceneKey = Destination.Search,
+        detailPlaceholder = { SearchDetailPlaceholder() },
+    )
     NavDisplay(
         modifier = Modifier.fillMaxSize(),
         backStack = backStack,
@@ -94,16 +210,29 @@ fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.Search>(metadata = ListDetailSceneStrategy.listPane()) {
-                SearchPane(onNavigate = onNavigate)
+            entry<Destination.Search>(metadata = searchMetadata) {
+                SearchPane(
+                    onNavigate = onNavigate,
+                    listState = searchListState,
+                    selectedDocument = selectedDocument,
+                )
+            }
+
+            entry<Destination.PublicGuides>(metadata = searchMetadata) {
+                SearchPane(
+                    onNavigate = onNavigate,
+                    listState = rememberLazyListState(),
+                    selectedDocument = selectedDocument,
+                    onBack = { onNavigate(Destination.Auth) },
+                )
             }
 
             entry<Destination.SearchDocumentDetail>(
-                metadata = ListDetailSceneStrategy.detailPane(),
+                metadata = ListDetailSceneStrategy.detailPane(sceneKey = Destination.Search),
             ) { destination ->
                 SearchDocumentDetailPane(
                     result = destination.result,
-                    onNavigate = onNavigate,
+                    onBack = onBack,
                 )
             }
 
@@ -145,6 +274,10 @@ sealed interface Destination : NavKey {
     @Keep
     @Serializable
     data object Search : Destination
+
+    @Keep
+    @Serializable
+    data object PublicGuides : Destination
 
     @Keep
     @Serializable

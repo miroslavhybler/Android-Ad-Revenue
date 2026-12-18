@@ -1,94 +1,113 @@
 package mir.oslav.adrevenue.ui.search
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import mir.oslav.adrevenue.data.search.isAdMobUrl
+import java.net.URI
 
-internal fun markdownToAnnotatedString(markdown: String): AnnotatedString = buildAnnotatedString {
-    val lines = markdown.trim().lines()
-    var inCodeBlock = false
+internal enum class BlockKind { Heading, Paragraph, Code }
 
-    lines.forEachIndexed { index, line ->
-        val trimmedLine = line.trimEnd()
-        if (trimmedLine.trimStart().startsWith("```")) {
-            inCodeBlock = !inCodeBlock
-        } else if (inCodeBlock) {
-            withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
-                append(trimmedLine)
-            }
-        } else {
-            val heading = HEADING_PATTERN.matchEntire(trimmedLine)
-            val bullet = BULLET_PATTERN.matchEntire(trimmedLine)
-            when {
-                heading != null -> withStyle(
-                    SpanStyle(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = when (heading.groupValues[1].length) {
-                            1 -> 22.sp
-                            2 -> 19.sp
-                            else -> 17.sp
-                        },
-                    ),
-                ) {
-                    appendInlineMarkdown(heading.groupValues[2])
-                }
+internal data class MarkdownBlock(val kind: BlockKind, val text: String)
 
-                bullet != null -> {
-                    append("• ")
-                    appendInlineMarkdown(bullet.groupValues[1])
-                }
+// Chunks can start or end inside an article. Keep partial paragraphs and unfinished code blocks.
+internal fun String.markdownBlocks(): List<MarkdownBlock> = buildList {
+    val lines = mutableListOf<String>()
+    var inCode = false
 
-                else -> appendInlineMarkdown(trimmedLine)
-            }
+    fun flush() {
+        if (lines.isNotEmpty()) {
+            val kind = if (inCode) BlockKind.Code else BlockKind.Paragraph
+            add(MarkdownBlock(kind = kind, text = lines.joinToString(separator = "\n")))
+            lines.clear()
         }
-        if (index < lines.lastIndex) append("\n")
     }
+
+    for (line in trim().lines()) {
+        val text = line.trim()
+        when {
+            text.startsWith(prefix = "```") -> {
+                flush()
+                inCode = !inCode
+            }
+            inCode -> lines.add(line.trimEnd())
+            text.isEmpty() -> flush()
+            heading.matches(input = text) -> {
+                flush()
+                add(MarkdownBlock(kind = BlockKind.Heading, text = text.substringAfter(' ').trim()))
+            }
+            else -> lines.add(text.replaceFirst(regex = bullet, replacement = "• "))
+        }
+    }
+    flush()
 }
 
-private fun AnnotatedString.Builder.appendInlineMarkdown(value: String) {
+internal fun String.searchPreview(): String = markdownBlocks()
+    .joinToString(separator = " ") { block ->
+        if (block.kind == BlockKind.Code) block.text
+        else block.text.replace(regex = inline) { token -> token.label() }
+    }
+    .replace(regex = spaces, replacement = " ")
+    .trim()
+
+internal fun String.inlineMarkdown(
+    source: String,
+    linkColor: Color,
+    onOpenUrl: (String) -> Unit,
+): AnnotatedString = buildAnnotatedString {
     var cursor = 0
-    INLINE_MARKDOWN_PATTERN.findAll(value).forEach { match ->
-        append(value.substring(cursor, match.range.first))
-        val token = match.value
+    for (match in inline.findAll(input = this@inlineMarkdown)) {
+        append(this@inlineMarkdown.substring(startIndex = cursor, endIndex = match.range.first))
+        val label = match.label()
         when {
-            token.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                append(token.removeSurrounding("**"))
+            match.groups[1] != null -> withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
+                append(label)
             }
-
-            token.startsWith("*") -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                append(token.removeSurrounding("*"))
+            match.groups[2] != null -> withStyle(style = SpanStyle(fontFamily = FontFamily.Monospace)) {
+                append(label)
             }
-
-            token.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
-                append(token.removeSurrounding("`"))
+            match.groups[3] != null -> withStyle(style = SpanStyle(fontStyle = FontStyle.Italic)) {
+                append(label)
             }
-
             else -> {
-                val link = LINK_PATTERN.matchEntire(token)
-                if (link == null) {
-                    append(token)
+                val url = try {
+                    URI.create(source).resolve(match.groupValues[5]).toString()
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                if (url != null && url.isAdMobUrl()) {
+                    val link = LinkAnnotation.Url(
+                        url = url,
+                        styles = TextLinkStyles(
+                            style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                        ),
+                        linkInteractionListener = { onOpenUrl(url) },
+                    )
+                    withLink(link = link) { append(label) }
                 } else {
-                    pushStringAnnotation(LINK_ANNOTATION_TAG, link.groupValues[2])
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                        append(link.groupValues[1])
-                    }
-                    pop()
+                    append(label)
                 }
             }
         }
         cursor = match.range.last + 1
     }
-    append(value.substring(cursor))
+    append(this@inlineMarkdown.substring(startIndex = cursor))
 }
 
-internal const val LINK_ANNOTATION_TAG = "markdown-link"
+private fun MatchResult.label(): String = groupValues.drop(n = 1).first { it.isNotEmpty() }
 
-private val HEADING_PATTERN = Regex("^(#{1,6})\\s+(.+)$")
-private val BULLET_PATTERN = Regex("^[-*+]\\s+(.+)$")
-private val LINK_PATTERN = Regex("^\\[([^]]+)]\\(([^)]+)\\)$")
-private val INLINE_MARKDOWN_PATTERN = Regex("\\*\\*.+?\\*\\*|`.+?`|\\*[^*]+\\*|\\[[^]]+\\]\\([^)]+\\)")
+private val heading = Regex(pattern = "^#{1,6} +.+$")
+private val bullet = Regex(pattern = "^[-*+]\\s+")
+private val spaces = Regex(pattern = "\\s+")
+private val inline = Regex(
+    pattern = """\*\*([^*\n]+)\*\*|`([^`\n]+)`|\*([^*\n]+)\*|!?\[([^]\n]+)]\(([^)\n]+)\)""",
+)

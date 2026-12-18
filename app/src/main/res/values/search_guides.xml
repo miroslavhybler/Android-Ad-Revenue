@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Each body begins with a short summary. Keep paragraph breaks and Markdown headings. -->
+    <string name="guide_admob_title">How AdMob works</string>
+    <string name="guide_admob_body">AdMob helps you earn revenue by showing ads in your app. You choose where ads can appear.\n\n## Start with an ad unit\nAn **ad unit** identifies a place for ads in your app. For example, a game might use one unit on its menu and another after a level.\n\n## Follow an ad\nYour app requests an ad for that unit. If an ad comes back and the app shows it, AdMob records an **impression**. Compare impressions and estimated earnings by ad unit to see how each placement performs.</string>
+
+    <string name="guide_ecpm_title">Understanding eCPM</string>
+    <string name="guide_ecpm_body">eCPM is your estimated earnings per 1,000 ad impressions.\n\n## How eCPM is calculated\nThe name stands for effective cost per mille. Mille means one thousand.\n\nThe formula is **estimated earnings ÷ impressions × 1,000**.\n\nIf 2,000 impressions earn $6, your eCPM is **$3**.\n\n## Read the trend\nA higher eCPM can still mean less total revenue if impressions fall. Check both numbers for the same dates and ad format.</string>
+
+    <string name="guide_requests_title">Requests and impressions</string>
+    <string name="guide_requests_body">A request happens when your app asks for an ad. An impression counts when an ad is shown.\n\n## Why the counts differ\nSometimes no ad is available. If an ad comes back, the request counts as a **matched request**. The user might still leave the screen before the ad appears.\n\n## Find the gap\nIf requests are steady but impressions fall, check how many requests matched. If matches stayed steady too, check when your app loads and displays the ad.</string>
+
+    <string name="guide_rates_title">Match rate vs. show rate</string>
+    <string name="guide_rates_body" formatted="false">Match rate tells you how often requests return an ad. Show rate tells you how often those returned ads appear on screen.\n\n## Follow 100 requests\nSuppose 80 requests return an ad and your app shows 60 of those ads.\n\n**Match rate** is matched requests divided by requests. Here, 80 ÷ 100 = 80%.\n\n**Show rate** is impressions divided by matched requests. Here, 60 ÷ 80 = 75%.\n\n## Where to look\nA low match rate can indicate limited ad demand. For a low show rate, check whether users leave before ads appear.</string>
+
+    <string name="guide_earnings_title">Estimated earnings</string>
+    <string name="guide_earnings_body">Estimated earnings show how much ad revenue you have earned so far. The amount can change before Google finalizes it, for example after checks for invalid traffic.\n\n## Why earnings change\nCompare two complete days in the same currency. Check whether impressions changed first, then compare eCPM to see whether you earned more or less per 1,000 impressions.\n\n## Narrow it down\nIn Statistics, compare earnings by app, then by ad unit. One placement can account for most of a change.</string>
+
+    <string name="guide_formats_title">Ad formats for your app</string>
+    <string name="guide_formats_body">Choose an ad format based on what the user is doing when the ad appears.\n\n## While browsing\nA **banner** occupies a strip of the screen. A **native ad** fits the surrounding layout, such as a feed, and must be clearly labeled as an ad.\n\n## Full-screen formats\nAn **interstitial** fits a natural break, such as the end of a level. A **rewarded ad** gives users a choice to view an ad in exchange for an in-app benefit, such as an extra life. Explain the reward before they decide.</string>
+
+    <string name="guide_mediation_title">How mediation works</string>
+    <string name="guide_mediation_body">Mediation lets several ad sources compete to fill a request for the same ad unit.\n\n## Bidding and waterfall\nWith **bidding**, sources compete in a real-time auction. A **waterfall** tries sources in order until one returns an ad. A mediation group can use both approaches.\n\n## Check the result\nCompare the same ad unit before and after a change. Look at earnings and match rate together, and check how long ads take to load.</string>
+
+    <string name="guide_testing_title">Test ads safely</string>
+    <string name="guide_testing_body">Use test ads while building your app. Clicking live ads during testing can create invalid traffic and put your AdMob account at risk.\n\n## Choose a test setup\nFor a quick check, use a Google demo ad unit for your platform and format. To test your own ad units, register your device as a **test device**.\n\n## Before tapping an ad\nConfirm that the ad is a test ad. If you use mediation, enable test mode for each network according to its instructions. Replace demo IDs before release.</string>
+
+    <string name="guide_privacy_title">Privacy and consent</string>
+    <string name="guide_privacy_body">People may need to make privacy choices before your app requests ads. The User Messaging Platform (UMP) SDK helps you collect and update those choices.\n\n## At app launch\nConfigure privacy messages in AdMob. Each time the app starts, request updated consent information and show any required form. Check **canRequestAds()** before requesting ads.\n\n## Let people revisit choices\nIf the SDK requires a privacy options entry point, add a visible control in your app so people can change their choices.</string>
+</resources>

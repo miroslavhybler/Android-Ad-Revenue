@@ -222,6 +222,7 @@ internal fun AccountSelectionStep(
 internal fun AuthBottomAction(
     state: AuthUiState,
     onSignInClick: () -> Unit,
+    onBrowseGuides: () -> Unit,
     onContinueClick: () -> Unit,
     onRetryClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
@@ -233,7 +234,7 @@ internal fun AuthBottomAction(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(space = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(space = 12.dp)
     ) {
         AnimatedContent(
             modifier = Modifier
@@ -263,6 +264,12 @@ internal fun AuthBottomAction(
                             enabled = !state.isRestoring &&
                                     state.operation != AuthOperation.SigningIn,
                         )
+                        TextButton(
+                            onClick = onBrowseGuides,
+                            enabled = !state.isRestoring && state.operation == AuthOperation.Idle,
+                        ) {
+                            Text(text = stringResource(id = R.string.search_browse))
+                        }
                     }
                 }
 
