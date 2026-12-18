@@ -105,7 +105,6 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
-    implementation(libs.google.play.services.ads)
     implementation(libs.hilt.android)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_title">Ad gallery</string>
+    <string name="gallery_back">Back</string>
+    <string name="gallery_disclosure">Google test ads only · No revenue</string>
+    <string name="gallery_setup">Setup</string>
+    <string name="gallery_setup_title">Set up jet-admob-ads</string>
+    <string name="gallery_install">Add JitPack to the repositories in settings.gradle.kts and the library to your app dependencies. Use Android API 24+ and compile against API 37 or newer.</string>
+    <string name="gallery_initialize">Configure consent and privacy first. Initialize the Next-Gen SDK once on a worker thread with the sample app ID. Wait for initialization before creating any ad state.</string>
+    <string name="gallery_prereqs">Put the snippet inside a composable hosted by an Activity. Opt in with @OptIn(JetAdMobAlpha::class) and import the referenced types. Use test IDs during development.</string>
+    <string name="gallery_examples">Open the example app on GitHub</string>
+    <string name="gallery_no_browser">No browser available. Copy the example link to open it elsewhere.</string>
+    <string name="gallery_link">Example link</string>
+    <string name="gallery_dependency">Gradle</string>
+    <string name="gallery_init">Initialization</string>
+    <string name="gallery_sdk">This format uses the Google Next-Gen SDK directly with a test ID from jet-admob-ads.</string>
+    <string name="gallery_snippet">Compose snippet</string>
+    <string name="gallery_wrap">Wrap code lines</string>
+    <string name="gallery_copy">Copy</string>
+    <string name="gallery_copied">Copied</string>
+    <string name="gallery_copy_failed">Couldn’t copy. Select the text to copy it manually.</string>
+    <string name="gallery_copy_label">Copy %1$s</string>
+    <string name="gallery_ad_label">Ad</string>
+    <string name="gallery_close_native">Close native ad</string>
+    <string name="gallery_load">Load test ad</string>
+    <string name="gallery_show">Show test ad</string>
+    <string name="gallery_loading">Loading test ad…</string>
+    <string name="gallery_retry">Try again</string>
+    <string name="gallery_again">Load another test ad</string>
+    <string name="gallery_too_wide">This ad needs %1$d dp. You have %2$d dp. Widen the window or choose another size.</string>
+    <string name="gallery_offline">You’re offline. Reconnect to load a test ad.</string>
+    <string name="gallery_init_failed">The ads SDK couldn’t start. Check your connection and try again.</string>
+    <string name="gallery_no_inventory">Google has no test ad for this placement right now. Try another format or retry later.</string>
+    <string name="gallery_timed_out">The test ad took too long to load. Check your connection and try again.</string>
+    <string name="gallery_network">Couldn’t reach Google. Check your connection and try again.</string>
+    <string name="gallery_load_failed">Couldn’t load the test ad. Try another placement or retry later.</string>
+    <string name="gallery_show_failed">Couldn’t show this ad. Load another test ad to try again.</string>
+    <string name="gallery_closed">Test ad closed</string>
+    <string name="gallery_skipped">Ad skipped · No coin earned</string>
+    <string name="gallery_offer">Earn a sample coin?</string>
+    <string name="gallery_terms">Watch the test ad to earn one sample coin. The coin has no cash value.</string>
+    <string name="gallery_watch">Watch test ad</string>
+    <string name="gallery_skip">Skip</string>
+    <string name="gallery_earned">You earned one sample coin.</string>
+    <string name="gallery_no_reward">Test ad closed · No coin earned</string>
+</resources>

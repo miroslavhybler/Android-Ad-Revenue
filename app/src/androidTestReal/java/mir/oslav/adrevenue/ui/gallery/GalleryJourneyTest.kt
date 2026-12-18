@@ -1,0 +1,56 @@
+package mir.oslav.adrevenue.ui.gallery
+
+import android.content.ClipboardManager
+import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.espresso.Espresso
+import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.MainActivity
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class GalleryJourneyTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun signedOutVisitor_copiesBannerCodeSwitchesSizeAndReturnsToSignIn() {
+        val activity = compose.activity
+        compose.waitUntilExactlyOneExists(
+            matcher = hasText(text = activity.getString(R.string.auth_open_gallery)),
+            timeoutMillis = 60_000,
+        )
+        label(R.string.auth_open_gallery).performClick()
+        label(R.string.gallery_banner).performClick()
+        label(R.string.gallery_standard).assertIsDisplayed()
+
+        val standardCode = compose.onNodeWithText(text = ".BANNER", substring = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        label(R.string.gallery_copy).performScrollTo().performClick()
+        label(R.string.gallery_copied).assertIsDisplayed()
+        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        assertEquals(standardCode, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+        label(R.string.gallery_standard).performScrollTo().performClick()
+        label(R.string.gallery_leaderboard).performScrollTo().performClick()
+        label(R.string.gallery_snippet).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text = ".LEADERBOARD", substring = true)
+            .performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(label = activity.getString(R.string.gallery_back))
+            .performClick()
+        label(R.string.gallery_banner_summary).assertIsDisplayed()
+        Espresso.pressBack()
+        label(R.string.auth_sign_in).assertIsDisplayed()
+    }
+
+    private fun label(@StringRes id: Int) = compose.onNodeWithText(text = compose.activity.getString(id))
+}

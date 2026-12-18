@@ -4,116 +4,185 @@ import androidx.annotation.Keep
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
-import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import mir.oslav.adrevenue.ui.account.AccountPane
+import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
+import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
+import mir.oslav.adrevenue.ui.gallery.GalleryFormat
+import mir.oslav.adrevenue.ui.gallery.GalleryScreen
 import mir.oslav.adrevenue.ui.home.HomePane
 import mir.oslav.adrevenue.ui.home.HomeViewModel
-import mir.oslav.adrevenue.ui.gallery.GalleryPane
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
 import mir.oslav.adrevenue.ui.stats.StatsPane
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
-import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun AdMobClientNavDisplay(
-    backStack: NavBackStack<NavKey>,
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
     statsViewModel: StatsViewModel,
-    onNavigate: (Destination) -> Unit,
-    onBack: () -> Unit,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onStatisticsAuthorizationRequested: () -> Unit,
 ) {
+    val authState = authViewModel.uiState.collectAsStateWithLifecycle()
+    val homeState = homeViewModel.uiState.collectAsStateWithLifecycle()
+    val backStack = rememberNavBackStack(Destination.Auth)
+
+    LaunchedEffect(key1 = authState.value.shouldShowAuth, key2 = homeState.value.shouldShowHome) {
+        when {
+            authState.value.shouldShowAuth && backStack.firstOrNull() != Destination.Auth -> {
+                backStack.replaceWith(destination = Destination.Auth)
+            }
+            homeState.value.shouldShowHome && backStack.lastOrNull() == Destination.Auth -> {
+                backStack.replaceWith(destination = Destination.Home)
+            }
+        }
+    }
+
+    val currentDestination = backStack.lastOrNull() as? Destination
+    if (authState.value.isRestoring) {
+        // Keep AuthPane hidden until the persisted session is restored.
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
+
+    val onNavigate: (Destination) -> Unit = backStack::navigate
+    val onBack: () -> Unit = backStack::navigateBack
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
 
-    NavDisplay(
-        modifier = Modifier.fillMaxSize(),
-        backStack = backStack,
-        onBack = onBack,
-        sceneStrategies = listOf(listDetailStrategy),
-        predictivePopTransitionSpec = {
-            fadeIn() togetherWith slideOutHorizontally { it }
-        },
-        entryProvider = entryProvider {
-            entry<Destination.AppDetail> { destination ->
-                AppDetailPane(
-                    appId = destination.appId,
-                    appName = destination.appName,
-                    onBack = onBack,
-                    onAuthorizationRequested = onStatisticsAuthorizationRequested,
-                    viewModel = statsViewModel,
-                )
-            }
-            entry<Destination.Auth>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
-                AuthPane(
-                    onNavigate = onNavigate,
-                    onSignInClick = onSignInClick,
-                    onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
-                    viewModel = authViewModel,
-                )
-            }
+    MainNavigation(
+        currentDestination = currentDestination.takeUnless { authState.value.shouldShowAuth },
+        onNavigate = onNavigate,
+    ) {
+        NavDisplay(
+            modifier = Modifier.fillMaxSize(),
+            backStack = backStack,
+            onBack = onBack,
+            sceneStrategies = listOf(listDetailStrategy),
+            predictivePopTransitionSpec = {
+                fadeIn() togetherWith slideOutHorizontally { it }
+            },
+            entryProvider = entryProvider {
+                entry<Destination.AppDetail> { destination ->
+                    AppDetailPane(
+                        appId = destination.appId,
+                        appName = destination.appName,
+                        onBack = onBack,
+                        onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                        viewModel = statsViewModel,
+                    )
+                }
+                entry<Destination.Auth>(
+                    metadata = ListDetailSceneStrategy.listPane(),
+                ) {
+                    AuthPane(
+                        onNavigate = onNavigate,
+                        onSignInClick = onSignInClick,
+                        onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+                        viewModel = authViewModel,
+                    )
+                }
 
-            entry<Destination.Home>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
-                HomePane(
-                    onNavigate = onNavigate,
-                    onRefreshClick = onRefreshClick,
-                    viewModel = homeViewModel,
-                )
-            }
+                entry<Destination.Home>(
+                    metadata = ListDetailSceneStrategy.listPane(),
+                ) {
+                    HomePane(
+                        onNavigate = onNavigate,
+                        onRefreshClick = onRefreshClick,
+                        viewModel = homeViewModel,
+                    )
+                }
 
-            entry<Destination.Statistics>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
-                StatsPane(
-                    onAppClick = { appId, appName ->
-                        onNavigate(Destination.AppDetail(appId, appName))
-                    },
-                    onAuthorizationRequested = onStatisticsAuthorizationRequested,
-                    viewModel = statsViewModel,
-                )
-            }
+                entry<Destination.Statistics>(
+                    metadata = ListDetailSceneStrategy.listPane(),
+                ) {
+                    StatsPane(
+                        onAppClick = { appId, appName ->
+                            onNavigate(Destination.AppDetail(appId, appName))
+                        },
+                        onAuthorizationRequested = onStatisticsAuthorizationRequested,
+                        viewModel = statsViewModel,
+                    )
+                }
 
-            entry<Destination.Account>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
-                AccountPane()
-            }
+                entry<Destination.Account>(
+                    metadata = ListDetailSceneStrategy.listPane(),
+                ) {
+                    AccountPane()
+                }
 
-            entry<Destination.Gallery>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
-                GalleryPane(onBackClick = onBack, showBackButton = backStack.size > 1)
-            }
+                entry<Destination.Gallery> {
+                    GalleryScreen(
+                        onBack = onBack.takeIf { backStack.firstOrNull() == Destination.Auth },
+                        onNavigate = onNavigate,
+                    )
+                }
+                entry<Destination.GalleryExample> { destination ->
+                    GalleryExampleScreen(format = destination.format, onBack = onBack)
+                }
 
-            entry<Destination.SettingsAndAbout>(
-                metadata = ListDetailSceneStrategy.detailPane(),
-            ) {
-                SettingsAndAboutPane(
-                    onBackClick = onBack,
-                )
-            }
-        },
-    )
+                entry<Destination.SettingsAndAbout>(
+                    metadata = ListDetailSceneStrategy.detailPane(),
+                ) {
+                    SettingsAndAboutPane(
+                        onBackClick = onBack,
+                    )
+                }
+            },
+        )
+    }
+}
+
+private fun NavBackStack<NavKey>.replaceWith(destination: Destination) {
+    if (size == 1 && firstOrNull() == destination) return
+    clear()
+    add(element = destination)
+}
+
+private fun NavBackStack<NavKey>.navigate(destination: Destination) {
+    when (destination) {
+        Destination.Auth,
+        Destination.Home,
+        Destination.Statistics,
+        Destination.Account -> replaceWith(destination = destination)
+
+        Destination.Gallery -> {
+            if (lastOrNull() == Destination.Auth) add(element = destination)
+            else replaceWith(destination = destination)
+        }
+
+        is Destination.GalleryExample,
+        is Destination.AppDetail,
+        Destination.SettingsAndAbout -> {
+            removeAll(predicate = { it == destination })
+            add(element = destination)
+        }
+    }
+}
+
+private fun NavBackStack<NavKey>.navigateBack() {
+    if (size > 1) {
+        removeLastOrNull()
+    }
 }
 
 @Keep
@@ -141,6 +210,10 @@ sealed interface Destination : NavKey {
     @Keep
     @Serializable
     data object Gallery : Destination
+
+    @Keep
+    @Serializable
+    data class GalleryExample(val format: GalleryFormat) : Destination
 
     @Keep
     @Serializable
