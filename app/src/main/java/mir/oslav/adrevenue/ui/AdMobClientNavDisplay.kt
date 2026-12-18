@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -41,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -49,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -61,6 +66,9 @@ import mir.oslav.adrevenue.ui.account.AccountPane
 import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
+import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
+import mir.oslav.adrevenue.ui.gallery.GalleryFormat
+import mir.oslav.adrevenue.ui.gallery.GalleryScreen
 import mir.oslav.adrevenue.ui.home.HomePane
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
@@ -101,7 +109,9 @@ fun MainScreen(
 
     LaunchedEffect(key1 = authState.value.shouldShowAuth, key2 = homeState.value.shouldShowHome) {
         when {
-            authState.value.shouldShowAuth -> backStack.replaceWith(destination = Destination.Auth)
+            authState.value.shouldShowAuth -> {
+                if (backStack.firstOrNull() != Destination.Auth) backStack.replaceWith(destination = Destination.Auth)
+            }
             homeState.value.shouldShowHome && backStack.lastOrNull() == Destination.Auth -> {
                 backStack.replaceWith(destination = Destination.Home)
             }
@@ -109,6 +119,7 @@ fun MainScreen(
     }
 
     val currentDestination = backStack.lastOrNull() as? Destination
+    val inAuthFlow = backStack.firstOrNull() == Destination.Auth
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
     val publisher = homeState.value.selectedAccountName
     val statisticsState = key(publisher) { rememberSaveableStateHolder() }
@@ -147,11 +158,11 @@ fun MainScreen(
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-    } else if (authState.value.isRestoring || (authState.value.shouldShowAuth && currentDestination != Destination.Auth)) {
+    } else if (authState.value.isRestoring || (authState.value.shouldShowAuth && !inAuthFlow)) {
         // Do not compose AuthPane while the persisted session is being restored.
         // This prevents a signed-in user from seeing a one-frame auth screen.
         Box(modifier = Modifier.fillMaxSize())
-    } else if (currentDestination == Destination.Auth) {
+    } else if (inAuthFlow) {
         content()
     } else {
         // Keep the same NavDisplay and its list state when a detail takes over the screen.
@@ -171,7 +182,17 @@ fun MainScreen(
                             )
                         },
                         label = {
-                            Text(text = stringResource(id = navigationItem.labelResource))
+                            val label = if (navigationItem.destination == Destination.Statistics &&
+                                LocalDensity.current.fontScale > 1.5f
+                            ) R.string.navigation_statistics_short else navigationItem.labelResource
+                            Text(
+                                text = stringResource(id = label),
+                                maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(
+                                    minFontSize = 9.sp,
+                                    maxFontSize = LocalTextStyle.current.fontSize,
+                                ),
+                            )
                         },
                     )
                 }
@@ -194,6 +215,12 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Statistics,
         Destination.Account -> replaceWith(destination = destination)
 
+        Destination.Gallery -> {
+            if (lastOrNull() == Destination.Auth) add(element = destination)
+            else replaceWith(destination = destination)
+        }
+
+        is Destination.GalleryExample,
         is Destination.AppDetail,
         is Destination.Month,
         is Destination.History,
@@ -226,6 +253,11 @@ private val mainNavigationItems = listOf(
         destination = Destination.Statistics,
         labelResource = R.string.navigation_statistics,
         icon = Icons.Outlined.BarChart,
+    ),
+    MainNavigationItem(
+        destination = Destination.Gallery,
+        labelResource = R.string.navigation_gallery,
+        icon = Icons.Outlined.AutoAwesome,
     ),
     MainNavigationItem(
         destination = Destination.Account,
@@ -265,6 +297,10 @@ private fun AdMobClientNavDisplay(
     // Removing the navigation bar gives an outgoing list extra height. Measuring
     // it in that space would clamp its scroll offset before Navigation saves it.
     val viewport = remember { PrimaryViewport() }
+    // The catalog can be remeasured while the bottom bar is hidden for an example.
+    var galleryPosition by rememberSaveable(Destination.Gallery in backStack) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
 
     fun backFrom(destination: Destination) {
@@ -391,6 +427,31 @@ private fun AdMobClientNavDisplay(
                 }
             }
 
+            entry<Destination.Gallery>(metadata = mainPane) {
+                val guest = backStack.firstOrNull() == Destination.Auth
+                val listState = rememberLazyListState()
+                val active = backStack.lastOrNull() == Destination.Gallery
+                LaunchedEffect(active) {
+                    if (active) galleryPosition?.let { (index, offset) ->
+                        listState.scrollToItem(index = index, scrollOffset = offset)
+                        galleryPosition = null
+                    }
+                }
+                Box(viewport.modifier(backStack)) {
+                    GalleryScreen(
+                        listState = listState,
+                        onBack = if (guest) ({ backFrom(Destination.Gallery) }) else null,
+                        onNavigate = { destination ->
+                            galleryPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                            onNavigate(destination)
+                        },
+                    )
+                }
+            }
+            entry<Destination.GalleryExample> { destination ->
+                GalleryExampleScreen(format = destination.format, onBack = { backFrom(destination) })
+            }
+
             entry<Destination.Account>(
                 metadata = mainPane,
             ) {
@@ -492,6 +553,14 @@ sealed interface Destination : NavKey {
     @Keep
     @Serializable
     data object Statistics : Destination
+
+    @Keep
+    @Serializable
+    data object Gallery : Destination
+
+    @Keep
+    @Serializable
+    data class GalleryExample(val format: GalleryFormat) : Destination
 
     @Keep
     @Serializable

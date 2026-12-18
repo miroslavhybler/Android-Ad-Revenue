@@ -1,4 +1,5 @@
 <resources>
+    <string name="app_name">Ad Revenue Mock</string>
     <string name="account_google_account">Demo account</string>
     <string name="auth_subtitle">Explore sample reports on this device. No Google account is needed.</string>
     <string name="auth_sign_in">Continue with demo account</string>

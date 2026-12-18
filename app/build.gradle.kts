@@ -84,6 +84,7 @@ dependencies {
     implementation(libs.compose.charts)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.jet.utils)
+    implementation(libs.jet.admob.ads)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material.icons.extended)

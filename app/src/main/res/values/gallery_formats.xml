@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_banner">Banner</string>
+    <string name="gallery_banner_summary">Fixed or adaptive</string>
+    <string name="gallery_native">Native</string>
+    <string name="gallery_native_summary">In your layout</string>
+    <string name="gallery_interstitial">Interstitial</string>
+    <string name="gallery_interstitial_summary">Between screens</string>
+    <string name="gallery_rewarded">Rewarded</string>
+    <string name="gallery_rewarded_summary">Opt in for a bonus</string>
+    <string name="gallery_rewarded_interstitial">Rewarded interstitial</string>
+    <string name="gallery_rewarded_interstitial_summary">Skippable offer</string>
+    <string name="gallery_app_open">App open</string>
+    <string name="gallery_app_open_summary">While loading</string>
+
+    <string name="gallery_standard">Standard · 320 × 50</string>
+    <string name="gallery_standard_tip">Reserve a strip below a summary. Keep it clear of navigation and other tap targets.</string>
+    <string name="gallery_large">Large · 320 × 100</string>
+    <string name="gallery_large_tip">Use the extra height after a section ends. Reserve the space so content stays still while the ad loads.</string>
+    <string name="gallery_rectangle">Medium rectangle · 300 × 250</string>
+    <string name="gallery_rectangle_tip">Place this block between sections of a long article. Leave enough space above and below it to separate the ad from the story.</string>
+    <string name="gallery_full_banner">Full banner · 468 × 60</string>
+    <string name="gallery_full_banner_tip">Use a wide content column on a tablet or in landscape. Center the banner without stretching it.</string>
+    <string name="gallery_leaderboard">Leaderboard · 728 × 90</string>
+    <string name="gallery_leaderboard_tip">Use a wide tablet layout with room for the whole banner. Switch to an adaptive size when the window narrows.</string>
+    <string name="gallery_skyscraper">Wide skyscraper · 160 × 600</string>
+    <string name="gallery_skyscraper_tip">Give this tall ad its own side column alongside long content. Keep controls out of that column.</string>
+    <string name="gallery_anchored">Anchored adaptive</string>
+    <string name="gallery_anchored_tip">Pin a banner to a screen edge. Pass the available width in dp and let the SDK choose the height for this orientation.</string>
+    <string name="gallery_large_anchored">Large anchored adaptive</string>
+    <string name="gallery_large_anchored_tip">Use a taller edge placement when there is room. Measure the space after system insets and reserve the returned height.</string>
+    <string name="gallery_inline">Inline adaptive</string>
+    <string name="gallery_inline_tip">Let the ad scroll with the feed. This example caps the height at 128 dp and uses the width of the content column.</string>
+
+    <string name="gallery_small">Small · Feed card</string>
+    <string name="gallery_small_tip">Place a compact card between groups of posts. Keep the ad label and AdChoices visible. Remember its state above the lazy list.</string>
+    <string name="gallery_medium">Medium · After an article</string>
+    <string name="gallery_medium_tip">Let readers finish the story first. Allow at least 312 dp for the media and label the ad clearly.</string>
+    <string name="gallery_fullscreen">Full screen</string>
+    <string name="gallery_fullscreen_tip">Give the native ad a full page in a swipeable feed. Keep attribution and an exit visible. Use a tall, bounded portrait page so the media and action button both fit.</string>
+    <string name="gallery_video">Video · Medium layout</string>
+    <string name="gallery_video_tip">Give the video test unit at least 312 dp of width. Keep the video, attribution and AdChoices unobstructed. Test inventory can be limited.</string>
+    <string name="gallery_interstitial_tip">Show a full-screen ad at a natural break, like the end of a level. Preload it and let the user continue if it is unavailable.</string>
+    <string name="gallery_rewarded_tip">Offer a choice to watch an ad for a bonus. Grant the bonus only when the reward callback fires. This demo awards one sample coin.</string>
+    <string name="gallery_rewarded_interstitial_tip">At a natural break, explain the reward and give people a clear way to skip the ad. This demo offers one sample coin.</string>
+    <string name="gallery_app_open_tip">Cover the loading screen while the app starts or resumes. Skip the ad if content is ready. This demo opens only when you choose to show it.</string>
+</resources>
