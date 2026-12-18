@@ -27,17 +27,11 @@ fun String.escapedBuildConfigString(): String {
 }
 
 android {
-    flavorDimensions += "dataSource"
-    productFlavors {
-        create("real") { dimension = "dataSource" }
-        create("mock") {
-            dimension = "dataSource"
-            applicationIdSuffix = ".mock"
-        }
-    }
     namespace = "mir.oslav.adrevenue"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -48,11 +42,6 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField(
-            "String",
-            "ADMOB_WEB_CLIENT_ID",
-            "\"$admobWebClientId\"",
-        )
         buildConfigField("String", "DEVELOPER_KNOWLEDGE_API_KEY", "\"$developerKnowledgeApiKey\"")
         buildConfigField("String", "DEVELOPER_KNOWLEDGE_ANDROID_CERT", "\"$developerKnowledgeAndroidCert\"")
     }
@@ -68,6 +57,19 @@ android {
             }
         }
     }
+
+    flavorDimensions += "dataSource"
+    productFlavors {
+        create("real") {
+            dimension = "dataSource"
+            buildConfigField("String", "ADMOB_WEB_CLIENT_ID", "\"$admobWebClientId\"")
+        }
+        create("mock") {
+            dimension = "dataSource"
+            applicationIdSuffix = ".mock"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -81,7 +83,7 @@ android {
 dependencies {
     implementation(files("libs/jet-article-core-debug.aar"))
     implementation(files("libs/jet-article-ui-debug.aar"))
-    implementation (libs.compose.charts)
+    implementation(libs.compose.charts)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.jet.utils)
     implementation(libs.androidx.annotation)
@@ -93,7 +95,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.core.ktx)
@@ -106,18 +107,19 @@ dependencies {
     implementation(libs.androidx.material3.adaptive.navigation.suite)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
-    implementation(libs.google.identity.googleid)
-    implementation(libs.google.play.services.auth)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
     implementation(libs.hilt.android)
-    implementation(libs.ktor.client.android)
+    implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
+    "realImplementation"(libs.androidx.credentials.play.services.auth)
+    "realImplementation"(libs.google.identity.googleid)
+    "realImplementation"(libs.google.play.services.auth)
+    "realImplementation"(libs.kotlinx.coroutines.play.services)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

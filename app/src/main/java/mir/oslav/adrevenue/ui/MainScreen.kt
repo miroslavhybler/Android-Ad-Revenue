@@ -9,7 +9,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
-import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
@@ -80,10 +79,12 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Auth,
         Destination.Home,
         Destination.Statistics,
-        Destination.Account, Destination.Search -> replaceWith(destination = destination)
+        Destination.Search,
+        Destination.Account -> replaceWith(destination = destination)
 
-        Destination.SettingsAndAbout,
-        is Destination.SearchDocumentDetail -> {
+        is Destination.AppDetail,
+        is Destination.SearchDocumentDetail,
+        Destination.SettingsAndAbout -> {
             removeAll(predicate = { it == destination })
             add(element = destination)
         }

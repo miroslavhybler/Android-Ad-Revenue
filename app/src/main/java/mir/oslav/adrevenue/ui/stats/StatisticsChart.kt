@@ -1,6 +1,7 @@
 package mir.oslav.adrevenue.ui.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,21 +58,34 @@ internal fun StatisticsRevenueChartCard(
     bars: List<StatisticsChartBar>,
     timeRange: StatisticsTimeRange,
     period: StatisticsPeriod,
+    dataEndDateEpochMillis: Long,
     currencyCode: String,
     showTrend: Boolean,
+    showBreakdown: Boolean,
+    breakdownDimension: StatisticsBreakdownDimension,
+    breakdown: StatisticsChartBreakdown?,
     revenueTarget: CachedRevenueTarget?,
     onShowTrendChanged: (Boolean) -> Unit,
+    onShowBreakdownChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val barColor = MaterialTheme.colorScheme.primary
+    val cardColors = CardDefaults.cardColors()
+    val seriesColors = statisticsChartColors(cardColors.containerColor)
+    val barColor = seriesColors.first()
     val resources = LocalResources.current
-    val trendColor = MaterialTheme.colorScheme.tertiary
-    val targetColor = MaterialTheme.colorScheme.secondary
+    val trendColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val targetColor = MaterialTheme.colorScheme.onSurface
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val chartData = remember(bars, timeRange, barColor) {
+    val popupContainerColor = MaterialTheme.colorScheme.inverseSurface
+    val popupContentColor = MaterialTheme.colorScheme.inverseOnSurface
+    val chartData = remember(bars, timeRange, period.reportingTimeZone, barColor) {
         bars.map { bar ->
-            val label = formatStatisticsBarLabel(bar = bar, timeRange = timeRange)
+            val label = formatStatisticsBarLabel(
+                bar = bar,
+                timeRange = timeRange,
+                reportingTimeZone = period.reportingTimeZone,
+            )
             Bars(
                 label = label,
                 values = listOf(
@@ -78,8 +98,19 @@ internal fun StatisticsRevenueChartCard(
             )
         }
     }
-    val revenueValues = remember(chartData) {
-        chartData.flatMap { chartBars -> chartBars.values }.map { data -> data.value }
+    val revenueValues = remember(bars) {
+        bars.map { bar -> bar.estimatedEarningsMicros / MICROS_PER_CURRENCY_UNIT }
+    }
+    val stackedBoundValues = remember(breakdown) {
+        breakdown?.bars?.flatMap { bar ->
+            val values = breakdown.series.map { series ->
+                (bar.earningsMicrosBySeries[series.key] ?: 0L) / MICROS_PER_CURRENCY_UNIT
+            }
+            listOf(
+                values.filter { value -> value > 0.0 }.sum(),
+                values.filter { value -> value < 0.0 }.sum(),
+            )
+        }
     }
     val targetProjection = remember(revenueTarget, timeRange, period, bars.size) {
         revenueTarget?.let { configuredTarget ->
@@ -93,15 +124,25 @@ internal fun StatisticsRevenueChartCard(
     }
     val targetLineAmount = targetProjection?.chartLineAmountMicros
         ?.div(MICROS_PER_CURRENCY_UNIT)
-    val chartBoundValues = revenueValues + listOfNotNull(targetLineAmount)
+    val chartBoundValues =
+        (stackedBoundValues ?: revenueValues) + listOfNotNull(targetLineAmount)
     val minValue = minOf(0.0, chartBoundValues.minOrNull() ?: 0.0)
     val maxValue = maxOf(0.0, chartBoundValues.maxOrNull() ?: 0.0)
         .takeUnless { value -> value == 0.0 && minValue == 0.0 }
         ?: EMPTY_CHART_MAX_VALUE
-    val trendAmount = revenueValues.takeIf { values -> values.isNotEmpty() }?.average() ?: 0.0
+    val trendAmount = remember(bars, dataEndDateEpochMillis) {
+        calculateStatisticsTrendAmount(
+            bars = bars,
+            dataEndDateEpochMillis = dataEndDateEpochMillis,
+        )
+    }
     val totalMicros = bars.sumOf { bar -> bar.estimatedEarningsMicros }
     val dataDescription = bars.joinToString(separator = ", ") { bar ->
-        val label = formatStatisticsBarLabel(bar = bar, timeRange = timeRange)
+        val label = formatStatisticsBarLabel(
+            bar = bar,
+            timeRange = timeRange,
+            reportingTimeZone = period.reportingTimeZone,
+        )
         resources.getString(
             R.string.statistics_chart_data_point,
             label,
@@ -128,7 +169,7 @@ internal fun StatisticsRevenueChartCard(
         targetContentDescription,
     ).joinToString(separator = " ")
 
-    Card(modifier = modifier) {
+    Card(modifier = modifier, colors = cardColors) {
         Column(
             modifier = Modifier.padding(all = 16.dp),
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
@@ -145,6 +186,7 @@ internal fun StatisticsRevenueChartCard(
                 )
                 Text(
                     text = formatStatisticsMoney(totalMicros, currencyCode),
+                    color = barColor,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -158,52 +200,78 @@ internal fun StatisticsRevenueChartCard(
                     .height(height = STATISTICS_CHART_HEIGHT)
                     .semantics { contentDescription = chartContentDescription },
             ) {
-                ColumnChart(
-                    data = chartData,
-                    modifier = Modifier.matchParentSize(),
-                    barProperties = BarProperties(
-                        thickness = statisticsBarThickness(barCount = bars.size),
-                        spacing = STATISTICS_CHART_BAR_SPACING,
-                        cornerRadius = Bars.Data.Radius.Rectangle(
-                            topLeft = STATISTICS_CHART_BAR_RADIUS,
-                            topRight = STATISTICS_CHART_BAR_RADIUS,
+                if (breakdown == null) {
+                    ColumnChart(
+                        data = chartData,
+                        modifier = Modifier.matchParentSize(),
+                        barProperties = BarProperties(
+                            thickness = statisticsBarThickness(barCount = bars.size),
+                            spacing = STATISTICS_CHART_BAR_SPACING,
+                            cornerRadius = Bars.Data.Radius.Rectangle(
+                                topLeft = STATISTICS_CHART_BAR_RADIUS,
+                                topRight = STATISTICS_CHART_BAR_RADIUS,
+                            ),
                         ),
-                    ),
-                    labelProperties = LabelProperties(
-                        enabled = true,
-                        textStyle = MaterialTheme.typography.labelSmall.copy(color = contentColor),
-                        padding = STATISTICS_CHART_LABEL_PADDING,
-                    ),
-                    labelHelperProperties = LabelHelperProperties(enabled = false),
-                    indicatorProperties = HorizontalIndicatorProperties(
-                        textStyle = MaterialTheme.typography.labelSmall.copy(color = contentColor),
-                        count = IndicatorCount.CountBased(
-                            count = STATISTICS_CHART_INDICATOR_COUNT,
+                        labelProperties = LabelProperties(
+                            enabled = true,
+                            textStyle = MaterialTheme.typography.labelSmall.copy(
+                                color = contentColor,
+                            ),
+                            padding = STATISTICS_CHART_LABEL_PADDING,
                         ),
-                        contentBuilder = ::formatStatisticsChartAmount,
-                    ),
-                    gridProperties = GridProperties(
-                        xAxisProperties = GridProperties.AxisProperties(
+                        labelHelperProperties = LabelHelperProperties(enabled = false),
+                        indicatorProperties = HorizontalIndicatorProperties(
+                            textStyle = MaterialTheme.typography.labelSmall.copy(
+                                color = contentColor,
+                            ),
+                            count = IndicatorCount.CountBased(
+                                count = STATISTICS_CHART_INDICATOR_COUNT,
+                            ),
+                            contentBuilder = ::formatStatisticsChartAmount,
+                        ),
+                        gridProperties = GridProperties(
+                            xAxisProperties = GridProperties.AxisProperties(
+                                color = SolidColor(value = gridColor),
+                                lineCount = STATISTICS_CHART_INDICATOR_COUNT,
+                            ),
+                            yAxisProperties = GridProperties.AxisProperties(enabled = false),
+                        ),
+                        zeroLineProperties = ZeroLineProperties(
+                            enabled = minValue < 0.0,
                             color = SolidColor(value = gridColor),
-                            lineCount = STATISTICS_CHART_INDICATOR_COUNT,
                         ),
-                        yAxisProperties = GridProperties.AxisProperties(enabled = false),
-                    ),
-                    zeroLineProperties = ZeroLineProperties(
-                        enabled = minValue < 0.0,
-                        color = SolidColor(value = gridColor),
-                    ),
-                    popupProperties = PopupProperties(
-                        contentBuilder = { popup ->
-                            formatStatisticsMoney(
-                                micros = popup.value * MICROS_PER_CURRENCY_UNIT,
-                                currencyCode = currencyCode,
-                            )
-                        },
-                    ),
-                    minValue = minValue,
-                    maxValue = maxValue,
-                )
+                        popupProperties = PopupProperties(
+                            textStyle = MaterialTheme.typography.labelSmall.copy(
+                                color = popupContentColor,
+                            ),
+                            containerColor = popupContainerColor,
+                            contentBuilder = { popup ->
+                                formatStatisticsMoney(
+                                    micros = popup.value * MICROS_PER_CURRENCY_UNIT,
+                                    currencyCode = currencyCode,
+                                )
+                            },
+                        ),
+                        minValue = minValue,
+                        maxValue = maxValue,
+                    )
+                } else {
+                    StatisticsStackedColumnChart(
+                        breakdown = breakdown,
+                        seriesColors = seriesColors,
+                        timeRange = timeRange,
+                        reportingTimeZone = period.reportingTimeZone,
+                        currencyCode = currencyCode,
+                        minValue = minValue,
+                        maxValue = maxValue,
+                        gridColor = gridColor,
+                        contentColor = contentColor,
+                        popupContainerColor = popupContainerColor,
+                        popupContentColor = popupContentColor,
+                        labelTextStyle = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
 
                 if (showTrend || targetProjection != null) {
                     Canvas(
@@ -218,6 +286,7 @@ internal fun StatisticsRevenueChartCard(
                                 minValue = minValue,
                                 maxValue = maxValue,
                                 color = targetColor,
+                                outlineColor = cardColors.containerColor,
                                 strokeWidth = STATISTICS_TARGET_LINE_WIDTH,
                             )
                         }
@@ -228,6 +297,7 @@ internal fun StatisticsRevenueChartCard(
                                 minValue = minValue,
                                 maxValue = maxValue,
                                 color = trendColor,
+                                outlineColor = cardColors.containerColor,
                                 strokeWidth = STATISTICS_TREND_LINE_WIDTH,
                                 pathEffect = PathEffect.dashPathEffect(
                                     intervals = floatArrayOf(
@@ -241,9 +311,14 @@ internal fun StatisticsRevenueChartCard(
                 }
             }
 
+            breakdown?.let { visibleBreakdown ->
+                StatisticsChartSeriesLegend(series = visibleBreakdown.series, colors = seriesColors)
+            }
+
             targetProjection?.let { projection ->
                 val timeRangeLabel = stringResource(
                     id = when (timeRange) {
+                        StatisticsTimeRange.Today -> R.string.statistics_range_today
                         StatisticsTimeRange.Week -> R.string.statistics_range_week
                         StatisticsTimeRange.Month -> R.string.statistics_range_month
                         StatisticsTimeRange.Quarter -> R.string.statistics_range_quarter
@@ -315,6 +390,70 @@ internal fun StatisticsRevenueChartCard(
                     )
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = showBreakdown,
+                        role = Role.Checkbox,
+                        onValueChange = onShowBreakdownChanged,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = showBreakdown,
+                    onCheckedChange = null,
+                )
+                Text(
+                    text = stringResource(
+                        id = when (breakdownDimension) {
+                            StatisticsBreakdownDimension.AdUnit -> R.string.statistics_per_ad_unit
+                            StatisticsBreakdownDimension.App -> R.string.statistics_per_app
+                            StatisticsBreakdownDimension.AdFormat ->
+                                R.string.statistics_per_ad_format
+                        },
+                    ),
+                )
+            }
+        }
+    }
+}
+
+internal fun calculateStatisticsTrendAmount(
+    bars: List<StatisticsChartBar>,
+    dataEndDateEpochMillis: Long,
+): Double {
+    val elapsedValues = bars.asSequence()
+        .filter { bar -> bar.startDateEpochMillis <= dataEndDateEpochMillis }
+        .map { bar -> bar.estimatedEarningsMicros / MICROS_PER_CURRENCY_UNIT }
+        .toList()
+    return elapsedValues.takeIf { values -> values.isNotEmpty() }?.average() ?: 0.0
+}
+
+@Composable
+private fun StatisticsChartSeriesLegend(series: List<StatisticsChartSeries>, colors: List<Color>) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(state = rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(space = 14.dp),
+    ) {
+        series.forEachIndexed { index, item ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+            ) {
+                Canvas(modifier = Modifier.size(size = 10.dp)) {
+                    drawCircle(color = colors.statisticsSeriesColor(index))
+                }
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -324,6 +463,7 @@ private fun DrawScope.drawStatisticsHorizontalLine(
     minValue: Double,
     maxValue: Double,
     color: Color,
+    outlineColor: Color,
     strokeWidth: Dp,
     pathEffect: PathEffect? = null,
 ) {
@@ -331,10 +471,19 @@ private fun DrawScope.drawStatisticsHorizontalLine(
     val fraction = if (range == 0.0) 0.0 else (value - minValue) / range
     val y = (size.height * (1.0 - fraction)).toFloat()
         .coerceIn(minimumValue = 1f, maximumValue = size.height - 1f)
+    val start = Offset(x = 0f, y = y)
+    val end = Offset(x = size.width, y = y)
+    drawLine(
+        color = outlineColor,
+        start = start,
+        end = end,
+        strokeWidth = (strokeWidth + 2.dp).toPx(),
+        pathEffect = pathEffect,
+    )
     drawLine(
         color = color,
-        start = Offset(x = 0f, y = y),
-        end = Offset(x = size.width, y = y),
+        start = start,
+        end = end,
         strokeWidth = strokeWidth.toPx(),
         pathEffect = pathEffect,
     )
@@ -352,7 +501,7 @@ private val STATISTICS_CHART_HEIGHT = 260.dp
 private val STATISTICS_CHART_PLOT_HEIGHT = 210.dp
 private val STATISTICS_CHART_INDICATOR_PADDING = 48.dp
 private val STATISTICS_CHART_BAR_SPACING = 6.dp
-private val STATISTICS_CHART_BAR_RADIUS = 5.dp
+internal val STATISTICS_CHART_BAR_RADIUS = 5.dp
 private val STATISTICS_CHART_LABEL_PADDING = 8.dp
 private val STATISTICS_TREND_LINE_WIDTH = 2.dp
 private val STATISTICS_TARGET_LINE_WIDTH = 2.dp
