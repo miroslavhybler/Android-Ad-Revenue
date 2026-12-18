@@ -1,4 +1,5 @@
 <resources>
+    <string name="app_name">Ad Revenue Mock</string>
     <string name="home_connected_as">Demo data for %1$s</string>
     <string name="home_connected">Demo data</string>
     <string name="account_google_account">Demo account</string>
