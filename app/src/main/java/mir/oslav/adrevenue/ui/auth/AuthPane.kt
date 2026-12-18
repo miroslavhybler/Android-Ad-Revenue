@@ -11,26 +11,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
 import mir.oslav.adrevenue.ui.PreviewUI
@@ -67,6 +64,7 @@ fun AuthPane(
         onRetryClick = { viewModel.retryAccountLoading()?.let(onReauthorize) },
         onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
         onGalleryClick = { onNavigate(Destination.Gallery) },
+        onBrowseGuides = { onNavigate(Destination.PublicGuides) },
         modifier = modifier,
     )
 }
@@ -80,34 +78,41 @@ private fun AuthPaneImpl(
     onRetryClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
     onGalleryClick: () -> Unit,
+    onBrowseGuides: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Let the shortcuts scroll with sign-in when a fixed footer would crowd out the instructions.
+    val compactSignIn = state.step == AuthStep.SignIn &&
+        LocalWindowInfo.current.containerDpSize.height < 500.dp * LocalDensity.current.fontScale
+    val actions = @Composable {
+        AuthBottomAction(
+            state = state,
+            onSignInClick = onSignInClick,
+            onGalleryClick = onGalleryClick,
+            onBrowseGuides = onBrowseGuides,
+            onContinueClick = onContinueClick,
+            onRetryClick = onRetryClick,
+            onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+        )
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            AuthHeader(step = state.step)
-        },
-        bottomBar = {
-            Column {
-                TextButton(
-                    onClick = onGalleryClick,
-                    enabled = state.operation == AuthOperation.Idle,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.auth_open_gallery))
-                }
-                AuthBottomAction(
-                    state = state,
-                    onSignInClick = onSignInClick,
-                    onContinueClick = onContinueClick,
-                    onRetryClick = onRetryClick,
-                    onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
-                )
-            }
-        },
+        topBar = { if (!compactSignIn) AuthHeader(step = state.step) },
+        bottomBar = { if (!compactSignIn) actions() },
     ) { innerPadding ->
+        if (compactSignIn) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .padding(paddingValues = innerPadding)
+                    .verticalScroll(state = rememberScrollState()),
+            ) {
+                SignInStep(modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), state = state)
+                actions()
+            }
+            return@Scaffold
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -168,6 +173,7 @@ private fun AuthPanePreview(
             onRetryClick = {},
             onUseAnotherGoogleAccountClick = {},
             onGalleryClick = {},
+            onBrowseGuides = {},
         )
     }
 }

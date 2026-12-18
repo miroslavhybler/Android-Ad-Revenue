@@ -40,6 +40,8 @@
     <string name="navigation_account">Account</string>
     <string name="navigation_gallery">Gallery</string>
     <string name="auth_open_gallery">Explore ad gallery without signing in</string>
+    <string name="navigation_search">Search</string>
+    <string name="search_detail_back">Back to AdMob guides</string>
     <string name="statistics_title">Statistics</string>
     <string name="statistics_range_today">Today</string>
     <string name="statistics_range_week">Week</string>

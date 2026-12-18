@@ -229,6 +229,8 @@ internal fun AccountSelectionStep(
 internal fun AuthBottomAction(
     state: AuthUiState,
     onSignInClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onBrowseGuides: () -> Unit,
     onContinueClick: () -> Unit,
     onRetryClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
@@ -240,7 +242,7 @@ internal fun AuthBottomAction(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(space = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(space = 12.dp)
     ) {
         AnimatedContent(
             modifier = Modifier
@@ -307,7 +309,17 @@ internal fun AuthBottomAction(
                 }
             }
         }
-
+        val canExplore = !state.isRestoring && state.operation == AuthOperation.Idle
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            TextButton(onClick = onGalleryClick, enabled = canExplore) {
+                Text(text = stringResource(id = R.string.auth_open_gallery), textAlign = TextAlign.Center)
+            }
+            if (state.step == AuthStep.SignIn) {
+                TextButton(onClick = onBrowseGuides, enabled = canExplore) {
+                    Text(text = stringResource(id = R.string.search_browse), textAlign = TextAlign.Center)
+                }
+            }
+        }
 
         Text(
             modifier = Modifier,

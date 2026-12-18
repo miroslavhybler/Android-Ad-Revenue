@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
@@ -62,6 +65,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.data.search.DocumentationSearchResult
 import mir.oslav.adrevenue.ui.account.AccountPane
 import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
@@ -71,6 +75,9 @@ import mir.oslav.adrevenue.ui.gallery.GalleryFormat
 import mir.oslav.adrevenue.ui.gallery.GalleryScreen
 import mir.oslav.adrevenue.ui.home.HomePane
 import mir.oslav.adrevenue.ui.home.HomeViewModel
+import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
+import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
+import mir.oslav.adrevenue.ui.search.SearchPane
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
 import mir.oslav.adrevenue.ui.stats.StatisticsEntry
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
@@ -182,15 +189,18 @@ fun MainScreen(
                             )
                         },
                         label = {
+                            val density = LocalDensity.current
                             val label = if (navigationItem.destination == Destination.Statistics &&
-                                LocalDensity.current.fontScale > 1.5f
+                                density.fontScale > 1.5f
                             ) R.string.navigation_statistics_short else navigationItem.labelResource
+                            // Five fixed-width tabs must still fit when the system doubles text size.
+                            val labelSize = LocalTextStyle.current.fontSize
                             Text(
                                 text = stringResource(id = label),
                                 maxLines = 1,
                                 autoSize = TextAutoSize.StepBased(
-                                    minFontSize = 9.sp,
-                                    maxFontSize = LocalTextStyle.current.fontSize,
+                                    minFontSize = with(density) { 9.sp.toDp().coerceAtMost(10.dp).toSp() },
+                                    maxFontSize = with(density) { labelSize.toDp().coerceAtMost(14.dp).toSp() },
                                 ),
                             )
                         },
@@ -213,6 +223,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Auth,
         Destination.Home,
         Destination.Statistics,
+        Destination.Search,
         Destination.Account -> replaceWith(destination = destination)
 
         Destination.Gallery -> {
@@ -220,6 +231,13 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
             else replaceWith(destination = destination)
         }
 
+        is Destination.SearchDocumentDetail -> {
+            // A second selection in the wide layout replaces the current article.
+            if (lastOrNull() is Destination.SearchDocumentDetail) removeLastOrNull()
+            add(element = destination)
+        }
+
+        Destination.PublicGuides,
         is Destination.GalleryExample,
         is Destination.AppDetail,
         is Destination.Month,
@@ -260,6 +278,11 @@ private val mainNavigationItems = listOf(
         icon = Icons.Outlined.AutoAwesome,
     ),
     MainNavigationItem(
+        destination = Destination.Search,
+        labelResource = R.string.navigation_search,
+        icon = Icons.Outlined.Search,
+    ),
+    MainNavigationItem(
         destination = Destination.Account,
         labelResource = R.string.navigation_account,
         icon = Icons.Outlined.AccountCircle,
@@ -287,12 +310,23 @@ private fun AdMobClientNavDisplay(
     onRefreshClick: (interactive: Boolean) -> Unit,
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
 ) {
-    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+        backNavigationBehavior = BackNavigationBehavior.PopLatest,
+    )
+    val searchListState = rememberLazyListState()
+    val selectedDocument = (backStack.lastOrNull() as? Destination.SearchDocumentDetail)?.result
     // Switching tabs replaces the root. Keep the directional transitions for drill-downs.
-    val mainPane = remember {
-        ListDetailSceneStrategy.listPane() + NavDisplay.transitionSpec {
+    val tabTransition = remember {
+        NavDisplay.transitionSpec {
             fadeIn(tween(180)) togetherWith fadeOut(tween(180))
         }
+    }
+    val mainPane = remember { ListDetailSceneStrategy.listPane() + tabTransition }
+    val searchPane = remember {
+        ListDetailSceneStrategy.listPane(
+            sceneKey = Destination.Search,
+            detailPlaceholder = { SearchDetailPlaceholder() },
+        )
     }
     // Removing the navigation bar gives an outgoing list extra height. Measuring
     // it in that space would clamp its scroll offset before Navigation saves it.
@@ -427,7 +461,7 @@ private fun AdMobClientNavDisplay(
                 }
             }
 
-            entry<Destination.Gallery>(metadata = mainPane) {
+            entry<Destination.Gallery>(metadata = tabTransition) {
                 val guest = backStack.firstOrNull() == Destination.Auth
                 val listState = rememberLazyListState()
                 val active = backStack.lastOrNull() == Destination.Gallery
@@ -450,6 +484,32 @@ private fun AdMobClientNavDisplay(
             }
             entry<Destination.GalleryExample> { destination ->
                 GalleryExampleScreen(format = destination.format, onBack = { backFrom(destination) })
+            }
+
+            entry<Destination.Search>(metadata = searchPane + tabTransition) {
+                Box(viewport.modifier(backStack)) {
+                    SearchPane(
+                        onNavigate = onNavigate,
+                        listState = searchListState,
+                        selectedDocument = selectedDocument,
+                    )
+                }
+            }
+            entry<Destination.PublicGuides>(metadata = searchPane) {
+                SearchPane(
+                    onNavigate = onNavigate,
+                    listState = rememberLazyListState(),
+                    selectedDocument = selectedDocument,
+                    onBack = { onNavigate(Destination.Auth) },
+                )
+            }
+            entry<Destination.SearchDocumentDetail>(
+                metadata = ListDetailSceneStrategy.detailPane(sceneKey = Destination.Search),
+            ) { destination ->
+                SearchDocumentDetailPane(
+                    result = destination.result,
+                    onBack = { backFrom(destination) },
+                )
             }
 
             entry<Destination.Account>(
@@ -561,6 +621,18 @@ sealed interface Destination : NavKey {
     @Keep
     @Serializable
     data class GalleryExample(val format: GalleryFormat) : Destination
+
+    @Keep
+    @Serializable
+    data object Search : Destination
+
+    @Keep
+    @Serializable
+    data object PublicGuides : Destination
+
+    @Keep
+    @Serializable
+    data class SearchDocumentDetail(val result: DocumentationSearchResult) : Destination
 
     @Keep
     @Serializable
