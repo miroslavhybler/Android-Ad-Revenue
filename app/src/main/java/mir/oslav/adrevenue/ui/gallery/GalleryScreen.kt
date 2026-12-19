@@ -19,11 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -119,9 +124,58 @@ private fun GalleryScreenImpl(
                             }
                         }
                     }
+                    item(key = "library") { GalleryLibraryCard() }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GalleryLibraryCard(modifier: Modifier = Modifier) {
+    val handler = LocalUriHandler.current
+    var showLink by rememberSaveable { mutableStateOf(value = false) }
+    OutlinedCard(
+        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
+        onClick = { showLink = !handler.openGalleryLink(url = LIBRARY_URL) },
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painter = painterResource(id = R.drawable.ic_logo_github), contentDescription = null)
+            Column(modifier = Modifier.weight(weight = 1f)) {
+                Text(
+                    text = stringResource(id = R.string.gallery_library_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(id = R.string.gallery_library_github),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Icon(
+                modifier = Modifier.size(size = 20.dp),
+                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    if (showLink) {
+        AlertDialog(
+            onDismissRequest = { showLink = false },
+            title = { Text(text = stringResource(id = R.string.gallery_library_no_browser)) },
+            text = { CodeBlock(title = stringResource(id = R.string.gallery_library_link), code = LIBRARY_URL) },
+            confirmButton = {
+                TextButton(onClick = { showLink = false }) {
+                    Text(text = stringResource(id = android.R.string.ok))
+                }
+            },
+        )
     }
 }
 

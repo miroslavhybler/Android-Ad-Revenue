@@ -4,6 +4,10 @@
     <string name="gallery_back">Back to ad gallery</string>
     <string name="gallery_back_to_sign_in">Back to sign-in</string>
     <string name="gallery_disclosure">Test ads only · No revenue</string>
+    <string name="gallery_library_summary">These snippets use the jet-admob-ads library.</string>
+    <string name="gallery_library_github">View on GitHub</string>
+    <string name="gallery_library_no_browser">No browser available</string>
+    <string name="gallery_library_link">Library link</string>
     <string name="gallery_setup">Setup</string>
     <string name="gallery_setup_title">Set up jet-admob-ads</string>
     <string name="gallery_install">Requires minSdk 24+ and compileSdk 37+.</string>

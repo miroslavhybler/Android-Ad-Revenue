@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -54,7 +55,8 @@ import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
 
 private const val VERSION = "2.0.0-alpha02"
-private const val EXAMPLES = "https://github.com/miroslavhybler/jet-admob-ads/tree/$VERSION/example-app"
+internal const val LIBRARY_URL = "https://github.com/miroslavhybler/jet-admob-ads"
+private const val EXAMPLES = "$LIBRARY_URL/tree/$VERSION/example-app"
 private const val REPOSITORY = """maven(url = "https://jitpack.io")"""
 private val dependency = """
     implementation(
@@ -109,22 +111,23 @@ internal fun GallerySetup(onDismiss: () -> Unit) {
                 Text(text = stringResource(id = R.string.gallery_no_browser))
                 CodeBlock(title = stringResource(id = R.string.gallery_link), code = EXAMPLES)
             } else {
-                TextButton(onClick = {
-                    try {
-                        handler.openUri(uri = EXAMPLES)
-                    } catch (_: ActivityNotFoundException) {
-                        showLink = true
-                    } catch (_: IllegalArgumentException) {
-                        showLink = true
-                    } catch (_: SecurityException) {
-                        showLink = true
-                    }
-                }) {
+                TextButton(onClick = { showLink = !handler.openGalleryLink(url = EXAMPLES) }) {
                     Text(text = stringResource(id = R.string.gallery_examples))
                 }
             }
         }
     }
+}
+
+internal fun UriHandler.openGalleryLink(url: String): Boolean = try {
+    openUri(uri = url)
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 private val kotlinTokens = Regex("""\b(val|var|by|if|return|try|finally|override|object|fun|true|false|null|is)\b|\b[A-Z_]{3,}\b""")
