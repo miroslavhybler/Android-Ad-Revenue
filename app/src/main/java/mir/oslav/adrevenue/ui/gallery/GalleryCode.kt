@@ -54,13 +54,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
 
-private const val VERSION = "2.0.0-alpha02"
+internal const val GALLERY_LIBRARY_VERSION = "2.0.0-alpha02"
 internal const val LIBRARY_URL = "https://github.com/miroslavhybler/jet-admob-ads"
-private const val EXAMPLES = "$LIBRARY_URL/tree/$VERSION/example-app"
+internal const val EXAMPLES = "$LIBRARY_URL/tree/$GALLERY_LIBRARY_VERSION/example-app"
 private const val REPOSITORY = """maven(url = "https://jitpack.io")"""
 private val dependency = """
     implementation(
-        "com.github.miroslavhybler:jet-admob-ads:$VERSION"
+        "com.github.miroslavhybler:jet-admob-ads:$GALLERY_LIBRARY_VERSION"
     )
 """.trimIndent()
 private val initialization = """

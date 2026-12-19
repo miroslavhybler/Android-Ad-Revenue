@@ -6,7 +6,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -58,7 +57,6 @@ class GalleryLibraryCardTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text = label))
         compose.onNodeWithText(text = label)
             .assertIsDisplayed()
-            .assertTextContains(compose.activity.getString(R.string.gallery_library_summary))
             .performClick()
     }
 }

@@ -37,7 +37,7 @@ class GalleryJourneyTest {
         openGallery()
         label(R.string.gallery_setup).performClick()
         val activity = compose.activity
-        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val clipboard = compose.runOnIdle { activity.getSystemService(ClipboardManager::class.java) }
         fun copyBlock(@StringRes title: Int): String {
             val action = activity.getString(R.string.gallery_copy_label, activity.getString(title))
             compose.onNode(SemanticsMatcher(action) {
@@ -61,12 +61,14 @@ class GalleryJourneyTest {
         openGallery()
         label(R.string.gallery_banner).performClick()
         label(R.string.gallery_standard).assertIsDisplayed()
+        label(R.string.gallery_play).assertIsDisplayed()
+        label(R.string.gallery_code).performClick()
 
         val standardCode = compose.onNodeWithText(text = ".BANNER", substring = true)
             .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         label(R.string.gallery_copy).performScrollTo().performClick()
         label(R.string.gallery_copied).assertIsDisplayed()
-        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val clipboard = compose.runOnIdle { activity.getSystemService(ClipboardManager::class.java) }
         assertEquals(standardCode, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
         label(R.string.gallery_standard).performScrollTo().performClick()
@@ -77,7 +79,8 @@ class GalleryJourneyTest {
         if (activity.resources.configuration.screenWidthDp < GalleryVariant.Leaderboard.fixedWidthDp) {
             label(R.string.gallery_use_adaptive).performScrollTo().performClick()
             label(R.string.gallery_anchored).performScrollTo().assertIsDisplayed()
-            label(R.string.gallery_load).performScrollTo().assertIsDisplayed()
+            label(R.string.gallery_preview).performClick()
+            label(R.string.gallery_play).performScrollTo().assertIsDisplayed()
         }
 
         compose.onNodeWithContentDescription(label = activity.getString(R.string.gallery_back))

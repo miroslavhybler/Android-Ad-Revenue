@@ -3,6 +3,7 @@ package mir.oslav.adrevenue.ui.gallery
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,13 +21,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +78,7 @@ private fun GalleryScreenImpl(
                 title = stringResource(id = R.string.gallery_title),
                 onBack = onBack,
                 backLabel = stringResource(id = R.string.gallery_back_to_sign_in),
+                showDisclosure = true,
             )
             BoxWithConstraints(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
                 val minWidth = 142.dp * LocalDensity.current.fontScale.coerceAtLeast(minimumValue = 1f)
@@ -108,7 +108,7 @@ private fun GalleryScreenImpl(
                                     if (columns == 1) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             PlacementArt(
-                                                modifier = Modifier.padding(start = 10.dp).size(size = 76.dp),
+                                                modifier = Modifier.size(size = 80.dp),
                                                 format = format,
                                             )
                                             FormatLabel(format = format)
@@ -124,7 +124,7 @@ private fun GalleryScreenImpl(
                             }
                         }
                     }
-                    item(key = "library") { GalleryLibraryCard() }
+                    item(key = "library") { GalleryLinks() }
                 }
             }
         }
@@ -132,46 +132,46 @@ private fun GalleryScreenImpl(
 }
 
 @Composable
-private fun GalleryLibraryCard(modifier: Modifier = Modifier) {
+internal fun GalleryLinks(modifier: Modifier = Modifier, variant: GalleryVariant? = null) {
     val handler = LocalUriHandler.current
-    var showLink by rememberSaveable { mutableStateOf(value = false) }
-    OutlinedCard(
-        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
-        onClick = { showLink = !handler.openGalleryLink(url = LIBRARY_URL) },
-        shape = MaterialTheme.shapes.large,
+    var unavailable by rememberSaveable { mutableStateOf<String?>(value = null) }
+    fun open(url: String) {
+        if (!handler.openGalleryLink(url = url)) unavailable = url
+    }
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painter = painterResource(id = R.drawable.ic_logo_github), contentDescription = null)
-            Column(modifier = Modifier.weight(weight = 1f)) {
-                Text(
-                    text = stringResource(id = R.string.gallery_library_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = stringResource(id = R.string.gallery_library_github),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+        TextButton(onClick = { open(LIBRARY_URL) }) {
             Icon(
-                modifier = Modifier.size(size = 20.dp),
+                modifier = Modifier.size(size = 18.dp),
+                painter = painterResource(id = R.drawable.ic_logo_github),
+                contentDescription = null,
+            )
+            Text(modifier = Modifier.padding(start = 8.dp), text = stringResource(id = R.string.gallery_library_github))
+        }
+        val linkLabel = when {
+            variant == null -> R.string.gallery_example_app
+            variant.format.usesGoogleSdkDirectly -> R.string.gallery_sdk_guide
+            else -> R.string.gallery_view_source
+        }
+        TextButton(onClick = { open(variant?.exampleUrl ?: EXAMPLES) }) {
+            Text(text = stringResource(id = linkLabel))
+            Icon(
+                modifier = Modifier.padding(start = 6.dp).size(size = 18.dp),
                 imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }
-    if (showLink) {
+    unavailable?.let { url ->
         AlertDialog(
-            onDismissRequest = { showLink = false },
+            onDismissRequest = { unavailable = null },
             title = { Text(text = stringResource(id = R.string.gallery_library_no_browser)) },
-            text = { CodeBlock(title = stringResource(id = R.string.gallery_library_link), code = LIBRARY_URL) },
+            text = { CodeBlock(title = stringResource(id = R.string.gallery_link), code = url) },
             confirmButton = {
-                TextButton(onClick = { showLink = false }) {
+                TextButton(onClick = { unavailable = null }) {
                     Text(text = stringResource(id = android.R.string.ok))
                 }
             },
@@ -197,8 +197,9 @@ internal fun GalleryHeader(
     title: String,
     onBack: (() -> Unit)?,
     backLabel: String,
+    showDisclosure: Boolean = false,
+    action: @Composable () -> Unit = { SetupButton() },
 ) {
-    var setup by rememberSaveable { mutableStateOf(value = false) }
     Column(modifier = modifier.widthIn(max = 840.dp).fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
@@ -217,27 +218,24 @@ internal fun GalleryHeader(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
             )
-            TextButton(onClick = { setup = true }) {
-                Text(text = stringResource(id = R.string.gallery_setup))
-            }
+            action()
         }
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                modifier = Modifier.size(size = 18.dp),
-                imageVector = Icons.Outlined.Science,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+        if (showDisclosure) {
             Text(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 text = stringResource(id = R.string.gallery_disclosure),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+@Composable
+internal fun SetupButton(modifier: Modifier = Modifier) {
+    var setup by rememberSaveable { mutableStateOf(value = false) }
+    TextButton(modifier = modifier, onClick = { setup = true }) {
+        Text(text = stringResource(id = R.string.gallery_setup))
     }
     if (setup) GallerySetup(onDismiss = { setup = false })
 }

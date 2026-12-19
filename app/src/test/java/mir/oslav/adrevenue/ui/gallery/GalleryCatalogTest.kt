@@ -6,7 +6,7 @@ import org.junit.Test
 
 class GalleryCatalogTest {
     @Test
-    fun gallery_groupsVariantsUnderTheirFormatWithTheDefaultFirst() {
+    fun gallery_groupsVariantsInPickerOrder() {
         val expected = mapOf(
             GalleryFormat.Banner to listOf(
                 GalleryVariant.Banner,
@@ -22,8 +22,8 @@ class GalleryCatalogTest {
             GalleryFormat.Native to listOf(
                 GalleryVariant.NativeSmall,
                 GalleryVariant.NativeMedium,
-                GalleryVariant.NativeFullScreen,
                 GalleryVariant.NativeVideo,
+                GalleryVariant.NativeFullScreen,
             ),
             GalleryFormat.Interstitial to listOf(GalleryVariant.Interstitial),
             GalleryFormat.Rewarded to listOf(GalleryVariant.Rewarded),

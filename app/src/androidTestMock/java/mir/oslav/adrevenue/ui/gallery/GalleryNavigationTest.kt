@@ -29,7 +29,7 @@ class GalleryNavigationTest {
         val card = compose.onNodeWithText(text = summary)
         val before = card.fetchSemanticsNode().boundsInRoot
         card.performClick()
-        compose.onNodeWithText(text = activity.getString(R.string.gallery_load)).assertExists()
+        compose.onNodeWithText(text = activity.getString(R.string.gallery_play)).assertExists()
         Espresso.pressBack()
         card.assertIsDisplayed()
         assertEquals(before, card.fetchSemanticsNode().boundsInRoot)
