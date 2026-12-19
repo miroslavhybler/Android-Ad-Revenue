@@ -153,13 +153,22 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun needsRefresh(state: HomeUiState): Boolean =
-        !state.signingOut && !authSession.reconnectRequired.value && !authSession.authorizing.value &&
-            // A request from before publisher midnight must not block a new day.
-            operationState.value.refreshingPeriod != state.period &&
-            state.period == state.selection.period(clock.now(), state.period.reportingTimeZone) &&
-            (authSession.accessToken.value.isNullOrBlank() ||
-                state.snapshot.findStatisticsReport(state.period)?.isFresh(clock.now()) != true)
+    fun needsRefresh(state: HomeUiState): Boolean {
+        if (state.signingOut || authSession.reconnectRequired.value || authSession.authorizing.value) return false
+        // A request from before publisher midnight must not block a new day.
+        if (operationState.value.refreshingPeriod == state.period) return false
+        val now = clock.now()
+        if (state.period != state.selection.period(now, state.period.reportingTimeZone)) return false
+        val paired = state.snapshot.findStatisticsReport(state.period)
+        if (state.snapshot.widgetNeedsReconnect || authSession.accessToken.value.isNullOrBlank() ||
+            paired?.isFresh(now) != true
+        ) return true
+        // The widget may have checked Today after Home. Refresh the pair together
+        // so opening the widget cannot pair that newer figure with older app rows.
+        val summary = state.snapshot.widgetReport ?: return false
+        return state.selection == HomePeriod.Today && summary.dateEpochMillis == state.period.startDateEpochMillis &&
+            summary.refreshedAtEpochMillis > paired.refreshedAtEpochMillis
+    }
 
     fun authorizationStartedForRefresh() {
         refreshJob?.cancel()

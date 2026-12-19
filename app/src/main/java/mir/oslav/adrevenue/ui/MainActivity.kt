@@ -9,6 +9,9 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
@@ -21,6 +24,7 @@ import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.widget.OpenToday
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -33,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private val authViewModel: AuthViewModel by viewModels()
     private val homeViewModel: HomeViewModel by viewModels()
     private val statsViewModel: StatsViewModel by viewModels()
+    private var openToday by mutableStateOf(false)
 
     private var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
     private var consent: AdMobAuthSession.Resolution? = null
@@ -65,8 +70,14 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OpenToday) openToday = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openToday = savedInstanceState == null && intent.action == OpenToday
         authSession.resolution?.let { registerConsent(it) }
         enableEdgeToEdge()
         setContent {
@@ -83,6 +94,8 @@ class MainActivity : ComponentActivity() {
                     onUseAnotherGoogleAccountClick = ::useAnotherGoogleAccount,
                     onRefreshClick = ::requestRefreshAuthorization,
                     onStatisticsAuthorizationRequested = ::requestStatisticsAuthorization,
+                    openToday = openToday,
+                    onTodayOpened = { openToday = false },
                 )
             }
         }

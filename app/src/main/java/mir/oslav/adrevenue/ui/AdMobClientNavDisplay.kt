@@ -74,6 +74,7 @@ import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryFormat
 import mir.oslav.adrevenue.ui.gallery.GalleryScreen
 import mir.oslav.adrevenue.ui.home.HomePane
+import mir.oslav.adrevenue.ui.home.HomePeriod
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
 import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
@@ -96,6 +97,8 @@ fun MainScreen(
     onUseAnotherGoogleAccountClick: () -> Unit,
     onRefreshClick: (interactive: Boolean) -> Unit,
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
+    openToday: Boolean = false,
+    onTodayOpened: () -> Unit = {},
 ) {
     val authState = authViewModel.uiState.collectAsStateWithLifecycle()
     val homeState = homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -128,6 +131,17 @@ fun MainScreen(
     val currentDestination = backStack.lastOrNull() as? Destination
     val inAuthFlow = backStack.firstOrNull() == Destination.Auth
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
+    LaunchedEffect(openToday, authState.value.isRestoring, authState.value.shouldShowAuth, homeState.value.shouldShowHome) {
+        if (!openToday || authState.value.isRestoring) return@LaunchedEffect
+        if (authState.value.shouldShowAuth) {
+            backStack.replaceWith(Destination.Auth)
+        } else if (homeState.value.shouldShowHome) {
+            homeViewModel.selectPeriod(HomePeriod.Today)
+            homeList.requestScrollToItem(0)
+            backStack.replaceWith(Destination.Home)
+        } else return@LaunchedEffect
+        onTodayOpened()
+    }
     val publisher = homeState.value.selectedAccountName
     val statisticsState = key(publisher) { rememberSaveableStateHolder() }
     LaunchedEffect(currentDestination, publisher) {

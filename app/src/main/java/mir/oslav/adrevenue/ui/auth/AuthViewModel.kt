@@ -67,7 +67,7 @@ class AuthViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val restoreFailure = runCatching {
-                repository.restore()
+                repository.ensureRestored()
             }.exceptionOrNull()
             val snapshot = repository.snapshot.value
 
