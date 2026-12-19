@@ -71,6 +71,6 @@ class MockAdMobBackend @Inject constructor(
             startDateEpochMillis = startDateEpochMillis,
             endDateEpochMillis = endDateEpochMillis,
             includeAppDimension = includeAppDimension,
-        )
+        ).copy(dataDelayed = !includeAppDimension && scenario.delayedSummary)
     }
 }

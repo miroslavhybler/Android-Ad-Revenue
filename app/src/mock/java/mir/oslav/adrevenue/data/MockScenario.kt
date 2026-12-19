@@ -84,6 +84,7 @@ class MockScenario private constructor(
     @Volatile var omitDay: Int? = null // Number of calendar days before today.
     @Volatile var omitRequestsDay: Int? = null // Calendar days before the fixed March 11 anchor.
     @Volatile var legacyRequests = false
+    @Volatile var delayedSummary = false
     @Volatile var zeroImpressions = false
     @Volatile var metricExample = false
     @Volatile var sparseApp = false

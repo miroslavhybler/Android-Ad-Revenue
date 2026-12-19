@@ -168,7 +168,8 @@ class AdMobRepository @Inject constructor(
                 accountName = accountName,
                 startDateEpochMillis = period.first,
                 endDateEpochMillis = period.last,
-                report = detail,
+                // Both reports back the same on-screen timestamp.
+                report = detail.copy(dataDelayed = detail.dataDelayed || totals.dataDelayed),
                 refreshedAtEpochMillis = refreshed,
                 reportingTimeZone = zone,
                 includesAdUnits = true,

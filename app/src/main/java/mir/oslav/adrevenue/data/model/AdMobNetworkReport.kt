@@ -12,6 +12,7 @@ data class AdMobNetworkReport(
     val matchingRowCount: Int,
     val rows: List<AdMobReportRow>,
     val reportingTimeZone: String = AdMobApiConstants.FallbackReportTimeZone,
+    val dataDelayed: Boolean = false,
 ) {
     val totalEstimatedEarningsMicros: Long = rows.sumOf { it.estimatedEarningsMicros ?: 0L }
     val totalImpressions: Long = rows.sumOf { it.impressions ?: 0L }

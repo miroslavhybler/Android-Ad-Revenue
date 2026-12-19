@@ -600,43 +600,22 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, 
     val trend = state.trend
     val total = state.legacySummary?.totalMicros ?: trend?.totalMicros
     Column(modifier = modifier.fillMaxWidth()) {
-        if (trend != null && total != null) {
-            Text(
-                text = stringResource(
-                    if (trend.subtotal && state.legacySummary == null) R.string.report_subtotal else R.string.home_metric_estimated_earnings,
-                ),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = formatStatisticsMoney(total, state.currencyCode),
-                    modifier = Modifier.testTag("stats-total"),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 36.sp),
-                    maxLines = 1,
-                )
-                state.targetDifferenceMicros?.takeUnless { history }?.let { delta ->
-                    val difference = if (delta in -9_999..9_999) {
-                        stringResource(R.string.stats_less_than, formatStatisticsMoney(10_000L, state.currencyCode))
-                    } else signedMoney(delta, state.currencyCode)
+        if (trend != null) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (total == null) {
                     Text(
-                        text = when {
-                            delta == 0L -> stringResource(R.string.stats_on_target)
-                            delta > 0L -> stringResource(R.string.stats_above, difference)
-                            else -> stringResource(R.string.stats_below, difference)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.testTag("stats-target-progress"),
+                        text = stringResource(if (trend.empty) R.string.statistics_no_data else R.string.stats_unknown),
+                        modifier = Modifier.weight(1f),
                     )
+                } else {
+                    EarningsAmount(modifier = Modifier.weight(1f), state = state, total = total, history = history)
+                }
+                if (!trend.empty && state.legacySummary == null) {
+                    PeriodMetricsButton(trend = trend, period = state.period, currencyCode = state.currencyCode)
                 }
             }
+        }
+        if (trend != null && total != null) {
             if (state.legacySummary != null) {
                 val summary = state.legacySummary
                 Text(
@@ -680,8 +659,6 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, 
                     )
                 }
             }
-        } else if (trend != null) {
-            Text(text = stringResource(if (trend.empty) R.string.statistics_no_data else R.string.stats_unknown))
         }
         state.refreshedAtEpochMillis?.let { timestamp ->
             val saved = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
@@ -689,6 +666,7 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, 
                 text = stringResource(
                     when {
                         state.legacySummary != null -> R.string.report_detail_time
+                        state.report?.dataDelayed == true -> R.string.report_delayed
                         !state.isOnline || state.message != null -> R.string.stats_cached
                         else -> R.string.home_updated
                     },
@@ -704,6 +682,54 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, 
             UiMessageText(message = state.message.copy(details = null))
         } else if (trend == null) {
             Text(text = stringResource(if (state.isLoading) R.string.home_waiting else R.string.home_not_loaded))
+        }
+    }
+}
+
+@Composable
+private fun EarningsAmount(
+    modifier: Modifier = Modifier,
+    state: StatsUiState,
+    total: Long,
+    history: Boolean,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(
+                if (state.trend?.subtotal == true && state.legacySummary == null) R.string.report_subtotal
+                else R.string.home_metric_estimated_earnings,
+            ),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatStatisticsMoney(total, state.currencyCode),
+                modifier = Modifier.testTag("stats-total"),
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 36.sp),
+                maxLines = 1,
+            )
+            state.targetDifferenceMicros?.takeUnless { history }?.let { delta ->
+                val difference = if (delta in -9_999..9_999) {
+                    stringResource(R.string.stats_less_than, formatStatisticsMoney(10_000L, state.currencyCode))
+                } else signedMoney(delta, state.currencyCode)
+                Text(
+                    text = when {
+                        delta == 0L -> stringResource(R.string.stats_on_target)
+                        delta > 0L -> stringResource(R.string.stats_above, difference)
+                        else -> stringResource(R.string.stats_below, difference)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.testTag("stats-target-progress"),
+                )
+            }
         }
     }
 }

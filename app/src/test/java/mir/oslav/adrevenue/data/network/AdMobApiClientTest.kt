@@ -25,6 +25,14 @@ class AdMobApiClientTest {
     )
 
     @Test
+    fun delayedReportWarningSurvivesParsingEvenWithOtherWarnings() {
+        val report = parse("""[{"header":{}},{"footer":{"warnings":[{"type":"OTHER"},{"type":"DATA_DELAYED"}]}}]""")
+        assertTrue(report.dataDelayed)
+        assertFalse(parse("""[{"header":{}},{"footer":{"warnings":[{"type":"OTHER"}]}}]""").dataDelayed)
+        assertFalse(parse("""[{"header":{}},{"footer":{}}]""").dataDelayed)
+    }
+
+    @Test
     fun serializedReportRequestsIncludeCountsForBothCompatibleDimensionSets() {
         val metrics = setOf(
             "ESTIMATED_EARNINGS", "AD_REQUESTS", "IMPRESSIONS", "CLICKS", "MATCH_RATE", "IMPRESSION_RPM",

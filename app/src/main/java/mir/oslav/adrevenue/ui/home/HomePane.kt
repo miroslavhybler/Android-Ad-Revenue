@@ -112,8 +112,14 @@ fun HomePane(
             viewModel.trackPublisherDay(state.period.reportingTimeZone)
         }
     }
-    LaunchedEffect(state.selectedAccountName, state.period, state.isOnline) {
-        if (state.shouldShowHome && state.isOnline && viewModel.needsRefresh(state)) onRefreshClick(false)
+    LaunchedEffect(owner, state.selectedAccountName, state.period, state.isOnline) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Recheck the latest cache even when returning on the same publisher day.
+            val current = viewModel.uiState.value
+            if (current.shouldShowHome && current.isOnline && viewModel.needsRefresh(current)) {
+                onRefreshClick(false)
+            }
+        }
     }
     HomePaneImpl(
         currentState = state,
@@ -509,7 +515,11 @@ private fun EarningsSummary(
                 } else {
                     val updated = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
                     stringResource(
-                        if (state.isOnline && state.message == null) R.string.home_updated else R.string.home_cached_time,
+                        when {
+                            state.dataDelayed -> R.string.report_delayed
+                            state.isOnline && state.message == null -> R.string.home_updated
+                            else -> R.string.home_cached_time
+                        },
                         updated,
                     )
                 }

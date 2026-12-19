@@ -1,0 +1,4 @@
+<resources>
+    <string name="stats_show_period_totals">Show period totals</string>
+    <string name="stats_period_totals">Period totals</string>
+</resources>

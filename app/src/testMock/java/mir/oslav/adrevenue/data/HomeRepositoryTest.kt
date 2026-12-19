@@ -132,6 +132,32 @@ class HomeRepositoryTest {
     }
 
     @Test
+    fun inactiveDirectoryAppKeepsNoDataWithoutQualifyingReconciledEarnings() = runBlocking {
+        val yesterday = march(10)
+        scenario.sparseApp = true // The first app has no rows on this date.
+        refresh(yesterday, yesterday)
+        val saved = cache.read()
+        val inactive = saved.apps.first().appId
+        val report = saved.homeReports.single()
+        assertFalse(report.partial)
+        assertTrue(report.partialAppIds.isEmpty())
+        assertTrue(inactive in report.amounts)
+        assertNull(report.amounts[inactive])
+        assertTrue(requireNotNull(report.totalMicros) > 0L)
+        assertEquals(report.totalMicros, report.amounts.values.filterNotNull().sum())
+        repository.setHomeAppHidden(accountName = publisher.name, appId = inactive, hidden = true)
+        assertEquals(report, cache.read().homeReport(yesterday, yesterday))
+
+        val oldReport = report.copy(partial = true, partialAppIds = setOf(inactive))
+        val old = saved.copy(homeReports = listOf(oldReport))
+        assertEquals(report, old.homeReport(yesterday, yesterday))
+        val otherRefresh = saved.statisticsReports.single().copy(
+            refreshedAtEpochMillis = report.refreshedAtEpochMillis + 1L,
+        )
+        assertEquals(oldReport, old.copy(statisticsReports = listOf(otherRefresh)).homeReport(yesterday, yesterday))
+    }
+
+    @Test
     fun homeVisibilityIsScopedToTheSelectedPublisherAndClearedOnSignOut() = runBlocking {
         val firstId = repository.snapshot.value.apps.first().appId
         repository.setHomeAppHidden(accountName = publisher.name, appId = firstId, hidden = true)

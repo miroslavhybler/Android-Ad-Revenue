@@ -13,6 +13,7 @@
     <string name="home_partial">Some apps have incomplete data.</string>
     <string name="home_no_cached_period">Offline. No saved data for this period.</string>
     <string name="home_cached_time">Saved %1$s</string>
+    <string name="report_delayed">AdMob data delayed · Checked %1$s</string>
     <string name="home_information">Report details</string>
     <string name="home_date_label">Report dates</string>
     <string name="home_close">Close</string>

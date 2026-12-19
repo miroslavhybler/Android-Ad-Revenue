@@ -50,16 +50,26 @@ fun CachedAdMobSnapshot.homeReport(
 ): CachedHomeReport? {
     val account = selectedAccount ?: return null
     val saved = savedHomeReport(startDateEpochMillis..endDateEpochMillis)
-    if (saved != null && (saved.expectedDays > 0 || saved.totalMicros != null)) return saved
+    val cached = saved?.takeIf { it.expectedDays > 0 || it.totalMicros != null }
+    if (cached != null) {
+        // Older snapshots marked apps with no rows as partial. Only re-evaluate them
+        // when we still have the summary and detail rows from that same refresh.
+        val inactiveMarkedPartial = cached.partial && !cached.missingMetric &&
+            cached.partialAppIds.any { cached.amounts[it] == null }
+        if (!inactiveMarkedPartial) return cached
+    }
 
     val detail = statisticsReport(startDateEpochMillis, endDateEpochMillis, requireAdUnits = false)
     if (detail != null) {
+        if (cached != null && (detail.summaryRows == null || detail.refreshedAtEpochMillis != cached.refreshedAtEpochMillis)) {
+            return cached
+        }
         return buildHomeReport(
             account = account,
             startDateEpochMillis = startDateEpochMillis,
             endDateEpochMillis = endDateEpochMillis,
             refreshedAtEpochMillis = detail.refreshedAtEpochMillis,
-            apps = apps,
+            apps = cached?.apps ?: apps,
             summary = detail.summaryRows,
             detail = detail.report.rows,
         )
@@ -126,7 +136,8 @@ internal fun buildHomeReport(
     val reportedDays = days.count { it.reported }
     val expectedDates = days.mapTo(mutableSetOf()) { it.dateEpochMillis }
     val partialApps = appIds.filterTo(mutableSetOf()) { id ->
-        val rows = byApp[id].orEmpty()
+        // A directory entry alone is not evidence that the app reported during this period.
+        val rows = byApp[id] ?: return@filterTo false
         rows.any { it.estimatedEarningsMicros == null } ||
             rows.mapTo(mutableSetOf()) { it.dateEpochMillis } != expectedDates
     }

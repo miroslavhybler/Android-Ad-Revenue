@@ -155,6 +155,7 @@ class AdMobApiClient @Inject constructor(
         var startDate = ""
         var endDate = ""
         var matchingRowCount = 0
+        var dataDelayed = false
         var reportingTimeZone = normalizeAdMobReportTimeZone(requestedReportingTimeZone)
         val rows = mutableListOf<AdMobReportRow>()
         val dates = mutableMapOf<String, ParsedReportDate>()
@@ -227,6 +228,9 @@ class AdMobApiClient @Inject constructor(
 
             entry["footer"].asObjectOrNull()?.let { footer ->
                 matchingRowCount = footer.intValue("matchingRowCount")
+                dataDelayed = (footer["warnings"] as? JsonArray)?.any {
+                    it.asObjectOrNull()?.stringValue("type") == "DATA_DELAYED"
+                } == true
             }
         }
 
@@ -238,6 +242,7 @@ class AdMobApiClient @Inject constructor(
             matchingRowCount = matchingRowCount,
             rows = rows.sortedByDescending { it.dateEpochMillis ?: Long.MIN_VALUE },
             reportingTimeZone = reportingTimeZone,
+            dataDelayed = dataDelayed,
         )
     }
 

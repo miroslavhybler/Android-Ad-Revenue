@@ -80,13 +80,15 @@ class HomeViewModel @Inject constructor(
             startDateEpochMillis = period.startDateEpochMillis,
             endDateEpochMillis = period.endDateEpochMillis,
         )
+        val statistics = snapshot.findStatisticsReport(period)
         HomeUiState(
             isOnline = online,
             isRefreshing = operation.isRefreshing,
             signingOut = operation.signingOut,
             clearFailed = operation.clearFailed,
             visibilitySaveFailed = operation.visibilitySaveFailed,
-            message = operation.message.forReport(snapshot.findStatisticsReport(period)),
+            message = operation.message.forReport(statistics),
+            dataDelayed = statistics?.report?.dataDelayed == true,
             snapshot = snapshot,
             period = period,
             selection = choice,
@@ -152,13 +154,16 @@ class HomeViewModel @Inject constructor(
     }
 
     fun needsRefresh(state: HomeUiState): Boolean =
-        !authSession.reconnectRequired.value && !authSession.authorizing.value &&
+        !state.signingOut && !authSession.reconnectRequired.value && !authSession.authorizing.value &&
+            // A request from before publisher midnight must not block a new day.
+            operationState.value.refreshingPeriod != state.period &&
+            state.period == state.selection.period(clock.now(), state.period.reportingTimeZone) &&
             (authSession.accessToken.value.isNullOrBlank() ||
                 state.snapshot.findStatisticsReport(state.period)?.isFresh(clock.now()) != true)
 
     fun authorizationStartedForRefresh() {
         refreshJob?.cancel()
-        operationState.value = HomeOperationState(isRefreshing = true)
+        operationState.value = HomeOperationState(refreshingPeriod = uiState.value.period)
     }
 
     fun authorizationFailed(throwable: Throwable) {
@@ -179,7 +184,7 @@ class HomeViewModel @Inject constructor(
         val period = selection.value.period(now = clock.now(), zone = state.period.reportingTimeZone)
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            operationState.value = HomeOperationState(isRefreshing = true)
+            operationState.value = HomeOperationState(refreshingPeriod = period)
             try {
                 withContext(Dispatchers.IO) {
                     repository.refreshHome(
@@ -260,6 +265,7 @@ data class HomeUiState(
     val amounts: Map<String, Long?> = emptyMap(),
     val partial: Boolean = false,
     val hasReport: Boolean = false,
+    val dataDelayed: Boolean = false,
     val report: CachedHomeReport? = null,
 ) {
     val selectedAccountName get() = snapshot.selectedAccountName
@@ -295,6 +301,8 @@ private data class HomeOperationState(
     val clearFailed: Boolean = false,
     val visibilitySaveFailed: Boolean = false,
     val signingOut: Boolean = false,
-    val isRefreshing: Boolean = false,
+    val refreshingPeriod: StatisticsPeriod? = null,
     val message: UiMessage? = null,
-)
+) {
+    val isRefreshing get() = refreshingPeriod != null
+}

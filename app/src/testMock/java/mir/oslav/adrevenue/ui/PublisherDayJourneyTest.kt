@@ -66,6 +66,33 @@ class PublisherDayJourneyTest {
     }
 
     @Test
+    fun sameDayResumeReusesFreshDataThenChecksAgainAndSurfacesAdMobDelays() {
+        awaitHome()
+        val checked = clock.now()
+        fun resumeAfter(minutes: Int) {
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            clock.nowMillis += minutes * 60_000L
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitForIdle()
+        }
+        resumeAfter(1)
+        check(home.uiState.value.refreshedAtEpochMillis == checked)
+        clock.delayedSummary = true
+        resumeAfter(5)
+        awaitHome()
+        compose.onNodeWithTag("home-freshness").assertTextContains("AdMob data delayed", substring = true)
+        compose.onNodeWithTag("home-amount").assertTextContains("$8.34")
+        compose.onNodeWithTag("home-history").performClick()
+        until { state.report?.dataDelayed == true && !state.isLoading }
+        compose.onNodeWithText("AdMob data delayed", substring = true).assertExists()
+        clock.delayedSummary = false
+        clock.nowMillis += 60_000L
+        refresh.performClick()
+        until { state.report?.dataDelayed == false && !state.isLoading }
+        compose.onNodeWithText("AdMob data delayed", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun visibleDetailRollsAtPublisherMidnightAndTodayCanBeReselectedAndRefreshed() {
         awaitHome()
         compose.onNodeWithText("Trail Notes").performClick()
