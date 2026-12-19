@@ -65,6 +65,7 @@ class MonthlyRevenueTest {
         assertEquals(38_750L, result.buckets.first().requests)
         assertEquals(36_250L, result.buckets.last().requests)
         assertEquals(29_000L, result.buckets.last().impressions)
+        assertEquals(ReportMetric.entries, result.metrics)
         assertEquals(0.0, result.buckets.last().changes[ReportMetric.Ecpm])
         val cached = metricComparison(trend = trend, period = period, monthly = true, refreshedAt = date(3) - 1)
         assertEquals(date(1), cached.buckets.single().date)
@@ -90,7 +91,7 @@ class MonthlyRevenueTest {
         for (month in listOf(3, 5)) {
             val bucket = result.buckets[month - 1]
             assertNull(bucket.requests)
-            assertEquals(setOf(ReportMetric.Earnings, ReportMetric.Ecpm), bucket.changes.keys)
+            assertEquals(setOf(ReportMetric.Earnings, ReportMetric.Impressions, ReportMetric.Ecpm), bucket.changes.keys)
         }
         assertTrue(result.buckets[3].values.isEmpty())
         assertNull(result.buckets[5].impressions)

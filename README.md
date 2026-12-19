@@ -15,7 +15,7 @@ The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1
 
 **How can earnings fall when impressions rise?** If impressions rise by 10% but earnings per thousand impressions (eCPM) fall by 20%, total earnings fall by 12%.
 
-In Statistics or app detail, **Compare metrics** plots percentage changes from a common starting date. Select a date to see the original values or switch between ad requests and impressions. Trends need at least two comparable days, or two complete months in the year view.
+In Statistics and app detail, **Compare metrics** shows earnings, ad requests, impressions and eCPM together as percentage changes from a common starting date. Select a date to see the original values. Tap a metric in the legend to highlight its line and tap it again to restore the full view. Trends need at least two comparable days, or two complete months in the year view.
 
 ## How to read reports
 

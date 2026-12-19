@@ -4,7 +4,8 @@
     <string name="stats_unknown">Earnings unavailable</string>
     <string name="stats_cached">Cached %1$s</string>
     <string name="stats_average">Average</string>
-    <string name="stats_breakdown">Breakdown</string>
+    <string name="stats_stack_bars">Stack bars</string>
+    <string name="stats_contribution">Contribution</string>
     <string name="stats_comparison">%1$s (%2$s) vs. previous 7 days</string>
     <string name="stats_change_only">%1$s vs. previous 7 days</string>
     <string name="stats_largest_gain">Largest increase</string>

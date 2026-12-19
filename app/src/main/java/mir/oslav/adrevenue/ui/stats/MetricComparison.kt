@@ -26,12 +26,10 @@ data class MetricComparison(
     val buckets: List<MetricBucket>,
     val metrics: List<ReportMetric>,
     val reference: Long?,
-    val countMetric: ReportMetric,
     val latestIndex: Int,
     val minPercent: Double,
     val maxPercent: Double,
     val ticks: List<Double> = listOf(minPercent, 0.0, maxPercent).distinct(),
-    val availableCounts: Set<ReportMetric> = emptySet(),
 ) {
     val available: Boolean get() = reference != null
 }
@@ -42,32 +40,9 @@ internal fun metricComparison(
     period: StatisticsPeriod,
     monthly: Boolean,
     refreshedAt: Long,
-    countMetric: ReportMetric = Requests,
-    preferredReference: Long? = null,
 ): MetricComparison {
     val raw = trend.completedBuckets(period, monthly, refreshedAt)
-    val count = when {
-        countMetric == Impressions -> Impressions
-        raw.none { it.requests != null } && raw.any { it.impressions != null } -> Impressions
-        else -> Requests
-    }
-    val availableCounts = listOf(Requests, Impressions).filterTo(linkedSetOf()) { metric ->
-        raw.referenceFor(listOf(Earnings, metric), preferredReference) != null
-    }
-    val alternate = if (count == Requests) Impressions else Requests
-    val choices = buildList {
-        if (count in availableCounts) {
-            add(listOf(Earnings, count, Ecpm))
-            add(listOf(Earnings, count))
-        }
-        add(listOf(Earnings, Ecpm))
-        if (alternate in availableCounts) add(listOf(Earnings, alternate))
-    }
-    val selected = choices.firstNotNullOfOrNull { metrics ->
-        raw.referenceFor(metrics, preferredReference)?.let { metrics to it }
-    }
-    val metrics = selected?.first.orEmpty()
-    val reference = selected?.second
+    val (reference, metrics) = raw.comparisonReference()
     val buckets = if (reference == null) raw else raw.map { bucket ->
         if (bucket.date < reference.date) bucket
         else bucket.copy(changes = bucket.changesSince(reference, metrics))
@@ -77,13 +52,11 @@ internal fun metricComparison(
         buckets = buckets,
         metrics = metrics,
         reference = reference?.date,
-        countMetric = if (alternate in metrics) alternate else count,
         // Keep trailing gaps on the timeline, but open the cursor on readable values.
         latestIndex = buckets.indexOfLast { it.changes.size >= 2 }.takeIf { it >= 0 } ?: buckets.lastIndex,
         minPercent = ticks.first(),
         maxPercent = ticks.last(),
         ticks = ticks,
-        availableCounts = availableCounts,
     )
 }
 
@@ -124,24 +97,23 @@ private fun RevenueTrend.completedBuckets(
     }
 }
 
-private fun List<MetricBucket>.referenceFor(
-    metrics: List<ReportMetric>,
-    preferred: Long?,
-): MetricBucket? {
-    fun valid(index: Int): Boolean {
-        if (index < 0 || index >= lastIndex) return false
-        if (!metrics.all { (this[index].values[it] ?: 0.0) > 0.0 }) return false
+/** Use the earliest shared baseline that supports the most lines, always including earnings. */
+private fun List<MetricBucket>.comparisonReference(): Pair<MetricBucket?, List<ReportMetric>> {
+    var reference: MetricBucket? = null
+    var metrics = emptyList<ReportMetric>()
+    for ((index, bucket) in withIndex()) {
+        if ((bucket.values[Earnings] ?: 0.0) <= 0.0) continue
         val later = subList(index + 1, size)
-        // Every line needs a second point. At least one later date must support a comparison.
-        return metrics.all { metric -> later.any { metric in it.values } } &&
-            later.any { bucket -> metrics.count { it in bucket.values } >= 2 }
+        val comparable = ReportMetric.entries.filter { metric ->
+            (bucket.values[metric] ?: 0.0) > 0.0 && later.any { metric in it.values }
+        }
+        if (Earnings !in comparable || comparable.size <= maxOf(1, metrics.size)) continue
+        if (later.none { day -> comparable.count { it in day.values } >= 2 }) continue
+        reference = bucket
+        metrics = comparable
+        if (metrics.size == ReportMetric.entries.size) break
     }
-    if (preferred != null) {
-        val index = indexOfFirst { it.date == preferred }
-        if (valid(index)) return this[index]
-    }
-    val first = indexOfFirst { bucket -> metrics.all { (bucket.values[it] ?: 0.0) > 0.0 } }
-    return if (valid(first)) this[first] else null
+    return reference to metrics
 }
 
 private fun MetricBucket.changesSince(

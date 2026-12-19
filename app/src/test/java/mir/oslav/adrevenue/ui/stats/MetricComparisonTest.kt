@@ -29,24 +29,22 @@ class MetricComparisonTest {
     )
 
     @Test
-    fun allLinesUseMarchFourthAcrossDstAndCountChanges() {
+    fun allFourLinesUseMarchFourthAcrossDst() {
         val result = compare(sample)
         assertTrue(result.available)
         assertEquals(date(4), result.reference)
         assertEquals((4..10).map { date(it) }, result.buckets.map { it.date })
-        assertEquals(listOf(Earnings, Requests, Ecpm), result.metrics)
-        assertEquals(setOf(Requests, Impressions), result.availableCounts)
+        assertEquals(listOf(Earnings, Requests, Impressions, Ecpm), result.metrics)
         assertEquals(6, result.latestIndex)
         assertEquals(result.metrics.associateWith { 0.0 }, result.buckets.first().changes)
         val eighth = result.buckets[4]
         assertEquals(850_000.0, eighth.values[Ecpm])
         assertEquals(14_375L, eighth.requests)
         assertEquals(-6.5, eighth.changes[Earnings])
-        assertEquals(mapOf(Earnings to -12.0, Requests to 25.0, Ecpm to -20.0), result.buckets.last().changes)
-        val alternate = compare(sample, count = Impressions, preferred = result.reference)
-        assertEquals(result.reference, alternate.reference)
-        assertEquals(listOf(Earnings, Impressions, Ecpm), alternate.metrics)
-        assertEquals(mapOf(Earnings to -12.0, Impressions to 10.0, Ecpm to -20.0), alternate.buckets.last().changes)
+        assertEquals(
+            mapOf(Earnings to -12.0, Requests to 25.0, Impressions to 10.0, Ecpm to -20.0),
+            result.buckets.last().changes,
+        )
     }
 
     @Test
@@ -61,45 +59,44 @@ class MetricComparisonTest {
         assertTrue(missing.buckets[4].changes.isEmpty())
         val partial = compare(sample.map { if (it.dateEpochMillis == date(8)) it.copy(adRequests = null) else it })
         assertNull(partial.buckets[4].requests)
-        assertEquals(mapOf(Earnings to -6.5, Ecpm to -15.0), partial.buckets[4].changes)
+        assertEquals(mapOf(Earnings to -6.5, Impressions to 10.0, Ecpm to -15.0), partial.buckets[4].changes)
         assertEquals(missing.buckets[5], partial.buckets[5])
         assertEquals(20.0, partial.buckets[5].changes[Requests])
     }
 
     @Test
-    fun delayedReferencePersistsAcrossSwitchesUntilItBecomesInvalid() {
+    fun delayedReferenceUsesTheFirstPositiveBaselineSharedByAllFourMetrics() {
         val data = listOf(day(4, requests = null), day(5, requests = 0L)) + sample.drop(2)
         val delayed = compare(data)
         assertEquals(date(6), delayed.reference)
         assertTrue(delayed.buckets.take(2).all { it.changes.isEmpty() })
         assertEquals(10_000_000.0, delayed.buckets.first().values[Earnings])
         assertEquals(0L, delayed.buckets[1].requests)
-        val switched = compare(data, count = Impressions, preferred = delayed.reference)
-        assertEquals(date(6), switched.reference)
+        assertEquals(ReportMetric.entries, delayed.metrics)
         val invalid = data.map { if (it.dateEpochMillis == date(6)) it.copy(impressions = 0L) else it }
-        assertEquals(date(4), compare(invalid, count = Impressions, preferred = switched.reference).reference)
+        assertEquals(date(7), compare(invalid).reference)
     }
 
     @Test
     fun zeroAfterReferenceIsARealDropAndZeroImpressionsCannotProvideEcpm() {
         val data = listOf(day(4), day(5, earnings = 0L, requests = 0L), day(6, impressions = 0L))
         val result = compare(data)
-        assertEquals(result.metrics.associateWith { -100.0 }, result.buckets[1].changes)
+        assertEquals(
+            mapOf(Earnings to -100.0, Requests to -100.0, Impressions to 0.0, Ecpm to -100.0),
+            result.buckets[1].changes,
+        )
         assertNull(result.buckets[2].values[Ecpm])
         assertNull(result.buckets[2].changes[Ecpm])
-        assertEquals(-100.0, compare(data, count = Impressions).buckets[2].changes[Impressions])
+        assertEquals(-100.0, result.buckets[2].changes[Impressions])
     }
 
     @Test
-    fun oldCacheUsesImpressionsAndSingleOptionalReadingFallsBackToAComparablePair() {
+    fun absentOrSingleRequestReadingKeepsAllThreeOtherLines() {
         val legacy = compare(sample.map { it.copy(adRequests = null) })
-        assertEquals(Impressions, legacy.countMetric)
         assertEquals(listOf(Earnings, Impressions, Ecpm), legacy.metrics)
-        assertEquals(setOf(Impressions), legacy.availableCounts)
         assertNull(legacy.buckets.first().requests)
         val sparse = compare(sample.map { if (it == sample.first()) it else it.copy(adRequests = null) })
-        assertEquals(listOf(Earnings, Ecpm), sparse.metrics)
-        assertEquals(setOf(Impressions), sparse.availableCounts)
+        assertEquals(listOf(Earnings, Impressions, Ecpm), sparse.metrics)
         assertEquals(12_500L, sparse.buckets.first().requests)
         assertNull(sparse.buckets.first().changes[Requests])
         val noImpressions = compare(sample.map { it.copy(impressions = null) })
@@ -108,20 +105,32 @@ class MetricComparisonTest {
     }
 
     @Test
-    fun refreshLosesSelectedImpressions_usesRequestsWhenTheyCanBeComparedWithEarnings() {
-        val selected = compare(sample, count = Impressions)
-        val refreshed = compare(
-            readings = sample.map { it.copy(impressions = null) },
-            count = selected.countMetric,
-            preferred = selected.reference,
+    fun zeroImpressionsAfterTheFirstDayOnlyPreventEcpmComparison() {
+        val result = compare(
+            listOf(day(4), day(5, impressions = 0L), day(6, impressions = 0L)),
         )
-        assertEquals(selected.reference, refreshed.reference)
-        assertEquals(Requests, refreshed.countMetric)
-        assertEquals(setOf(Requests), refreshed.availableCounts)
-        assertEquals(listOf(Earnings, Requests), refreshed.metrics)
-        assertEquals(25.0, refreshed.buckets.last().changes[Requests])
+        assertEquals(listOf(Earnings, Requests, Impressions), result.metrics)
+        assertEquals(-100.0, result.buckets[1].changes[Impressions])
+        assertEquals(1_000_000.0, result.buckets.first().values[Ecpm])
+        assertNull(result.buckets.first().changes[Ecpm])
+    }
+
+    @Test
+    fun partialBaselinesNeverCombineDifferentStartingDates() {
+        val result = compare(
+            listOf(day(4, impressions = null), day(5, requests = null), day(6), day(7, requests = null)),
+        )
+        assertEquals(date(5), result.reference)
+        assertEquals(listOf(Earnings, Impressions, Ecpm), result.metrics)
+        assertTrue(result.buckets.first().changes.isEmpty())
+        assertNull(result.buckets[2].changes[Requests])
+        assertEquals(12_500L, result.buckets[2].requests)
+    }
+
+    @Test
+    fun zeroCountsCannotProvideABaseline() {
         val noBaseline = compare(sample.map { it.copy(impressions = 0L, adRequests = 0L) })
-        assertTrue(noBaseline.availableCounts.isEmpty())
+        assertTrue(noBaseline.metrics.isEmpty())
         assertFalse(noBaseline.available)
     }
 
@@ -134,7 +143,7 @@ class MetricComparisonTest {
         assertFalse(compare(sample.map { it.copy(earningsMicros = 0L) }).available)
         val oneDay = compare(sample, refreshed = date(6) - 1)
         assertFalse(oneDay.available)
-        assertTrue(oneDay.availableCounts.isEmpty())
+        assertTrue(oneDay.metrics.isEmpty())
         assertEquals(date(4), oneDay.buckets.single().date)
         assertEquals(0, oneDay.latestIndex)
         assertTrue(compare(sample, refreshed = date(6)).available)
@@ -217,16 +226,12 @@ class MetricComparisonTest {
 
     private fun compare(
         readings: List<RevenueDay>,
-        count: ReportMetric = Requests,
-        preferred: Long? = null,
         refreshed: Long = date(11),
     ) = metricComparison(
         trend = RevenueTrend(days = readings),
         period = period,
         monthly = false,
         refreshedAt = refreshed,
-        countMetric = count,
-        preferredReference = preferred,
     )
 
     private fun day(

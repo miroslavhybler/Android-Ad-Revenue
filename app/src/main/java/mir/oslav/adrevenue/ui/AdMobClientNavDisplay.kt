@@ -444,9 +444,8 @@ private fun AdMobClientNavDisplay(
                 }
             }
 
-            entry<Destination.Statistics>(
-                metadata = mainPane,
-            ) {
+            // Statistics lays out one report. App and month drill-downs have their own entries.
+            entry<Destination.Statistics>(metadata = tabTransition) {
                 val entry = Destination.Statistics.statisticsEntry(publisher) ?: return@entry
                 Box(viewport.modifier(backStack)) {
                     statisticsState.SaveableStateProvider(entry.publisher) {

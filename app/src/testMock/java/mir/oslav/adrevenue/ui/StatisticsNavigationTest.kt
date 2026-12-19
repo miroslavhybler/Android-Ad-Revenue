@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -103,6 +106,109 @@ class StatisticsNavigationTest {
     private fun androidBack() {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tabletUsesTheWidthBesideTheRailAndKeepsMetricValuesBesideTheirPlot() {
+        openStatistics()
+        val viewport = list.getUnclippedBoundsInRoot()
+        check(viewport.right == compose.onRoot().getUnclippedBoundsInRoot().right)
+        val earnings = compose.onNodeWithTag("stats-earnings").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val contribution = compose.onNodeWithTag("stats-contribution").assertIsDisplayed().getUnclippedBoundsInRoot()
+        check(earnings.right < contribution.left && earnings.top == contribution.top) {
+            "Expected side-by-side sections, got $earnings and $contribution"
+        }
+        for (tag in listOf("stats-earnings", "stats-contribution")) {
+            check(compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.IsTraversalGroup])
+        }
+
+        // The weekly shortcut must still find the metrics item when both sections share a row.
+        choose(StatisticsTimeRange.Today)
+        list.performScrollToNode(hasTestTag("stats-metrics"))
+        compose.onNodeWithTag("stats-metrics").performScrollTo().performClick()
+        compose.onNodeWithTag("stats-compare-week").performScrollTo().performClick()
+        until { state.timeRange == StatisticsTimeRange.SevenDays && state.metrics?.available == true && !state.isLoading }
+        val plot = compose.onNodeWithTag("metric-plot").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val values = compose.onNodeWithTag("metric-legend").assertIsDisplayed().getUnclippedBoundsInRoot()
+        check(plot.right < values.left && values.top < plot.bottom && plot.top < values.bottom) {
+            "Expected comparison readings next to the plot, got $plot and $values"
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w800dp-h390dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortLandscapeOpensWithTheTotalAndFullPlotInView() = checkLandscapeOverview()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h400dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideLandscapeOpensWithTheTotalAndFullPlotInView() = checkLandscapeOverview()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w917dp-h480dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun oddAvailableWidthDoesNotWrapTheSecondColumn() {
+        openStatistics()
+        val earnings = compose.onNodeWithTag("stats-earnings").getUnclippedBoundsInRoot()
+        val contribution = compose.onNodeWithTag("stats-contribution").getUnclippedBoundsInRoot()
+        check(contribution.top == earnings.top && earnings.right < contribution.left)
+    }
+
+    private fun checkLandscapeOverview() {
+        openStatistics()
+        compose.runOnIdle { stats.setRevenueTarget(amountMicros = 300_000_000L, rangeDays = 30) }
+        until { state.targetDifferenceMicros == 18_000_000L }
+        val viewport = list.getUnclippedBoundsInRoot()
+        check(viewport.right == compose.onRoot().getUnclippedBoundsInRoot().right)
+        val amount = total.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val plot = compose.onNodeWithContentDescription("Estimated earnings chart.", substring = true)
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        check(amount.right <= plot.left && plot.top >= viewport.top && plot.bottom <= viewport.bottom) {
+            "Expected the full plot beside $amount on entry, got $plot in $viewport"
+        }
+        val arrow = previous.getUnclippedBoundsInRoot()
+        list.performScrollToNode(hasTestTag("day-" + state.period.startDateEpochMillis))
+        top.assertIsDisplayed()
+        check(previous.getUnclippedBoundsInRoot() == arrow)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun plainBarsAllowGroupingAndOpeningAnAppWithoutLosingTheWeeklyReport() {
+        openStatistics()
+        val week = state.period
+        compose.onNodeWithTag("stats-breakdown").assertIsNotSelected().assertTextContains("Stack bars")
+        list.performScrollToNode(hasText("Ad formats"))
+        compose.onNodeWithText("Ad formats").performScrollTo().performClick()
+        until { state.breakdownDimension == StatisticsBreakdownDimension.AdFormat }
+        compose.onNodeWithTag("stats-distribution").assert(hasContentDescription("Earnings by ad format", substring = true))
+        check(!state.showBreakdown && state.chartBreakdown == null)
+        compose.onNodeWithText("Apps").performScrollTo().performClick()
+        until { state.breakdownDimension == StatisticsBreakdownDimension.App }
+        val id = "ca-app-pub-mock~1"
+        val tag = "stats-app-$id"
+        list.performScrollToNode(hasTestTag(tag))
+        val app = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHasClickAction()
+        val bounds = app.assertTextContains("Trail Notes").assertTextContains("33.3%").getUnclippedBoundsInRoot()
+        check(bounds.bottom - bounds.top >= 48.dp)
+        app.performClick()
+        until { state.appId == id && state.trend != null && !state.isLoading }
+        check(state.period == week)
+        total.assertTextContains("$29.33")
+        androidBack()
+        until { state.appId == null && state.period == week && !state.isLoading }
+        check(!state.showBreakdown && state.breakdownDimension == StatisticsBreakdownDimension.App)
+        check(app.assertIsDisplayed().getUnclippedBoundsInRoot().top == bounds.top)
+        compose.onNodeWithText("Apps").assertIsSelected()
+
+        // Stacking affects only the chart. The day's details still follow the grouping.
+        val day = "day-" + week.endDateEpochMillis
+        list.performScrollToNode(hasTestTag(day))
+        compose.onNodeWithTag(day).performClick()
+        compose.onNodeWithText("Trail Notes ·", substring = true).assertExists()
     }
 
     @Test
@@ -245,6 +351,12 @@ class StatisticsNavigationTest {
         val chart = compose.onNodeWithTag("stats-chart")
         val start = chart.getUnclippedBoundsInRoot()
         val control = breakdown.getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Average").performClick()
+        until { state.showTrend }
+        check(control == breakdown.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Average").performClick()
+        until { !state.showTrend }
+        check(control == breakdown.getUnclippedBoundsInRoot())
         val toggle = requireNotNull(breakdown.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         compose.runOnIdle { repeat(3) { check(toggle()) } }
         until { state.showBreakdown }
@@ -254,12 +366,16 @@ class StatisticsNavigationTest {
         // Invoke the same handler twice before recomposition. Reading the last rendered
         // state rather than the latest selection would apply just one of the taps.
         compose.runOnIdle { repeat(2) { check(toggle()) } }
-        compose.onNodeWithText("Ad formats").performScrollTo().performClick()
+        // The grouping controls live in the next section. Measure after bringing them into view.
+        val formats = compose.onNodeWithText("Ad formats").performScrollTo()
+        val scrolledControl = breakdown.assertIsDisplayed().getUnclippedBoundsInRoot()
+        formats.performClick()
         until { state.breakdownDimension == StatisticsBreakdownDimension.AdFormat }
+        check(scrolledControl == breakdown.getUnclippedBoundsInRoot())
         compose.onNodeWithText("Apps").performClick()
         until { state.breakdownDimension == StatisticsBreakdownDimension.App }
         check(state.showBreakdown)
-        check(control == breakdown.getUnclippedBoundsInRoot())
+        check(scrolledControl == breakdown.getUnclippedBoundsInRoot())
 
         compose.onNodeWithTag("stats-target-progress").assertIsDisplayed()
         list.performScrollToNode(hasTestTag("stats-metrics"))

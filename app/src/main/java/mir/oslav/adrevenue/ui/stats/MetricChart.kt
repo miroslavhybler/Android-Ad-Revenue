@@ -1,15 +1,23 @@
 package mir.oslav.adrevenue.ui.stats
 
 import android.text.format.DateFormat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +27,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -83,10 +92,8 @@ internal fun MetricChart(
     period: StatisticsPeriod,
     currency: String,
     monthly: Boolean,
-    onCountChanged: (ReportMetric) -> Unit,
 ) {
     val reference = model.reference ?: return
-    if (!model.available) return
     val locale = LocalConfiguration.current.locales[0]
     val zone = period.reportingTimeZone
     val date = remember(locale, monthly, zone) {
@@ -97,24 +104,34 @@ internal fun MetricChart(
     val selected = model.buckets[index]
     val palette = statisticsChartColors(MaterialTheme.colorScheme.surface)
     val integers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val unavailable = ReportMetric.entries.filter { it !in model.metrics && it !in model.availableCounts }
+    val unavailable = ReportMetric.entries.filterNot { it in model.metrics }
+    var savedHighlight by rememberSaveable(period, model.metrics) { mutableStateOf<ReportMetric?>(null) }
+    // A lazy item can be restored after a refresh removed its highlighted series.
+    val highlighted = savedHighlight?.takeIf { it in model.metrics }
     fun select(position: Int) {
         onDateSelected(model.buckets[position].date)
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.metric_reference, date.format(Date(reference))),
-            modifier = Modifier.testTag("metric-reference"),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        MetricPlot(model = model, zone = zone, monthly = monthly, selected = index, onSelect = ::select)
-        Column(
-            modifier = Modifier.fillMaxWidth().testTag("metric-legend").semantics(mergeDescendants = true) {
-                liveRegion = LiveRegionMode.Polite
-            },
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
+    MetricChartLayout(
+        modifier = modifier,
+        plot = {
+            Text(
+                text = stringResource(R.string.metric_reference, date.format(Date(reference))),
+                modifier = Modifier.testTag("metric-reference"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            MetricPlot(
+                model = model,
+                zone = zone,
+                monthly = monthly,
+                selected = index,
+                highlighted = highlighted,
+                onSelect = ::select,
+            )
+        },
+    ) { fitsTwoColumns ->
+        Column(modifier = Modifier.fillMaxWidth().testTag("metric-legend")) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     modifier = Modifier.size(48.dp).testTag("metric-prev"),
@@ -128,7 +145,8 @@ internal fun MetricChart(
                 }
                 Text(
                     text = date.format(Date(selected.date)),
-                    modifier = Modifier.weight(1f).testTag("metric-date"),
+                    modifier = Modifier.weight(1f).testTag("metric-date")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleSmall,
                 )
@@ -143,67 +161,164 @@ internal fun MetricChart(
                     )
                 }
             }
-            for (metric in model.metrics) {
-                val value = selected.reading(metric, currency, integers)
-                val change = selected.changes[metric]?.let { signedPercent(it) }
-                    ?: stringResource(R.string.metric_before_reference)
-                val reading = if (value == null) stringResource(R.string.day_missing_metric)
-                    else stringResource(R.string.day_metric, value, change)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Canvas(modifier = Modifier.size(16.dp)) {
-                            marker(metric, palette[metric.ordinal], center, 5.dp.toPx())
-                        }
-                        Text(text = metric.label(), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(text = reading, style = MaterialTheme.typography.labelLarge)
+            val twoColumns = fitsTwoColumns && unavailable.isEmpty()
+            // Put the two monetary readings together and the two traffic counts together.
+            val order = if (twoColumns) {
+                listOf(ReportMetric.Earnings, ReportMetric.Ecpm, ReportMetric.Requests, ReportMetric.Impressions)
+            } else model.metrics
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = if (twoColumns) 2 else 1,
+            ) {
+                for (metric in order) {
+                    val value = selected.reading(metric, currency, integers)
+                    val change = selected.changes[metric]?.let { signedPercent(it) }
+                        ?: stringResource(R.string.metric_before_reference)
+                    MetricReading(
+                        modifier = Modifier.weight(1f),
+                        metric = metric,
+                        color = palette[metric.ordinal],
+                        reading = if (value == null) stringResource(R.string.day_missing_metric)
+                            else stringResource(R.string.day_metric, value, change),
+                        centered = twoColumns,
+                        highlighted = highlighted == metric,
+                        onClick = { savedHighlight = if (highlighted == metric) null else metric },
+                    )
                 }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (metric in listOf(ReportMetric.Requests, ReportMetric.Impressions)) {
-                FilterChip(
-                    selected = metric in model.metrics,
-                    enabled = metric in model.availableCounts,
-                    modifier = Modifier.testTag(if (metric == ReportMetric.Requests) "metric-requests" else "metric-impressions"),
-                    onClick = { onCountChanged(metric) },
-                    label = { Text(text = metric.label()) },
+        if (unavailable.isNotEmpty()) {
+            MetricAvailability(
+                unavailable = unavailable,
+                model = model,
+                selected = selected,
+                selectedDate = date.format(Date(selected.date)),
+                currency = currency,
+                integers = integers,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricReading(
+    modifier: Modifier = Modifier,
+    metric: ReportMetric,
+    color: Color,
+    reading: String,
+    centered: Boolean,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (highlighted) 1f else 0f,
+        animationSpec = tween(150),
+        label = "Metric highlight",
+    )
+    val swatchWidth = 30.dp
+    val gap = 6.dp
+    Column(
+        modifier = modifier
+            .testTag("metric-row-${metric.name.lowercase()}")
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = highlightAlpha))
+            .semantics { selected = highlighted }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(if (highlighted) R.string.metric_clear_highlight else R.string.metric_highlight),
+                onClick = onClick,
+            )
+            .heightIn(min = 48.dp)
+            .padding(6.dp),
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Canvas(modifier = Modifier.size(width = swatchWidth, height = 16.dp)) {
+                drawLine(
+                    color = color,
+                    start = Offset(0f, center.y),
+                    end = Offset(size.width, center.y),
+                    strokeWidth = if (highlighted) 3.dp.toPx() else 2.dp.toPx(),
+                    pathEffect = dashPattern(metric),
                 )
+                marker(metric, color, center, 5.dp.toPx())
             }
-            if (unavailable.isNotEmpty()) {
-                var open by rememberSaveable { mutableStateOf(false) }
-                IconButton(modifier = Modifier.size(48.dp), onClick = { open = true }) {
-                    Icon(imageVector = Icons.Outlined.Info, contentDescription = stringResource(R.string.metric_unavailable))
+            Text(text = metric.label(), style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(
+            text = reading,
+            modifier = Modifier.padding(start = if (centered) 0.dp else swatchWidth + gap),
+            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+@Composable
+private fun MetricAvailability(
+    modifier: Modifier = Modifier,
+    unavailable: List<ReportMetric>,
+    model: MetricComparison,
+    selected: MetricBucket,
+    selectedDate: String,
+    currency: String,
+    integers: NumberFormat,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    IconButton(modifier = modifier.size(48.dp), onClick = { open = true }) {
+        Icon(imageVector = Icons.Outlined.Info, contentDescription = stringResource(R.string.metric_unavailable))
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(text = stringResource(R.string.metric_unavailable)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (metric in unavailable) {
+                        val detail = if (model.buckets.none { metric in it.values }) {
+                            R.string.metric_not_reported
+                        } else R.string.metric_unavailable_detail
+                        Text(text = stringResource(detail, metric.label()))
+                        selected.reading(metric, currency, integers)?.let { raw ->
+                            Text(text = stringResource(R.string.day_metric, selectedDate, raw))
+                        }
+                    }
                 }
-                if (open) {
-                    AlertDialog(
-                        onDismissRequest = { open = false },
-                        title = { Text(text = stringResource(R.string.metric_unavailable)) },
-                        text = {
-                            Column(
-                                modifier = Modifier.verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                for (metric in unavailable) {
-                                    val detail = if (model.buckets.none { metric in it.values }) {
-                                        R.string.metric_not_reported
-                                    } else R.string.metric_unavailable_detail
-                                    Text(text = stringResource(detail, metric.label()))
-                                    selected.reading(metric, currency, integers)?.let { raw ->
-                                        Text(text = stringResource(R.string.day_metric, date.format(Date(selected.date)), raw))
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { open = false }) { Text(text = stringResource(R.string.home_close)) }
-                        },
-                    )
-                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(text = stringResource(R.string.home_close)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MetricChartLayout(
+    modifier: Modifier = Modifier,
+    plot: @Composable ColumnScope.() -> Unit,
+    readings: @Composable ColumnScope.(fitsTwoColumns: Boolean) -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // Reserve room for the date and metric values before fitting the plot alongside them.
+        val minimumReadingWidth = 264.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val fitsTwoColumns = maxWidth >= minimumReadingWidth
+        val readingWidth = maxOf(minimumReadingWidth, minOf(maxWidth * 0.36f, 360.dp))
+        val plotWidth = maxWidth - readingWidth - 24.dp
+        val stacked = plotWidth < 312.dp
+        val plotSize = if (stacked) Modifier.fillMaxWidth() else Modifier.width(plotWidth)
+        val readingSize = if (stacked) Modifier.fillMaxWidth() else Modifier.width(readingWidth)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = plotSize, verticalArrangement = Arrangement.spacedBy(4.dp), content = plot)
+            Column(modifier = readingSize, horizontalAlignment = Alignment.CenterHorizontally) {
+                readings(fitsTwoColumns)
             }
         }
     }
@@ -245,10 +360,20 @@ private fun MetricPlot(
     zone: String,
     monthly: Boolean,
     selected: Int,
+    highlighted: ReportMetric?,
     onSelect: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = statisticsChartColors(colors.surface)
+    val opacity = ReportMetric.entries.map { metric ->
+        animateFloatAsState(
+            targetValue = if (highlighted == null || highlighted == metric) 1f else 0.25f,
+            animationSpec = tween(150),
+            label = "Metric opacity",
+        )
+    }
+    // Paint the highlighted line last so coincident paths cannot cover it.
+    val drawOrder = remember(model.metrics, highlighted) { model.metrics.sortedBy { it == highlighted } }
     val style = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
     val measurer = rememberTextMeasurer()
     val locale = LocalConfiguration.current.locales[0]
@@ -328,8 +453,8 @@ private fun MetricPlot(
                 end = Offset(x(selected), size.height - textHeight * 1.3f),
                 strokeWidth = 1.dp.toPx(),
             )
-            for (metric in model.metrics) {
-                val color = palette[metric.ordinal]
+            for (metric in drawOrder) {
+                val color = palette[metric.ordinal].copy(alpha = opacity[metric.ordinal].value)
                 val path = Path()
                 var connected = false
                 for ((slot, bucket) in model.buckets.withIndex()) {
@@ -342,12 +467,8 @@ private fun MetricPlot(
                     if (connected) path.lineTo(x(slot), pointY) else path.moveTo(x(slot), pointY)
                     connected = true
                 }
-                val dash = when (metric) {
-                    ReportMetric.Earnings -> null
-                    ReportMetric.Ecpm -> PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))
-                    else -> PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 3.dp.toPx()))
-                }
-                drawPath(path, color, style = Stroke(width = 2.dp.toPx(), pathEffect = dash))
+                val width = if (metric == highlighted) 3.dp else 2.dp
+                drawPath(path, color, style = Stroke(width = width.toPx(), pathEffect = dashPattern(metric)))
                 for ((slot, bucket) in model.buckets.withIndex()) {
                     val value = bucket.changes[metric] ?: continue
                     val radius = when {
@@ -382,13 +503,32 @@ private fun MetricPlot(
     }
 }
 
+private fun DrawScope.dashPattern(metric: ReportMetric): PathEffect? = when (metric) {
+    ReportMetric.Earnings -> null
+    ReportMetric.Requests -> PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 3.dp.toPx()))
+    ReportMetric.Impressions -> PathEffect.dashPathEffect(
+        floatArrayOf(9.dp.toPx(), 3.dp.toPx(), 2.dp.toPx(), 3.dp.toPx()),
+    )
+    ReportMetric.Ecpm -> PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))
+}
+
 private fun DrawScope.marker(metric: ReportMetric, color: Color, at: Offset, radius: Float) {
     when (metric) {
         ReportMetric.Earnings -> drawCircle(color, radius, at)
-        ReportMetric.Requests, ReportMetric.Impressions -> drawRect(
+        ReportMetric.Requests -> drawRect(
             color = color,
             topLeft = Offset(at.x - radius, at.y - radius),
             size = Size(radius * 2, radius * 2),
+        )
+        ReportMetric.Impressions -> drawPath(
+            path = Path().apply {
+                moveTo(at.x, at.y - radius)
+                lineTo(at.x + radius, at.y)
+                lineTo(at.x, at.y + radius)
+                lineTo(at.x - radius, at.y)
+                close()
+            },
+            color = color,
         )
         ReportMetric.Ecpm -> drawPath(
             path = Path().apply {

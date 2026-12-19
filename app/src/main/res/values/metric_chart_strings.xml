@@ -3,6 +3,8 @@
     <string name="metric_requests">Ad requests</string>
     <string name="metric_ecpm">eCPM</string>
     <string name="metric_reference">Change since %1$s</string>
+    <string name="metric_highlight">Highlight line</string>
+    <string name="metric_clear_highlight">Clear highlight</string>
     <string name="metric_plot_daily">Percentage changes by day. Use the chart day controls to read each date.</string>
     <string name="metric_plot_monthly">Percentage changes by month. Use the chart month controls to read each month.</string>
     <string name="metric_prev_day">Previous chart day</string>

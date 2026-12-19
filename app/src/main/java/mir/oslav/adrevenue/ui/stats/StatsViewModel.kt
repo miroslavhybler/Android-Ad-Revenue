@@ -123,8 +123,6 @@ class StatsViewModel @Inject constructor(
                 period = period,
                 monthly = monthly != null,
                 refreshedAt = minOf(cachedReport.refreshedAtEpochMillis, clock.now()),
-                countMetric = selectedPeriod.countMetric,
-                preferredReference = selectedPeriod.preferredReference,
             )
         } else null
         val previous = if (selectedPeriod.compareWeek && operation.comparedPeriod == period && online && message == null) {
@@ -357,7 +355,6 @@ class StatsViewModel @Inject constructor(
         selection.update {
             it.copy(
                 timeRange = timeRange,
-                preferredReference = null,
                 pinnedPeriod = null,
                 relativeOffset = 0,
                 anchorEpochMillis = clock.now(),
@@ -376,19 +373,9 @@ class StatsViewModel @Inject constructor(
             val current = selected.copy(anchorEpochMillis = now)
             val adjacent = current.toPeriod(zone).adjacent(timeRange = current.timeRange, step = step)
             current.copy(
-                preferredReference = null,
                 relativeOffset = 0,
                 pinnedPeriod = adjacent.takeIf { it.offsetFromLatest(current.timeRange, now) < 0 },
             )
-        }
-    }
-
-    fun selectCountMetric(metric: ReportMetric) {
-        if (metric != ReportMetric.Requests && metric != ReportMetric.Impressions) return
-        val state = uiState.value
-        selection.update { selected ->
-            if (selected.entry != state.entry || state.metrics == null) selected
-            else selected.copy(countMetric = metric, preferredReference = state.metrics.reference)
         }
     }
 
@@ -600,8 +587,6 @@ internal data class StatisticsSelection(
     val timeRange: StatisticsTimeRange = StatisticsTimeRange.SevenDays,
     val relativeOffset: Int = 0,
     val anchorEpochMillis: Long,
-    val countMetric: ReportMetric = ReportMetric.Requests,
-    val preferredReference: Long? = null,
     val pinnedPeriod: StatisticsPeriod? = null,
     val refreshGeneration: Long = 0L,
     val showTrend: Boolean = false,

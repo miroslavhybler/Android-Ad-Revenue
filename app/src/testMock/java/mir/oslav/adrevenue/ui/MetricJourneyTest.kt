@@ -2,17 +2,18 @@ package mir.oslav.adrevenue.ui
 
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -22,10 +23,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.EntryPointAccessors
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,6 +39,7 @@ import mir.oslav.adrevenue.ui.home.HomePeriod
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.stats.ReportMetric
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.ui.stats.statisticsChartColors
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,12 +99,22 @@ class MetricJourneyTest {
         until { !state.isLoading && state.refreshedAtEpochMillis == scenario.now() }
     }
 
-    private fun legend(vararg readings: String) {
+    private fun legend(earnings: String, requests: String?, impressions: String?, ecpm: String?) {
         show("metric-legend")
-        val node = tag("metric-legend").fetchSemanticsNode()
-        val text = node.config[SemanticsProperties.Text].joinToString()
-        readings.forEach { check(it in text) { "Expected $it in $text" } }
+        fun row(metric: String, label: String, reading: String?) {
+            val node = tag("metric-row-$metric")
+            if (reading == null) node.assertDoesNotExist()
+            else node.assertHasClickAction().assertTextContains(label).assertTextContains(reading, substring = true)
+        }
+        row("earnings", "Earnings", earnings)
+        row("requests", "Ad requests", requests)
+        row("impressions", "Impressions", impressions)
+        row("ecpm", "eCPM", ecpm)
     }
+
+    private fun march10Legend() = legend("$8.80 · −12%", "15,625 · +25%", "11,000 · +10%", "$0.80 · −20%")
+    private fun march8Legend() = legend("$9.35", "14,375", "11,000", "$0.85")
+    private fun march7Legend() = legend("$9.45", "13,750", "10,500", "$0.90")
 
     private fun assertBars(amounts: List<Long?>) {
         val trend = requireNotNull(state.monthlyTrend ?: state.trend)
@@ -113,7 +128,7 @@ class MetricJourneyTest {
         show("metric-plot")
         val metrics = requireNotNull(state.metrics)
         check(metrics.buckets.map { it.values[ReportMetric.Earnings] } == amounts.map { it.toDouble() })
-        check(metrics.buckets.all { it.changes.keys == setOf(ReportMetric.Earnings, ReportMetric.Requests, ReportMetric.Ecpm) })
+        check(metrics.buckets.all { it.changes.keys == ReportMetric.entries.toSet() })
     }
 
     private fun assertAccountWarning(total: String, warning: String) {
@@ -138,7 +153,7 @@ class MetricJourneyTest {
         assertLines(amounts)
         refresh()
         assertLines(amounts)
-        legend("$8.80", "−12%", "15,625", "+25%", "$0.80", "−20%")
+        march10Legend()
     }
 
     @Test
@@ -247,7 +262,34 @@ class MetricJourneyTest {
     }
 
     @Test
-    fun switchesCountsAndInspectsADateWithoutReloadingOrLosingBarOptions() {
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-notnight-mdpi")
+    fun plotDrawsAllFourSeriesAndEmphasizesOnlyTheSelectedOne() {
+        open()
+        val plot = show("metric-plot")
+        val palette = statisticsChartColors(Color.White)
+        // Inspect the plot between markers so a legend or isolated points cannot pass for lines.
+        fun fullColorLines(): Set<ReportMetric> {
+            val bitmap = plot.captureToImage().asAndroidBitmap()
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val series = ReportMetric.entries.associateBy { palette[it.ordinal].toArgb() }
+            val seen = mutableSetOf<ReportMetric>()
+            pixels.forEachIndexed { index, color ->
+                val slot = (index % bitmap.width) * 7f / bitmap.width
+                if (slot % 1f !in 0.3f..0.7f) series[color]?.let { seen.add(it) }
+            }
+            return seen
+        }
+        check(fullColorLines() == ReportMetric.entries.toSet())
+        val impressions = show("metric-row-impressions")
+        impressions.performClick()
+        check(fullColorLines() == setOf(ReportMetric.Impressions))
+        impressions.performClick()
+        check(fullColorLines() == ReportMetric.entries.toSet())
+    }
+
+    @Test
+    fun highlightsOneOfFourLinesAndInspectsADateWithoutReloadingOrLosingBarOptions() {
         open()
         val period = state.period
         val calls = AtomicInteger()
@@ -262,32 +304,37 @@ class MetricJourneyTest {
         show("metric-plot")
         check(state.chartBreakdown != null)
         show("metric-reference").assertTextContains("Mar 4", substring = true)
-        legend("$8.80", "−12%", "15,625", "+25%", "$0.80", "−20%")
-        show("metric-impressions").performClick()
-        until { state.metrics?.countMetric == ReportMetric.Impressions }
-        legend("11,000", "+10%")
-        show("metric-requests").performClick()
-        until { state.metrics?.countMetric == ReportMetric.Requests }
+        march10Legend()
+        tag("metric-impressions").assertDoesNotExist()
+        tag("metric-requests").assertDoesNotExist()
+        val metrics = requireNotNull(state.metrics)
+        tag("metric-row-impressions").assertIsNotSelected().performClick().assertIsSelected()
+        tag("metric-row-requests").assertIsNotSelected().performClick().assertIsSelected()
+        tag("metric-row-impressions").assertIsNotSelected()
+        march10Legend()
+        check(state.metrics == metrics)
         show("metric-plot")
         tag("metric-plot").performTouchInput { click(Offset(width * 2f / 3, height / 2f)) }
-        legend("$9.35", "14,375", "$0.85")
+        march8Legend()
+        tag("metric-row-requests").assertIsSelected().performClick().assertIsNotSelected()
+        march8Legend()
         tag("metric-plot").performSemanticsAction(SemanticsActions.RequestFocus)
         tag("metric-plot").performKeyInput { pressKey(Key.DirectionLeft) }
-        legend("$9.45", "13,750")
+        march7Legend()
         tag("metric-plot").performKeyInput { pressKey(Key.DirectionRight) }
-        legend("$9.35", "14,375")
+        march8Legend()
         tag("metric-prev").performScrollTo().performClick()
-        legend("$9.45", "13,750")
+        march7Legend()
         tag("metric-next").performScrollTo().performClick()
-        legend("$9.35", "14,375")
+        march8Legend()
         compose.activityRule.scenario.recreate()
         until { compose.onAllNodesWithTag("stats-list").fetchSemanticsNodes().isNotEmpty() }
         show("metric-plot")
-        legend("$9.35", "14,375")
+        march8Legend()
         collapseMetrics()
         check(state.showBreakdown && state.showTrend && state.period == period)
         tag("stats-metrics").performClick()
-        legend("$9.35", "14,375")
+        march8Legend()
         show("stats-breakdown").assertIsSelected()
         compose.onNodeWithText("Average").assertIsSelected()
         check(calls.get() == 0)
@@ -300,7 +347,10 @@ class MetricJourneyTest {
         scenario.omitRequestsDay = 3
         refresh()
         val day = requireNotNull(state.metrics).buckets[4]
-        check(day.requests == null && day.changes.keys == setOf(ReportMetric.Earnings, ReportMetric.Ecpm))
+        check(day.requests == null && day.changes.keys == ReportMetric.entries.toSet() - ReportMetric.Requests)
+        show("metric-plot").performTouchInput { click(Offset(width * 2f / 3, height / 2f)) }
+        legend("$9.35", "Unavailable", "11,000", "$0.85")
+        repeat(2) { tag("metric-next").performScrollTo().performClick() }
         scenario.omitDay = 3
         refresh()
         check(requireNotNull(state.metrics).buckets[4].changes.isEmpty())
@@ -308,11 +358,10 @@ class MetricJourneyTest {
         scenario.omitRequestsDay = null
         scenario.legacyRequests = true
         refresh()
-        check(state.metrics?.countMetric == ReportMetric.Impressions)
-        legend("Impressions", "11,000", "+10%")
+        legend("$8.80", null, "11,000 · +10%", "$0.80")
         scenario.legacyRequests = false
         refresh()
-        legend("Ad requests", "15,625")
+        march10Legend()
         tag("stats-list").performScrollToIndex(0)
         tag("stats-period").performClick()
         tag("stats-period-Today").performClick()
@@ -332,20 +381,22 @@ class MetricJourneyTest {
     }
 
     @Test
-    fun zeroDenominatorFallsBackToRequestsAndDisablesUnusableImpressions() {
+    fun zeroDenominatorKeepsRequestsAndClearsAnUnavailableHighlight() {
         open()
-        show("metric-impressions").performClick()
-        until { state.metrics?.countMetric == ReportMetric.Impressions }
+        show("metric-row-impressions").performClick().assertIsSelected()
+        tag("stats-list").performScrollToIndex(0)
         scenario.zeroImpressions = true
         refresh()
         check(state.metrics?.metrics == listOf(ReportMetric.Earnings, ReportMetric.Requests))
-        show("metric-impressions").assertIsNotEnabled()
-        tag("metric-requests").assertIsSelected()
-        legend("15,625", "+25%")
+        legend("$8.80", "15,625 · +25%", null, null)
+        tag("metric-row-requests").assertIsNotSelected()
+        compose.onNodeWithContentDescription("Metric availability").performScrollTo().performClick()
+        compose.onNodeWithText("Mar 10, 2026 · 0").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
         scenario.zeroImpressions = false
         refresh()
-        check(state.metrics?.countMetric == ReportMetric.Impressions)
-        legend("11,000", "+10%", "−20%")
+        march10Legend()
+        tag("metric-row-impressions").assertIsNotSelected()
     }
 
     @Test
@@ -361,8 +412,14 @@ class MetricJourneyTest {
         until { state.appId == id && state.comparison != null && !state.isLoading }
         show("metric-plot")
         check(state.period == week)
+        legend("$3.52", "8,750", "6,160", "$0.57")
+        tag("metric-row-ecpm").assertIsNotSelected().performClick().assertIsSelected()
+        tag("metric-row-earnings").performClick().assertIsSelected()
+        tag("metric-row-ecpm").assertIsNotSelected()
+        tag("metric-row-earnings").performClick().assertIsNotSelected()
         val rows = requireNotNull(state.report).rows
         requireNotNull(state.metrics).buckets.forEach { bucket ->
+            check(bucket.changes.keys == ReportMetric.entries.toSet())
             val selected = rows.filter { it.appId == id && it.dateEpochMillis == bucket.date }
             check(bucket.requests == selected.sumOf { requireNotNull(it.adRequests) })
             check(bucket.impressions == selected.sumOf { requireNotNull(it.impressions) })
