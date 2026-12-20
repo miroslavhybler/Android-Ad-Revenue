@@ -26,6 +26,18 @@ data class CachedWidgetReport(
             reportingTimeZone == normalizeAdMobReportTimeZone(account.reportingTimeZone)
 }
 
+/** Home and the launcher must agree on which publisher day a saved reading belongs to. */
+internal fun CachedAdMobSnapshot.currentWidgetReport(now: Long): CachedWidgetReport? {
+    val report = widgetReport ?: return null
+    val account = selectedAccount ?: return null
+    if (signedInUser == null || !report.belongsTo(account)) return null
+    val today = widgetDayStart(now, account.reportingTimeZone)
+    return report.takeIf {
+        it.dateEpochMillis == today && it.refreshedAtEpochMillis in today..now &&
+            (it.row == null || it.row.dateEpochMillis == today)
+    }
+}
+
 internal fun widgetDayStart(epochMillis: Long, reportingTimeZone: String): Long =
     GregorianCalendar(adMobReportTimeZone(reportingTimeZone)).apply {
         timeInMillis = epochMillis

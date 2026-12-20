@@ -23,6 +23,8 @@ Open the Android widget picker and add **Ad Revenue**. Resize it in either direc
 
 All copies follow the publisher selected in the app. Placing a widget makes that publisher’s earnings visible on your home screen. Sign out to clear the figures, or remove the last widget to stop background checks.
 
+When the widget has a newer estimate for **Today**, Home shows it immediately while refreshing the app list. Older app earnings show their own update time until the full report arrives.
+
 The widget requests an hourly check when connected. [Android can defer background work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work#schedule_periodic_work), and [AdMob reporting can lag](https://support.google.com/admob/answer/13291097). **Checked** shows when the app last fetched the report in the publisher’s time zone. **Delayed** means AdMob reported a delay. **Stale** means a check failed or the saved result was at least two hours old when the widget last updated. Check the date after midnight. If access expires, tap **Reconnect** to continue in the app.
 
 ## How to read reports

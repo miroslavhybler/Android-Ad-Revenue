@@ -112,7 +112,9 @@ fun HomePane(
             viewModel.trackPublisherDay(state.period.reportingTimeZone)
         }
     }
-    LaunchedEffect(owner, state.selectedAccountName, state.period, state.isOnline) {
+    // A widget check can finish just after Home resumes with an otherwise fresh report.
+    val widgetTime = state.refreshedAtEpochMillis.takeIf { state.showingWidgetEstimate }
+    LaunchedEffect(owner, state.selectedAccountName, state.period, state.isOnline, widgetTime) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // Recheck the latest cache even when returning on the same publisher day.
             val current = viewModel.uiState.value
@@ -151,7 +153,7 @@ private fun HomePaneImpl(
 ) {
     var showInfo by rememberSaveable { mutableStateOf(false) }
     var manageApps by rememberSaveable(currentState.selectedAccountName) { mutableStateOf(false) }
-    // Keep amounts, labels and navigation on one report. A relative label such as
+    // Keep amounts, labels and navigation on one period. A relative label such as
     // Today expires at publisher midnight, even during a pending range change.
     var pointerDown by remember { mutableStateOf(false) }
     var settled by remember(
@@ -293,10 +295,23 @@ private fun HomePaneImpl(
                                 )
                             }
                         }
+                        if (state.showingWidgetEstimate && state.report != null && apps.isNotEmpty()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.report_detail_time,
+                                    formatStatisticsUpdatedAt(state.report.refreshedAtEpochMillis, state.period.reportingTimeZone),
+                                ),
+                                modifier = Modifier.testTag("home-apps-freshness"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (apps.isEmpty() && hiddenCount > 0) {
                             Text(text = stringResource(R.string.home_all_hidden))
-                        } else if (apps.isEmpty() && state.hasReport) {
+                        } else if (apps.isEmpty() && state.report != null) {
                             Text(text = stringResource(R.string.home_no_apps))
+                        } else if (apps.isEmpty() && state.showingWidgetEstimate) {
+                            Text(text = stringResource(R.string.home_apps_unavailable))
                         }
                     }
                 }
@@ -323,7 +338,7 @@ private fun HomePaneImpl(
                                 if (state.report?.partialAppIds?.contains(app.appId) == true) {
                                     stringResource(R.string.day_subtotal, amount)
                                 } else amount
-                            } ?: stringResource(if (state.hasReport) R.string.home_no_data else R.string.home_not_loaded),
+                            } ?: stringResource(if (state.report != null) R.string.home_no_data else R.string.home_not_loaded),
                             onClick = {
                                 onNavigate(
                                     Destination.AppDetail(
@@ -476,7 +491,9 @@ private fun EarningsSummary(
             ) {
                 Text(
                     text = stringResource(
-                        if (state.report?.subtotal == true) R.string.report_subtotal else R.string.home_metric_estimated_earnings,
+                        if (!state.showingWidgetEstimate && state.report?.subtotal == true) {
+                            R.string.report_subtotal
+                        } else R.string.home_metric_estimated_earnings,
                     ),
                     style = typography.titleSmall,
                 )

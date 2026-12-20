@@ -26,8 +26,9 @@ import mir.oslav.adrevenue.core.network.NetworkMonitor
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
-import mir.oslav.adrevenue.data.cache.homeReport
 import mir.oslav.adrevenue.data.cache.CachedHomeReport
+import mir.oslav.adrevenue.data.cache.currentWidgetReport
+import mir.oslav.adrevenue.data.cache.homeReport
 import mir.oslav.adrevenue.ui.stats.findStatisticsReport
 import mir.oslav.adrevenue.ui.stats.isFresh
 import mir.oslav.adrevenue.data.model.AdMobApp
@@ -75,12 +76,21 @@ class HomeViewModel @Inject constructor(
         dayStart,
     ) { snapshot, online, choice, operation, publisherDayStart ->
         val account = snapshot.selectedAccount
-        val period = choice.period(now = clock.now(), zone = account?.reportingTimeZone.orEmpty())
+        val now = clock.now()
+        val period = choice.period(now = now, zone = account?.reportingTimeZone.orEmpty())
         val result = snapshot.homeReport(
             startDateEpochMillis = period.startDateEpochMillis,
             endDateEpochMillis = period.endDateEpochMillis,
         )
         val statistics = snapshot.findStatisticsReport(period)
+        // The widget only requests a publisher total. Keep app amounts and coverage
+        // attached to the full report until the foreground refresh catches up.
+        val estimate = if (choice == HomePeriod.Today) {
+            snapshot.currentWidgetReport(now)?.takeIf {
+                it.row?.estimatedEarningsMicros != null &&
+                    (result == null || it.refreshedAtEpochMillis > result.refreshedAtEpochMillis)
+            }
+        } else null
         HomeUiState(
             isOnline = online,
             isRefreshing = operation.isRefreshing,
@@ -88,18 +98,19 @@ class HomeViewModel @Inject constructor(
             clearFailed = operation.clearFailed,
             visibilitySaveFailed = operation.visibilitySaveFailed,
             message = operation.message.forReport(statistics),
-            dataDelayed = statistics?.report?.dataDelayed == true,
+            dataDelayed = estimate?.dataDelayed ?: (statistics?.report?.dataDelayed == true),
             snapshot = snapshot,
             period = period,
             selection = choice,
             publisherDayStart = publisherDayStart,
             currencyCode = result?.currencyCode ?: account?.currencyCode.orEmpty(),
-            totalMicros = result?.totalMicros,
-            refreshedAtEpochMillis = result?.refreshedAtEpochMillis,
+            totalMicros = estimate?.row?.estimatedEarningsMicros ?: result?.totalMicros,
+            refreshedAtEpochMillis = estimate?.refreshedAtEpochMillis ?: result?.refreshedAtEpochMillis,
+            showingWidgetEstimate = estimate != null,
             apps = rankHomeApps(apps = result?.apps ?: snapshot.apps, amounts = result?.amounts.orEmpty()),
             amounts = result?.amounts.orEmpty(),
-            partial = result?.partial == true,
-            hasReport = result != null,
+            partial = estimate == null && result?.partial == true,
+            hasReport = result != null || estimate != null,
             report = result,
         )
     }.combine(authSession.reconnectRequired) { state, reconnect ->
@@ -159,15 +170,16 @@ class HomeViewModel @Inject constructor(
         if (operationState.value.refreshingPeriod == state.period) return false
         val now = clock.now()
         if (state.period != state.selection.period(now, state.period.reportingTimeZone)) return false
-        val paired = state.snapshot.findStatisticsReport(state.period)
-        if (state.snapshot.widgetNeedsReconnect || authSession.accessToken.value.isNullOrBlank() ||
+        // After a long pause the UI flow can still be replaying its pre-widget state.
+        val latest = repository.snapshot.value
+        if (latest.signedInUser != state.snapshot.signedInUser || latest.selectedAccount != state.selectedAccount) return false
+        val paired = latest.findStatisticsReport(state.period)
+        if (latest.widgetNeedsReconnect || authSession.accessToken.value.isNullOrBlank() ||
             paired?.isFresh(now) != true
         ) return true
-        // The widget may have checked Today after Home. Refresh the pair together
-        // so opening the widget cannot pair that newer figure with older app rows.
-        val summary = state.snapshot.widgetReport ?: return false
-        return state.selection == HomePeriod.Today && summary.dateEpochMillis == state.period.startDateEpochMillis &&
-            summary.refreshedAtEpochMillis > paired.refreshedAtEpochMillis
+        if (state.selection != HomePeriod.Today) return false
+        val summary = latest.currentWidgetReport(now) ?: return false
+        return summary.refreshedAtEpochMillis > paired.refreshedAtEpochMillis
     }
 
     fun authorizationStartedForRefresh() {
@@ -270,6 +282,7 @@ data class HomeUiState(
     val totalMicros: Long? = null,
     val currencyCode: String = "",
     val refreshedAtEpochMillis: Long? = null,
+    val showingWidgetEstimate: Boolean = false,
     val apps: List<AdMobApp> = snapshot.apps,
     val amounts: Map<String, Long?> = emptyMap(),
     val partial: Boolean = false,

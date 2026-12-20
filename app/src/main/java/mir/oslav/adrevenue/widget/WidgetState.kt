@@ -2,7 +2,7 @@ package mir.oslav.adrevenue.widget
 
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedWidgetReport
-import mir.oslav.adrevenue.data.cache.widgetDayStart
+import mir.oslav.adrevenue.data.cache.currentWidgetReport
 
 internal sealed interface WidgetState {
     data object SignedOut : WidgetState
@@ -28,13 +28,8 @@ internal fun CachedAdMobSnapshot.widgetState(
 ): WidgetState {
     if (signedInUser == null) return WidgetState.SignedOut
     if (widgetNeedsReconnect || reconnectRequired) return WidgetState.Reconnect
-    val account = selectedAccount ?: return WidgetState.ChoosePublisher
-    val today = widgetDayStart(now, account.reportingTimeZone)
-    val current = widgetReport?.takeIf {
-        it.belongsTo(account) && it.dateEpochMillis == today &&
-            it.refreshedAtEpochMillis in today..now &&
-            (it.row == null || it.row.dateEpochMillis == today)
-    }
+    if (selectedAccount == null) return WidgetState.ChoosePublisher
+    val current = currentWidgetReport(now)
     return when {
         current != null -> WidgetState.Ready(
             report = current,

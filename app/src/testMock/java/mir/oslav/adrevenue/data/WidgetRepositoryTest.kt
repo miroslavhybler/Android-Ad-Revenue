@@ -3,6 +3,7 @@ package mir.oslav.adrevenue.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.core.AppJson
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.MockAuthClient
+import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.cache.widgetDayStart
@@ -56,6 +58,31 @@ class WidgetRepositoryTest {
         scenario.empty = true
         restart.refreshWidget(auth)
         assertEquals(saved.copy(widgetReport = updated.copy(row = null)), cache.read())
+    }
+
+    @Test
+    fun disabledCacheKeepsWidgetEarningsInMemoryOnlyAcrossBackgroundWrites() = runBlocking {
+        repository.refreshHome("token", account.name, today, today)
+        cache.write(repository.snapshot.value, localCache = false)
+        scenario.nowMillis += 60_000L
+        repository.refreshWidget(auth)
+        val live = repository.snapshot.value
+        assertEquals(scenario.now(), live.widgetReport?.refreshedAtEpochMillis)
+        assertTrue(live.homeReports.isNotEmpty())
+
+        // Inspect the payload itself. A filtered read alone could hide a disk write.
+        val encoded = requireNotNull(store.data.value[stringPreferencesKey(CacheConstants.SnapshotKey)])
+        val saved = AppJson.Json.decodeFromString<CachedAdMobSnapshot>(encoded)
+        assertEquals(account, saved.selectedAccount)
+        assertNull(saved.widgetReport)
+        assertTrue(saved.homeReports.isEmpty() && saved.statisticsReports.isEmpty())
+        val restart = AdMobRepository(backend, cache, scenario)
+        restart.ensureRestored()
+        assertNull(restart.snapshot.value.widgetReport)
+
+        cache.write(restart.snapshot.value, localCache = true)
+        restart.refreshWidget(auth)
+        assertEquals(scenario.now(), cache.read().widgetReport?.refreshedAtEpochMillis)
     }
 
     @Test
