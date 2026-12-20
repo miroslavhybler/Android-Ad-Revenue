@@ -178,7 +178,7 @@ class IntegratedJourneyTest {
         check(partial.days.single { !it.reported }.chartMicros == null)
         compose.onNodeWithText("6 of 7 days reported", substring = true).assertIsDisplayed()
         val savedAt = state.refreshedAtEpochMillis
-        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
         tag("account-sign-out").assertIsDisplayed()
         scenario.nowMillis += 6 * 60_000L
         scenario.fail = true
@@ -193,7 +193,7 @@ class IntegratedJourneyTest {
         tag("stats-total").assertTextContains("$83.17")
 
         scenario.reverseEarnings = false
-        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("pub-studio"))
         compose.onNodeWithText("pub-studio").assertIsEnabled().performClick()
         val studio = "accounts/pub-studio"

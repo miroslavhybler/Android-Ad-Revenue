@@ -3,19 +3,25 @@ package mir.oslav.adrevenue.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.IOException
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import mir.oslav.adrevenue.core.AppJson
+import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
@@ -27,6 +33,9 @@ import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.AdMobReportRow
+import mir.oslav.adrevenue.data.settings.AppMode
+import mir.oslav.adrevenue.data.settings.AppSettings
+import mir.oslav.adrevenue.data.settings.SettingsRepository
 import mir.oslav.adrevenue.ui.stats.isFresh
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,11 +47,16 @@ class HomeRepositoryTest {
     private val publisher = MockAdMobFixtures.account
     private val scenario = MockScenario().apply { multiplePublishers = true }
     private val backend = MockAdMobBackend(scenario = scenario)
-    private val cache = PersistentAdMobCache(dataStore = MemoryPreferences(), json = AppJson.Json)
+    private val preferences = MemoryPreferences()
+    private val cache = PersistentAdMobCache(dataStore = preferences, json = AppJson.Json)
     private val repository = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+    private val settings = SettingsRepository(dataStore = preferences, repository = repository)
     private val today = march(day = 11)
 
-    private fun march(day: Int) = Calendar.getInstance(TimeZone.getTimeZone(publisher.reportingTimeZone)).apply {
+    private fun march(
+        day: Int,
+        zone: String = publisher.reportingTimeZone,
+    ) = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply {
         clear()
         set(2026, Calendar.MARCH, day)
     }.timeInMillis
@@ -100,6 +114,141 @@ class HomeRepositoryTest {
         scenario.fail = true
         assertTrue(runCatching { refresh() }.exceptionOrNull() is IOException)
         assertEquals(report, cache.read().homeReport(today, today))
+    }
+
+    @Test
+    fun disablingCachePurgesAllPublishersOnDiskAndPreservesSessionAndPreferences() = runBlocking {
+        refresh()
+        val app = repository.snapshot.value.apps.first()
+        repository.setHomeAppHidden(accountName = publisher.name, appId = app.appId, hidden = true)
+        repository.setRevenueTarget(accountName = publisher.name, amountMicros = 10L, rangeDays = 7)
+        repository.saveAppIconUrl(appId = app.appId, url = "https://example.invalid/icon")
+        val other = MockAdMobFixtures.secondAccount
+        repository.selectAccount(accountName = other.name, accessToken = "synthetic")
+        val otherDay = march(day = 11, zone = other.reportingTimeZone)
+        repository.refreshHome("synthetic", other.name, otherDay, otherDay)
+        // Include the legacy daily report from older installations.
+        val saved = repository.snapshot.value
+        cache.write(saved.copy(report = saved.statisticsReports.first().report, refreshedAtEpochMillis = scenario.now()))
+        repository.restore()
+        val active = repository.snapshot.value
+        assertEquals(2, active.homeReports.size)
+        assertEquals(2, active.statisticsReports.size)
+        assertTrue(active.report != null)
+        assertEquals(AppSettings(), settings.settings.first())
+        settings.setAppMode(mode = AppMode.Dark)
+        settings.setDynamicColors(enabled = true)
+        settings.setLocalCache(enabled = false)
+
+        assertEquals(active, repository.snapshot.value)
+        val session = CachedAdMobSnapshot(
+            signedInUser = MockAdMobFixtures.user,
+            accounts = listOf(publisher, other),
+            selectedAccountName = other.name,
+            hiddenHomeAppIds = mapOf(publisher.name to setOf(app.appId)),
+            revenueTargets = active.revenueTargets,
+        )
+        // Inspect the persisted bytes independently of the read guard.
+        val encoded = preferences.data.value[stringPreferencesKey(CacheConstants.SnapshotKey)]
+        assertEquals(session, AppJson.Json.decodeFromString<CachedAdMobSnapshot>(requireNotNull(encoded)))
+        val disk = PersistentAdMobCache(dataStore = preferences, json = AppJson.Json)
+        val restarted = SettingsRepository(dataStore = preferences, repository = repository)
+        val expected = AppSettings(appMode = AppMode.Dark, dynamicColors = true, localCache = false)
+        assertEquals(expected, restarted.settings.first())
+        assertEquals(session, disk.read())
+        repository.signOut()
+        assertEquals(CachedAdMobSnapshot(), disk.read())
+        assertEquals(expected, restarted.settings.first())
+        restarted.setLocalCache(enabled = true)
+        assertTrue(restarted.settings.first().localCache)
+        assertNull(preferences.data.value[stringPreferencesKey(CacheConstants.SnapshotKey)])
+        assertEquals(CachedAdMobSnapshot(), disk.read())
+    }
+
+    @Test
+    fun statisticsFirstAfterCacheFreeRestartIncludesAppsWithoutReportRows() = runBlocking {
+        refresh()
+        val directory = repository.snapshot.value.apps
+        assertTrue(directory.isNotEmpty())
+        settings.setLocalCache(enabled = false)
+        // Real sign-in restores only the persisted snapshot. The demo backend normally seeds the directory.
+        val coldBackend = object : AdMobBackend by backend {
+            override fun restoreSnapshot(cached: CachedAdMobSnapshot) = cached
+        }
+        val restarted = AdMobRepository(backend = coldBackend, cache = cache, clock = scenario)
+        restarted.restore()
+        assertTrue(restarted.snapshot.value.apps.isEmpty())
+        scenario.empty = true
+        restarted.refreshStatisticsReport("synthetic", publisher.name, today, today)
+        val home = requireNotNull(restarted.snapshot.value.homeReport(today, today))
+        assertEquals(directory, home.apps)
+        assertTrue(home.amounts.values.all { it == null })
+        assertTrue(cache.read().apps.isEmpty())
+        assertTrue(cache.read().homeReports.isEmpty())
+    }
+
+    @Test
+    fun aRefreshCompletingAfterOptOutUpdatesOnlyMemoryUntilCacheIsEnabledAgain() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        scenario.beforeReport = {
+            started.complete(Unit)
+            resume.await()
+        }
+        val pending = launch { refresh() }
+        started.await()
+        settings.setLocalCache(enabled = false)
+        resume.complete(Unit)
+        pending.join()
+        assertEquals(8_340_000L, repository.snapshot.value.homeReport(today, today)?.totalMicros)
+        repository.setRevenueTarget(accountName = publisher.name, amountMicros = 20L, rangeDays = 7)
+        val encoded = preferences.data.value[stringPreferencesKey(CacheConstants.SnapshotKey)]
+        val saved = AppJson.Json.decodeFromString<CachedAdMobSnapshot>(requireNotNull(encoded))
+        assertTrue(saved.statisticsReports.isEmpty() && saved.homeReports.isEmpty() && saved.apps.isEmpty())
+        assertEquals(20L, saved.revenueTargets.single().amountMicros)
+
+        scenario.setOnline(false)
+        preferences.readOnly = true
+        assertTrue(runCatching { settings.setLocalCache(enabled = true) }.exceptionOrNull() is IOException)
+        assertFalse(settings.settings.first().localCache)
+        assertEquals(saved, cache.read())
+        preferences.readOnly = false
+        settings.setLocalCache(enabled = true)
+        assertTrue(settings.settings.first().localCache)
+        val active = repository.snapshot.value
+        assertEquals(active, cache.read())
+        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+        restarted.restore()
+        assertEquals(active, restarted.snapshot.value)
+    }
+
+    @Test
+    fun failedOptOutKeepsCacheAndSettingConsistentUntilRetry() = runBlocking {
+        refresh()
+        preferences.readOnly = true
+        assertTrue(runCatching { settings.setLocalCache(enabled = false) }.exceptionOrNull() is IOException)
+        assertTrue(settings.settings.first().localCache)
+        assertEquals(repository.snapshot.value, cache.read())
+        preferences.readOnly = false
+        settings.setLocalCache(enabled = false)
+        assertFalse(settings.settings.first().localCache)
+        assertTrue(cache.read().homeReports.isEmpty())
+    }
+
+    @Test
+    fun transientSettingsReadFailureRecoversWithoutOverwritingPreferences() = runTest {
+        settings.setAppMode(mode = AppMode.Light)
+        var reads = 0
+        val store = object : DataStore<Preferences> by preferences {
+            override val data = flow {
+                reads++
+                if (reads == 1) throw IOException("Storage unavailable")
+                emit(preferences.data.value)
+                if (reads == 2) throw IOException("Storage unavailable again")
+            }
+        }
+        val recovered = SettingsRepository(dataStore = store, repository = repository)
+        assertEquals(listOf(AppSettings(), AppSettings(appMode = AppMode.Light)), recovered.settings.toList())
     }
 
     @Test

@@ -1,0 +1,16 @@
+<resources>
+    <string name="settings_general">General</string>
+    <string name="settings_app_mode">App mode</string>
+    <string name="settings_mode_system">System</string>
+    <string name="settings_mode_light">Light</string>
+    <string name="settings_mode_dark">Dark</string>
+    <string name="settings_dynamic_colors">Dynamic colors</string>
+    <string name="settings_dynamic_colors_hint">Use colors from your wallpaper.</string>
+    <string name="settings_local_cache">Local cache</string>
+    <string name="settings_cache_enabled">Save reports for offline use.</string>
+    <string name="settings_cache_disabled">Reports last for this session only.</string>
+    <string name="settings_cache_off_title">Turn off local cache?</string>
+    <string name="settings_cache_off_message">This removes all saved reports and app lists from this device. Loaded reports stay visible during this session.\n\nYou’ll stay signed in. Your targets and hidden apps won’t change.</string>
+    <string name="settings_turn_off">Turn off</string>
+    <string name="settings_save_failed">Couldn’t save this change. Check your device storage and try again.</string>
+</resources>

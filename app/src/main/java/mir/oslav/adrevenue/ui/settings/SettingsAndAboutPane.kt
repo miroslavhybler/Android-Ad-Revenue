@@ -66,7 +66,7 @@ private fun SettingsAndAboutPaneImpl(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.settings_title),
+                        text = stringResource(R.string.home_about),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold,
                     )

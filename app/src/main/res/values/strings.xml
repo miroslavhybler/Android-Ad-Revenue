@@ -37,7 +37,7 @@
     <string name="navigation_home">Home</string>
     <string name="navigation_statistics">Statistics</string>
     <string name="navigation_statistics_short">Stats</string>
-    <string name="navigation_account">Account</string>
+    <string name="navigation_settings">Settings</string>
     <string name="navigation_gallery">Gallery</string>
     <string name="auth_open_gallery">Explore ad gallery without signing in</string>
     <string name="navigation_search">Search</string>
@@ -68,7 +68,6 @@
     <string name="statistics_target_cancel">Cancel</string>
     <string name="statistics_target_remove">Remove target</string>
     <string name="statistics_no_data">No revenue data for this period.</string>
-    <string name="account_title">Account</string>
     <string name="account_google_account">Google account</string>
     <string name="account_admob_account">AdMob account</string>
     <string name="account_publisher_id">Publisher ID</string>
@@ -79,7 +78,6 @@
     <string name="account_metadata">%1$s · %2$s</string>
     <string name="account_no_account">No AdMob account selected</string>
     <string name="account_not_available">Not available</string>
-    <string name="settings_title">Settings and About</string>
     <string name="settings_body">AdMob Client is an open source Android.</string>
     <string name="settings_open_admob_console">Open AdMob on web</string>
     <string name="settings_admob_console_url">https://admob.google.com/</string>

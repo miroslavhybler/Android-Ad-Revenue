@@ -79,7 +79,7 @@ class AccountJourneyTest {
     }
 
     private fun openAccount() {
-        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
         until { enabled("account-sign-out") }
         tag("account-sign-out").assertIsDisplayed()
     }
