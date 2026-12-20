@@ -70,6 +70,7 @@ import mir.oslav.adrevenue.ui.account.AccountPane
 import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
+import mir.oslav.adrevenue.ui.gallery.FirebaseGuideScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryFormat
 import mir.oslav.adrevenue.ui.gallery.GalleryScreen
@@ -238,6 +239,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         }
 
         Destination.PublicGuides,
+        Destination.FirebaseGuide,
         is Destination.GalleryExample,
         is Destination.AppDetail,
         is Destination.Month,
@@ -484,6 +486,9 @@ private fun AdMobClientNavDisplay(
             entry<Destination.GalleryExample> { destination ->
                 GalleryExampleScreen(format = destination.format, onBack = { backFrom(destination) })
             }
+            entry<Destination.FirebaseGuide> { destination ->
+                FirebaseGuideScreen(onBack = { backFrom(destination) })
+            }
 
             entry<Destination.Search>(metadata = searchPane + tabTransition) {
                 Box(viewport.modifier(backStack)) {
@@ -620,6 +625,10 @@ sealed interface Destination : NavKey {
     @Keep
     @Serializable
     data class GalleryExample(val format: GalleryFormat) : Destination
+
+    @Keep
+    @Serializable
+    data object FirebaseGuide : Destination
 
     @Keep
     @Serializable

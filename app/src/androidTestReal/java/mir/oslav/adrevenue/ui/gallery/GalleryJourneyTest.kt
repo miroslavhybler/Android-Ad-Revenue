@@ -7,12 +7,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.espresso.Espresso
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.MainActivity
@@ -30,6 +32,20 @@ class GalleryJourneyTest {
             timeoutMillis = 60_000,
         )
         label(R.string.auth_open_gallery).performClick()
+    }
+
+    @Test
+    fun guestCanReadTheFirebaseGuideAndReturnToSignIn() {
+        openGallery()
+        val summary = compose.activity.getString(R.string.gallery_firebase_summary)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(summary))
+        label(R.string.gallery_firebase_summary).performClick()
+        label(R.string.navigation_home).assertDoesNotExist()
+        label(R.string.gallery_firebase_setup).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(label = compose.activity.getString(R.string.gallery_back)).performClick()
+        label(R.string.gallery_firebase_summary).assertIsDisplayed()
+        Espresso.pressBack()
+        label(R.string.auth_sign_in).assertIsDisplayed()
     }
 
     @Test

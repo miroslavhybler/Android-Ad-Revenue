@@ -4,6 +4,9 @@
     <string name="gallery_back">Back to ad gallery</string>
     <string name="gallery_back_to_sign_in">Back to sign-in</string>
     <string name="gallery_disclosure">Interactive previews · No live ads</string>
+    <string name="gallery_firebase_title">AdMob and Firebase</string>
+    <string name="gallery_firebase_summary">Link your app to see ad revenue per user and retention.</string>
+    <string name="gallery_firebase_setup">Google’s linking instructions</string>
     <string name="gallery_library_github">jet-admob-ads</string>
     <string name="gallery_library_no_browser">No browser available</string>
     <string name="gallery_setup">Setup</string>
@@ -16,7 +19,7 @@
     <string name="gallery_prereqs">Use the example in a composable hosted by an Activity. Add @OptIn(JetAdMobAlpha::class) and the required imports. Keep test IDs during development.</string>
     <string name="gallery_examples">Open the example app on GitHub</string>
     <string name="gallery_no_browser">No browser available. Copy the example link to open it elsewhere.</string>
-    <string name="gallery_link">Example link</string>
+    <string name="gallery_link">Link</string>
     <string name="gallery_dependency">Dependency</string>
     <string name="gallery_init">Initialization</string>
     <string name="gallery_sdk">Uses Google’s Next-Gen SDK with a jet-admob-ads test ID.</string>

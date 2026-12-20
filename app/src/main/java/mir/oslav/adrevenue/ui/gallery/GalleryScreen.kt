@@ -59,7 +59,7 @@ fun GalleryScreen(
     GalleryScreenImpl(
         listState = listState,
         onBack = onBack,
-        onSelect = { onNavigate(Destination.GalleryExample(format = it)) },
+        onNavigate = onNavigate,
     )
 }
 
@@ -67,7 +67,7 @@ fun GalleryScreen(
 private fun GalleryScreenImpl(
     listState: LazyListState,
     onBack: (() -> Unit)?,
-    onSelect: (GalleryFormat) -> Unit,
+    onNavigate: (Destination) -> Unit,
 ) {
     Scaffold { padding ->
         Column(
@@ -101,7 +101,7 @@ private fun GalleryScreenImpl(
                         ) {
                             row.forEach { format ->
                                 Card(
-                                    onClick = { onSelect(format) },
+                                    onClick = { onNavigate(Destination.GalleryExample(format = format)) },
                                     modifier = Modifier.weight(weight = 1f).fillMaxHeight().semantics { role = Role.Button },
                                     shape = MaterialTheme.shapes.large,
                                 ) {
@@ -123,6 +123,9 @@ private fun GalleryScreenImpl(
                                 }
                             }
                         }
+                    }
+                    item(key = "firebase") {
+                        FirebaseGuideCard(onClick = { onNavigate(Destination.FirebaseGuide) })
                     }
                     item(key = "library") { GalleryLinks() }
                 }
@@ -165,18 +168,19 @@ internal fun GalleryLinks(modifier: Modifier = Modifier, variant: GalleryVariant
             )
         }
     }
-    unavailable?.let { url ->
-        AlertDialog(
-            onDismissRequest = { unavailable = null },
-            title = { Text(text = stringResource(id = R.string.gallery_library_no_browser)) },
-            text = { CodeBlock(title = stringResource(id = R.string.gallery_link), code = url) },
-            confirmButton = {
-                TextButton(onClick = { unavailable = null }) {
-                    Text(text = stringResource(id = android.R.string.ok))
-                }
-            },
-        )
-    }
+    unavailable?.let { url -> GalleryLinkDialog(url = url, onDismiss = { unavailable = null }) }
+}
+
+@Composable
+internal fun GalleryLinkDialog(url: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(id = R.string.gallery_library_no_browser)) },
+        text = { CodeBlock(title = stringResource(id = R.string.gallery_link), code = url) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(text = stringResource(id = android.R.string.ok)) }
+        },
+    )
 }
 
 @Composable
@@ -243,5 +247,5 @@ internal fun SetupButton(modifier: Modifier = Modifier) {
 @PreviewUI
 @Composable
 private fun GalleryScreenPreview() {
-    PreviewContainer { GalleryScreenImpl(listState = rememberLazyListState(), onBack = {}, onSelect = {}) }
+    PreviewContainer { GalleryScreenImpl(listState = rememberLazyListState(), onBack = {}, onNavigate = {}) }
 }
