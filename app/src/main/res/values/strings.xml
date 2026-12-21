@@ -78,12 +78,6 @@
     <string name="account_metadata">%1$s · %2$s</string>
     <string name="account_no_account">No AdMob account selected</string>
     <string name="account_not_available">Not available</string>
-    <string name="settings_body">AdMob Client is an open source Android.</string>
-    <string name="settings_open_admob_console">Open AdMob on web</string>
-    <string name="settings_admob_console_url">https://admob.google.com/</string>
-    <string name="settings_github">GitHub repository</string>
-    <string name="settings_github_url">https://github.com/miroslavhybler/Android-Admob-Client</string>
-    <string name="settings_back">Back</string>
     <string name="message_account_selection_needs_authorization">Continue to reconnect to AdMob and open this publisher.</string>
     <string name="message_authorization_failed">AdMob authorization failed.</string>
     <string name="message_authorization_required">AdMob authorization is required before refreshing.</string>

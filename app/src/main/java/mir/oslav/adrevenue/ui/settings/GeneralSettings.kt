@@ -61,7 +61,7 @@ internal fun GeneralSettings(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = settingsCardColor(),
     ) {
         Column {
             AppModePicker(

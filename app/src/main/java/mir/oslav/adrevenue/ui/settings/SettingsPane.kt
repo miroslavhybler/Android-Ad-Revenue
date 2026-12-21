@@ -116,9 +116,9 @@ private fun SettingsPaneImpl(
         )
     }
 
-    Scaffold { padding ->
+    Scaffold(containerColor = settingsBackground()) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            // Let the two sections share wide screens while allowing enlarged text to reflow.
+            // Let sections share wide screens while allowing enlarged text to reflow.
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 340.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
                 modifier = Modifier.widthIn(max = 1000.dp).fillMaxSize().testTag("settings-list"),
@@ -164,13 +164,18 @@ private fun SettingsPaneImpl(
                         )
                     }
                 }
+                item(key = "other") { OtherSettings() }
+                item(key = "legal") { LegalSettings() }
+                item(key = "version", span = { GridItemSpan(maxLineSpan) }) {
+                    SettingsVersion()
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SectionTitle(modifier: Modifier = Modifier, text: String) {
+internal fun SectionTitle(modifier: Modifier = Modifier, text: String) {
     Text(
         modifier = modifier.padding(start = 4.dp, top = 14.dp, bottom = 14.dp).semantics { heading() },
         text = text,
@@ -189,7 +194,7 @@ private fun AccountCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val user = state.signedInUser
-    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = settingsCardColor()) {
         Column {
             Row(
                 modifier = Modifier.padding(16.dp).semantics(mergeDescendants = true) {},

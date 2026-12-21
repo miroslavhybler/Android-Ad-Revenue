@@ -13,4 +13,29 @@
     <string name="settings_cache_off_message">This removes all saved reports and app lists from this device. Loaded reports stay visible during this session.\n\nYou’ll stay signed in. Your targets and hidden apps won’t change.</string>
     <string name="settings_turn_off">Turn off</string>
     <string name="settings_save_failed">Couldn’t save this change. Check your device storage and try again.</string>
+
+    <string name="settings_body">An open-source app for tracking your AdMob earnings and ad performance.</string>
+    <string name="settings_back_home">Back to Home</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_other">Other</string>
+    <string name="settings_links">Links</string>
+    <string name="settings_open_admob_console">AdMob console</string>
+    <string name="settings_rate">Rate on Google Play</string>
+    <string name="settings_github">GitHub repository</string>
+    <string name="settings_social">Social profiles</string>
+    <string name="settings_facebook" translatable="false">Facebook</string>
+    <string name="settings_x" translatable="false">X</string>
+    <string name="settings_legal">Legal</string>
+    <string name="settings_coming_soon">Coming soon</string>
+    <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_terms">Terms of use</string>
+    <string name="settings_open_link">Open link</string>
+    <string name="settings_choose_profile">Choose a profile</string>
+    <string name="settings_link_unavailable">Couldn’t open link</string>
+
+    <string name="settings_admob_console_url" translatable="false">https://admob.google.com/</string>
+    <string name="settings_rate_url" translatable="false">https://play.google.com/store/apps/details?id=mir.oslav.adrevenue</string>
+    <string name="settings_github_url" translatable="false">https://github.com/miroslavhybler/Android-Ad-Revenue</string>
+    <string name="settings_facebook_url" translatable="false">https://www.facebook.com/profile.php?id=61597411659535</string>
+    <string name="settings_x_url" translatable="false">https://x.com/Mir_oslavCZ</string>
 </resources>
