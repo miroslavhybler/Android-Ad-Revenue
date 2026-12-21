@@ -28,7 +28,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -47,7 +45,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -77,7 +74,9 @@ private val GalleryVariant.firstStep: Step
 internal fun GalleryPlayer(
     modifier: Modifier = Modifier,
     variant: GalleryVariant,
-    stageHeight: Dp,
+    display: PreviewDisplay,
+    maxStageHeight: Dp,
+    stageWidth: Dp,
     controlsWidth: Dp,
 ) {
     var step by remember(variant) { mutableStateOf(value = Step.Poster) }
@@ -115,6 +114,9 @@ internal fun GalleryPlayer(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
+        val inset = 10.dp
+        val fittedHeight = (stageWidth - inset * 2) * (display.outerHeight / display.outerWidth) + inset * 2
+        val stageHeight = minOf(maxStageHeight, fittedHeight)
         val status = stringResource(id = variant.status(current))
         val stage: @Composable (Modifier) -> Unit = { bounds ->
             val description = stringResource(R.string.gallery_sample_description, stringResource(variant.title), status)
@@ -125,11 +127,10 @@ internal fun GalleryPlayer(
                         contentDescription = description
                     },
             ) {
-                // Treat the non-interactive illustration like a screenshot. All player controls,
-                // the offer, status and placement guidance outside it use the user's text size.
-                val scale = if (variant.inFeed) (stageHeight / 316.dp).coerceAtMost(1f) else 1f
-                val density = Density(density = LocalDensity.current.density * scale)
-                CompositionLocalProvider(LocalDensity provides density) {
+                GalleryDevice(
+                    modifier = Modifier.matchParentSize().padding(all = inset),
+                    display = display,
+                ) {
                     Crossfade(
                         targetState = current, animationSpec = tween(durationMillis = 180),
                         label = "Ad simulation",
@@ -170,7 +171,19 @@ private fun PreviewScene(variant: GalleryVariant, step: Step, progress: Float) {
         Step.Poster, Step.Stopped -> TrailPoster(variant = variant)
         Step.Intro -> TrailIntro(appOpen = variant == GalleryVariant.AppOpen)
         Step.Offer -> TrailOffer(interstitial = variant == GalleryVariant.RewardedInterstitial)
-        Step.Playing -> PlacementPreview(variant = variant, playing = true, progress = progress)
+        Step.Playing -> when (variant.format) {
+            GalleryFormat.Banner, GalleryFormat.Native ->
+                PlacementPreview(variant = variant, playing = true, progress = progress)
+            GalleryFormat.AppOpen -> Column {
+                Text(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    text = stringResource(id = R.string.gallery_continue),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                GalleryFullscreenAd(progress = progress)
+            }
+            else -> GalleryFullscreenAd(progress = progress)
+        }
         Step.Finished, Step.Closed, Step.Skipped -> when (variant) {
             GalleryVariant.Interstitial, GalleryVariant.RewardedInterstitial ->
                 TripSummary(guide = variant.rewarded && step == Step.Finished)
@@ -251,13 +264,20 @@ private fun PlayerControls(
 
 @StringRes
 private fun GalleryVariant.status(step: Step): Int = when (step) {
-    Step.Poster -> R.string.gallery_demo
+    Step.Poster -> when {
+        this == GalleryVariant.WideSkyscraper -> R.string.gallery_tablet
+        inFeed -> R.string.gallery_demo
+        this == GalleryVariant.NativeFullScreen -> R.string.gallery_native_full_status
+        format == GalleryFormat.Banner -> R.string.gallery_pinned
+        else -> R.string.gallery_app_status
+    }
     Step.Intro -> if (this == GalleryVariant.AppOpen) R.string.gallery_loading else R.string.gallery_intro_status
     Step.Offer -> R.string.gallery_choose
     Step.Playing -> when {
         rewarded -> R.string.gallery_reward_status
         this == GalleryVariant.AppOpen -> R.string.gallery_open_status
         this == GalleryVariant.NativeVideo -> R.string.gallery_video_status
+        this == GalleryVariant.NativeFullScreen -> R.string.gallery_native_full_status
         inFeed -> R.string.gallery_feed_status
         format == GalleryFormat.Banner -> R.string.gallery_anchored_status
         else -> R.string.gallery_full_status
@@ -265,5 +285,9 @@ private fun GalleryVariant.status(step: Step): Int = when (step) {
     Step.Stopped -> R.string.gallery_stopped
     Step.Skipped -> R.string.gallery_skipped
     Step.Closed -> R.string.gallery_closed
-    Step.Finished -> if (rewarded) R.string.gallery_earned else R.string.gallery_ended
+    Step.Finished -> when {
+        rewarded -> R.string.gallery_earned
+        this == GalleryVariant.AppOpen || this == GalleryVariant.Interstitial -> R.string.gallery_returned
+        else -> R.string.gallery_ended
+    }
 }

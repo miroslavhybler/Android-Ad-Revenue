@@ -73,7 +73,7 @@ import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.gallery.FirebaseGuideScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryFormat
-import mir.oslav.adrevenue.ui.gallery.GalleryScreen
+import mir.oslav.adrevenue.ui.gallery.GalleryPane
 import mir.oslav.adrevenue.ui.home.HomePane
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
@@ -473,7 +473,7 @@ private fun AdMobClientNavDisplay(
                     }
                 }
                 Box(viewport.modifier(backStack)) {
-                    GalleryScreen(
+                    GalleryPane(
                         listState = listState,
                         onBack = if (guest) ({ backFrom(Destination.Gallery) }) else null,
                         onNavigate = { destination ->

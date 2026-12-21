@@ -13,11 +13,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.addSvg
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import kotlin.math.abs
 
-// The fictional trail guide and its advertiser use different print palettes, independent of the UI theme.
+// The fictional trail guide has its own print palette, independent of the UI theme.
 internal enum class TrailScene(
     val sky: Color,
     val light: Color,
@@ -45,12 +44,10 @@ internal enum class TrailScene(
     ),
 }
 
-/** Decorative scenery. Only the preview player advances the sun and the flock. */
 @Composable
 internal fun TrailArt(
     modifier: Modifier = Modifier,
-    scene: TrailScene = TrailScene.Sunset,
-    progress: Float = 0f,
+    scene: TrailScene,
 ) {
     val landscape = remember(scene) { Landscape(scene = scene) }
     Canvas(modifier = modifier) {
@@ -60,7 +57,6 @@ internal fun TrailArt(
         val sx = (size.height / 160f).coerceIn(size.width / 400f, size.width / 210f)
         val sy = (size.width / 400f).coerceIn(size.height / 160f, size.height / 120f)
         val sunRadius = minOf(30f, size.width * .15f / sy)
-        val t = progress.coerceIn(0f, 1f)
         val mirror = scene == TrailScene.Ridge || scene == TrailScene.Forest
         clipRect {
             withTransform({
@@ -69,7 +65,7 @@ internal fun TrailArt(
                 translate(left = -200f, top = -80f)
             }) {
                 drawRect(brush = landscape.sky, size = Size(400f, 160f))
-                val sun = Offset(261f + 12f * t, 49f + 33f * t)
+                val sun = Offset(261f, 49f)
                 withTransform({ scale(scaleX = sy / sx, scaleY = 1f, pivot = sun) }) {
                     drawCircle(color = scene.light, radius = sunRadius, center = sun)
                 }
@@ -78,13 +74,9 @@ internal fun TrailArt(
                 drawPath(path = landscape.hills, color = scene.hills)
                 drawPath(path = landscape.shore, color = scene.shore)
                 drawPath(path = landscape.water, color = scene.water)
-                translate(left = t * 9f) {
-                    drawPath(path = landscape.ripples, color = scene.light)
-                }
+                drawPath(path = landscape.ripples, color = scene.light)
                 drawPath(path = landscape.pines, color = scene.trees)
-                translate(left = 52f * t, top = -9f * t) {
-                    drawPath(path = landscape.birds, color = scene.trees, style = landscape.stroke)
-                }
+                drawPath(path = landscape.birds, color = scene.trees, style = landscape.stroke)
             }
         }
     }

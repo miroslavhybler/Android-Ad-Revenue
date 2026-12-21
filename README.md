@@ -11,7 +11,7 @@ The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1
 | **Home** | See today's earnings first. Switch to Yesterday, 7 full days, or the last 30 days. Apps are ranked by earnings, with missing amounts last. |
 | **Statistics** | Start with the last seven complete days. Browse calendar periods, set a revenue target, and see how much each app or ad format contributed. |
 | **App detail** | Open an app for the same dates. Break down its earnings by ad unit or format and inspect individual days. |
-| **Gallery** | Try offline ad previews, copy Kotlin examples, and learn [what linking AdMob to Firebase adds](app/src/main/res/raw/admob_firebase.md). |
+| **Gallery** | Preview ad placements, copy Kotlin examples, and learn [what linking AdMob to Firebase adds](app/src/main/res/raw/admob_firebase.md). |
 | **Account** | Switch between accessible publishers, reconnect to AdMob, or sign out. |
 
 **How can earnings fall when impressions rise?** If impressions rise by 10% but earnings per thousand impressions (eCPM) fall by 20%, total earnings fall by 12%.

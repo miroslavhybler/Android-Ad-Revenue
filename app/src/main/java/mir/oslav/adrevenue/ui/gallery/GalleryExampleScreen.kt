@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.PreviewContainer
@@ -82,13 +83,17 @@ private fun GalleryExampleScreenImpl(format: GalleryFormat, onBack: () -> Unit) 
                 val segmented = format == GalleryFormat.Native && maxWidth >= 356.dp * scale
                 // In a short landscape window, keep Play and Skip next to the scene.
                 val controlsWidth = if (maxHeight < 420.dp && maxWidth >= 540.dp * scale) 188.dp else 0.dp
-                val stageWidth = (maxWidth - 32.dp - controlsWidth).value.toInt()
+                val phoneWidth = maxWidth.coerceIn(320.dp, 360.dp)
                 val pickerHeight = if (variants.size > 1) 68.dp else 0.dp
-                val height = if (controlsWidth > 0.dp) {
+                val offer = format == GalleryFormat.Rewarded || format == GalleryFormat.RewardedInterstitial
+                val maxStageHeight = if (controlsWidth > 0.dp) {
                     (maxHeight - pickerHeight - 24.dp).coerceAtLeast(224.dp)
                 } else {
-                    (maxHeight - pickerHeight - 156.dp).coerceIn(316.dp, 480.dp)
+                    // Keep the offer and both choices on screen without resizing the phone mid-preview.
+                    val controlsHeight = if (offer) 144.dp else 92.dp
+                    (maxHeight - pickerHeight - controlsHeight).coerceIn(300.dp, 720.dp)
                 }
+                val stageWidth = maxWidth - 32.dp - controlsWidth
                 // Each mode starts at the top, even after reading a long snippet.
                 val scroll = key(code, selected) { rememberScrollState() }
                 Column(
@@ -101,7 +106,7 @@ private fun GalleryExampleScreenImpl(format: GalleryFormat, onBack: () -> Unit) 
                             NativePicker(variants = variants, current = selected, onSelect = { selected = it })
                         } else {
                             VariantMenu(
-                                variants = variants, current = selected, widthDp = stageWidth,
+                                variants = variants, current = selected, phoneWidth = phoneWidth,
                                 onSelect = { selected = it },
                             )
                         }
@@ -130,14 +135,21 @@ private fun GalleryExampleScreenImpl(format: GalleryFormat, onBack: () -> Unit) 
                                 )
                             }
                         } else {
-                            GalleryPlayer(variant = variant, stageHeight = height, controlsWidth = controlsWidth)
+                            GalleryPlayer(
+                                variant = variant,
+                                display = variant.display(phoneWidth = phoneWidth),
+                                maxStageHeight = maxStageHeight,
+                                stageWidth = stageWidth,
+                                controlsWidth = controlsWidth,
+                            )
                         }
                     }
                     GalleryLinks(variant = selected)
-                    if (!selected.fitsPreview(stageWidth)) {
+                    if (!selected.fitsPhone(phoneWidth)) {
                         Text(
                             text = stringResource(
-                                R.string.gallery_too_wide, selected.fixedWidthDp, selected.availableWidth(stageWidth),
+                                if (selected.isTabletBanner) R.string.gallery_wide_banner else R.string.gallery_too_wide,
+                                selected.fixedWidthDp, selected.availablePhoneWidth(phoneWidth),
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -164,10 +176,10 @@ private fun GalleryExampleScreenImpl(format: GalleryFormat, onBack: () -> Unit) 
     }
 }
 
-private fun GalleryVariant.availableWidth(stageWidth: Int): Int =
-    if (inFeed) stageWidth - 2 * FeedInset.value.toInt() else stageWidth
+private fun GalleryVariant.availablePhoneWidth(phoneWidth: Dp): Int =
+    (if (inFeed) phoneWidth - FeedInset * 2 else phoneWidth).value.toInt()
 
-private fun GalleryVariant.fitsPreview(stageWidth: Int): Boolean = fitsWidth(widthDp = availableWidth(stageWidth))
+private fun GalleryVariant.fitsPhone(phoneWidth: Dp): Boolean = fitsWidth(widthDp = availablePhoneWidth(phoneWidth))
 
 @Composable
 private fun ModeSwitch(modifier: Modifier = Modifier, code: Boolean, onClick: () -> Unit) {
@@ -227,7 +239,7 @@ private fun VariantMenu(
     modifier: Modifier = Modifier,
     variants: List<GalleryVariant>,
     current: GalleryVariant,
-    widthDp: Int,
+    phoneWidth: Dp,
     onSelect: (GalleryVariant) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(value = false) }
@@ -247,9 +259,12 @@ private fun VariantMenu(
                     text = {
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
                             Text(text = stringResource(id = variant.title))
-                            if (!variant.fitsPreview(widthDp)) {
+                            if (variant.isTabletBanner || !variant.fitsPhone(phoneWidth)) {
                                 Text(
-                                    text = stringResource(id = R.string.gallery_scaled),
+                                    text = stringResource(
+                                        id = if (variant.isTabletBanner) R.string.gallery_tablet_preview
+                                        else R.string.gallery_scaled,
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

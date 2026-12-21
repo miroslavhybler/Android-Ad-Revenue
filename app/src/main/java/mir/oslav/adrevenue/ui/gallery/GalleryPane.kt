@@ -51,12 +51,12 @@ import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 
 @Composable
-fun GalleryScreen(
+fun GalleryPane(
     onBack: (() -> Unit)?,
     onNavigate: (Destination) -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    GalleryScreenImpl(
+    GalleryPaneImpl(
         listState = listState,
         onBack = onBack,
         onNavigate = onNavigate,
@@ -64,7 +64,7 @@ fun GalleryScreen(
 }
 
 @Composable
-private fun GalleryScreenImpl(
+private fun GalleryPaneImpl(
     listState: LazyListState,
     onBack: (() -> Unit)?,
     onNavigate: (Destination) -> Unit,
@@ -78,22 +78,36 @@ private fun GalleryScreenImpl(
                 title = stringResource(id = R.string.gallery_title),
                 onBack = onBack,
                 backLabel = stringResource(id = R.string.gallery_back_to_sign_in),
-                showDisclosure = true,
             )
             BoxWithConstraints(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
                 val minWidth = 142.dp * LocalDensity.current.fontScale.coerceAtLeast(minimumValue = 1f)
                 val columns = ((maxWidth - 20.dp) / (minWidth + 12.dp)).toInt().coerceIn(1, 3)
-                // Shrink the illustrations before forcing the last row below the navigation bar.
+                // Leave room for the introduction and all three rows on shorter phones.
+                val compactGrid = columns == 2 && maxHeight < 500.dp
                 val artHeight = when {
-                    columns == 2 && maxHeight < 500.dp -> 60.dp
+                    compactGrid -> 52.dp
+                    columns == 2 && maxHeight < 570.dp -> 64.dp
                     columns == 3 && maxHeight >= 500.dp -> 128.dp
                     else -> 80.dp
                 }
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(space = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(space = if (compactGrid) 8.dp else 12.dp),
                 ) {
+                    item(key = "intro") {
+                        Column(verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
+                            Text(
+                                text = stringResource(id = R.string.gallery_intro),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.gallery_disclosure),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                     items(items = GalleryFormat.entries.chunked(size = columns), key = { it.first().name }) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth().height(intrinsicSize = IntrinsicSize.Max),
@@ -118,7 +132,7 @@ private fun GalleryScreenImpl(
                                             modifier = Modifier.fillMaxWidth().height(height = artHeight),
                                             format = format,
                                         )
-                                        FormatLabel(format = format)
+                                        FormatLabel(format = format, compact = compactGrid)
                                     }
                                 }
                             }
@@ -184,8 +198,8 @@ internal fun GalleryLinkDialog(url: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun FormatLabel(modifier: Modifier = Modifier, format: GalleryFormat) {
-    Column(modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+private fun FormatLabel(modifier: Modifier = Modifier, format: GalleryFormat, compact: Boolean = false) {
+    Column(modifier = modifier.padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 10.dp)) {
         Text(text = stringResource(id = format.title), style = MaterialTheme.typography.titleMedium)
         Text(
             text = stringResource(id = format.summary),
@@ -201,37 +215,27 @@ internal fun GalleryHeader(
     title: String,
     onBack: (() -> Unit)?,
     backLabel: String,
-    showDisclosure: Boolean = false,
     action: @Composable () -> Unit = { SetupButton() },
 ) {
-    Column(modifier = modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = backLabel,
-                    )
-                }
+    Row(
+        modifier = modifier.widthIn(max = 840.dp).fillMaxWidth()
+            .padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = backLabel,
+                )
             }
-            Text(
-                modifier = Modifier.weight(weight = 1f).semantics { heading() },
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-            )
-            action()
         }
-        if (showDisclosure) {
-            Text(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                text = stringResource(id = R.string.gallery_disclosure),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        Text(
+            modifier = Modifier.weight(weight = 1f).semantics { heading() },
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        action()
     }
 }
 
@@ -246,6 +250,6 @@ internal fun SetupButton(modifier: Modifier = Modifier) {
 
 @PreviewUI
 @Composable
-private fun GalleryScreenPreview() {
-    PreviewContainer { GalleryScreenImpl(listState = rememberLazyListState(), onBack = {}, onNavigate = {}) }
+private fun GalleryPanePreview() {
+    PreviewContainer { GalleryPaneImpl(listState = rememberLazyListState(), onBack = {}, onNavigate = {}) }
 }

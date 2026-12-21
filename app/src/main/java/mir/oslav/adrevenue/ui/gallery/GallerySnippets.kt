@@ -60,7 +60,7 @@ internal fun GalleryVariant.composeSnippet(): String = when (this) {
             adUnitId = AdMobAdsUtil.TestIds
                 .REWARDED_ADS,
             onUserEarnedReward = {
-                // Unlock one offline trail guide.
+                // Unlock the Echo Lake trail guide.
             },
         )
         val status by state.adStatus.collectAsState()
@@ -68,7 +68,7 @@ internal fun GalleryVariant.composeSnippet(): String = when (this) {
             enabled = status == AdStatus.Loaded,
             onClick = { state.show(context) },
         ) {
-            Text("Watch an ad for one offline trail guide")
+            Text("Watch an ad to unlock the Echo Lake guide")
         }
     """.trimIndent()
     GalleryVariant.RewardedInterstitial -> rewardedInterstitial()
@@ -186,7 +186,7 @@ private fun rewardedInterstitial(): String {
             AlertDialog(
                 onDismissRequest = { choice.complete(false) },
                 text = {
-                    Text("Watch a short ad to unlock one offline trail guide.")
+                    Text("Watch a short ad to unlock the Echo Lake trail guide.")
                 },
                 confirmButton = {
                     TextButton(onClick = { choice.complete(true) }) {
@@ -209,7 +209,7 @@ ${load.prependIndent("            ")}
                 offer = null
                 if (watch) {
                     ad.show(activity) {
-                        // Unlock one offline trail guide.
+                        // Unlock the Echo Lake trail guide.
                     }
                     closed.await()
                 }
