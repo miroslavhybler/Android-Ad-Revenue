@@ -32,6 +32,7 @@ import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.settings.SettingsViewModel
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.widget.OpenToday
 
 internal val LocalAppSettings = compositionLocalOf { AppSettings() }
 
@@ -79,8 +80,16 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OpenToday) homeViewModel.requestTodayFromWidget()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.action == OpenToday) {
+            homeViewModel.requestTodayFromWidget()
+        }
         authSession.resolution?.let { registerConsent(it) }
         enableEdgeToEdge()
         setContent {

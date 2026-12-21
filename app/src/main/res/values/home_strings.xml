@@ -20,6 +20,7 @@
     <string name="home_open_history">Daily history</string>
     <string name="home_distinct_app">%1$s · %2$s</string>
     <string name="home_no_apps">No apps reported for this publisher.</string>
+    <string name="home_apps_unavailable">App earnings unavailable.</string>
     <string name="home_manage_apps">Choose apps to show on Home</string>
     <string name="home_visible_apps">Show on Home</string>
     <string name="home_visibility_info">Applies only to this device. Totals include all apps.</string>

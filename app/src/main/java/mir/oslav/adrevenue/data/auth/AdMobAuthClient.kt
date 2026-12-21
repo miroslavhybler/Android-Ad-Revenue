@@ -16,6 +16,9 @@ interface AdMobAuthClient {
         rejectedToken: String? = null,
     ): AdMobAuthorizationResult
 
+    /** Returns null when the saved account needs foreground authorization. Transient errors propagate. */
+    suspend fun silentAccessToken(accountId: String, rejectedToken: String? = null): String?
+
     fun readAuthorizationResult(data: Intent): String
 
     suspend fun signOut()

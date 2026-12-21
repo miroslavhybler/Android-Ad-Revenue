@@ -10,9 +10,13 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import com.google.android.gms.auth.api.identity.AuthorizationClient
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -88,7 +92,36 @@ class GoogleAuthClient @Inject constructor(
         accountId: String?,
         rejectedToken: String?,
     ): AdMobAuthorizationResult {
-        val client = Identity.getAuthorizationClient(activity)
+        val result = authorize(Identity.getAuthorizationClient(activity), accountId, rejectedToken)
+        if (result.hasResolution()) {
+            val pendingIntent = result.pendingIntent
+                ?: throw IllegalStateException("AdMob authorization needs consent, but no prompt was returned.")
+            return AdMobAuthorizationResult.ResolutionRequired(pendingIntent)
+        }
+        return AdMobAuthorizationResult.AccessToken(result.requireToken())
+    }
+
+    override suspend fun silentAccessToken(accountId: String, rejectedToken: String?): String? {
+        // A background request must never fall back to another Google account.
+        if (accountId.isBlank()) return null
+        val result = try {
+            authorize(Identity.getAuthorizationClient(appContext), accountId, rejectedToken)
+        } catch (failure: ApiException) {
+            when (failure.statusCode) {
+                CommonStatusCodes.SIGN_IN_REQUIRED,
+                CommonStatusCodes.INVALID_ACCOUNT,
+                CommonStatusCodes.RESOLUTION_REQUIRED -> return null
+                else -> throw failure
+            }
+        }
+        return if (result.hasResolution()) null else result.requireToken()
+    }
+
+    private suspend fun authorize(
+        client: AuthorizationClient,
+        accountId: String?,
+        rejectedToken: String?,
+    ): AuthorizationResult {
         if (rejectedToken != null) {
             client.clearToken(ClearTokenRequest.builder().setToken(rejectedToken).build()).await()
         }
@@ -99,32 +132,14 @@ class GoogleAuthClient @Inject constructor(
             .setRequestedScopes(listOf(Scope(AdMobApiConstants.ReadonlyScope)))
             .build()
 
-        val authorizationResult = client.authorize(authorizationRequest)
-            .await()
-
-        if (authorizationResult.hasResolution()) {
-            val pendingIntent = authorizationResult.pendingIntent
-                ?: throw IllegalStateException("AdMob authorization needs consent, but no prompt was returned.")
-            return AdMobAuthorizationResult.ResolutionRequired(pendingIntent)
-        }
-
-        val accessToken = authorizationResult.accessToken
-        if (accessToken.isNullOrBlank()) {
-            throw IllegalStateException("AdMob authorization returned no access token.")
-        }
-
-        return AdMobAuthorizationResult.AccessToken(accessToken)
+        return client.authorize(authorizationRequest).await()
     }
 
-    override fun readAuthorizationResult(data: Intent): String {
-        val authorizationResult = Identity.getAuthorizationClient(appContext)
-            .getAuthorizationResultFromIntent(data)
-        val accessToken = authorizationResult.accessToken
-        if (accessToken.isNullOrBlank()) {
-            throw IllegalStateException("AdMob authorization returned no access token.")
-        }
-        return accessToken
-    }
+    override fun readAuthorizationResult(data: Intent): String =
+        Identity.getAuthorizationClient(appContext).getAuthorizationResultFromIntent(data).requireToken()
+
+    private fun AuthorizationResult.requireToken(): String =
+        accessToken?.takeIf { it.isNotBlank() } ?: error("AdMob authorization returned no access token.")
 
     override suspend fun signOut() {
         credentialManager.clearCredentialState(ClearCredentialStateRequest())

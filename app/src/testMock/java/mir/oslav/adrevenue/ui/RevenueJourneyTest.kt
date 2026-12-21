@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -172,8 +173,11 @@ class RevenueJourneyTest {
         val week = home.uiState.value.period
         compose.onNodeWithTag("home-history").performClick()
         until { stats.uiState.value.run { period == week && !isLoading && trend?.days?.size == 7 } }
-        compose.onNodeWithTag("day-" + week.endDateEpochMillis).assertIsDisplayed().performClick()
-        compose.onNodeWithText("Trail Notes", substring = true).assertExists()
+        // The first row can be partly visible below the chart. Bring the whole
+        // touch target into view before expanding it, then read the breakdown.
+        compose.onNodeWithTag("day-" + week.endDateEpochMillis)
+            .assertIsDisplayed().performScrollTo().assertHasClickAction().performClick()
+        compose.onNodeWithText("Trail Notes", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         awaitHome()
         app(2).performClick()

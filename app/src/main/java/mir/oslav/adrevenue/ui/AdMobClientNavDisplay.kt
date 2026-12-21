@@ -73,6 +73,7 @@ import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryFormat
 import mir.oslav.adrevenue.ui.gallery.GalleryScreen
 import mir.oslav.adrevenue.ui.home.HomePane
+import mir.oslav.adrevenue.ui.home.HomePeriod
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
 import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
@@ -130,6 +131,18 @@ fun MainScreen(
     val currentDestination = backStack.lastOrNull() as? Destination
     val inAuthFlow = backStack.firstOrNull() == Destination.Auth
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
+    val openToday = homeViewModel.openTodayFromWidget.collectAsStateWithLifecycle().value
+    LaunchedEffect(openToday, authState.value.isRestoring, authState.value.shouldShowAuth, homeState.value.shouldShowHome) {
+        if (!openToday || authState.value.isRestoring) return@LaunchedEffect
+        if (authState.value.shouldShowAuth) {
+            backStack.replaceWith(Destination.Auth)
+        } else if (homeState.value.shouldShowHome) {
+            homeViewModel.selectPeriod(HomePeriod.Today)
+            homeList.requestScrollToItem(0)
+            backStack.replaceWith(Destination.Home)
+        } else return@LaunchedEffect
+        homeViewModel.onTodayOpened()
+    }
     val publisher = homeState.value.selectedAccountName
     val statisticsState = key(publisher) { rememberSaveableStateHolder() }
     LaunchedEffect(currentDestination, publisher) {

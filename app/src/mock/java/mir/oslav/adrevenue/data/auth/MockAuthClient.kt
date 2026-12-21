@@ -37,6 +37,13 @@ class MockAuthClient @Inject constructor(
         return AdMobAuthorizationResult.AccessToken(authorized)
     }
 
+    override suspend fun silentAccessToken(accountId: String, rejectedToken: String?): String? {
+        if (accountId.isBlank() || accountId != scenario.signedInUser?.id) return null
+        if (scenario.cancelAuthorization || scenario.consentRequest != null) return null
+        if (scenario.failAuthorization) throw IOException()
+        return if (rejectedToken == "mock-silent-token") "mock-renewed-token" else "mock-silent-token"
+    }
+
     override fun readAuthorizationResult(data: Intent) = checkNotNull(token)
 
     override suspend fun signOut() {

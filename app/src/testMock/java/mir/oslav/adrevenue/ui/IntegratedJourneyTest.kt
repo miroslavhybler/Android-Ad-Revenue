@@ -1,5 +1,6 @@
 package mir.oslav.adrevenue.ui
 
+import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
@@ -21,7 +22,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.di.MockEntryPoint
 import mir.oslav.adrevenue.ui.home.HomePeriod
 import mir.oslav.adrevenue.ui.home.HomeViewModel
@@ -29,6 +32,7 @@ import mir.oslav.adrevenue.ui.stats.ReportMetric
 import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
 import mir.oslav.adrevenue.ui.stats.StatsUiState
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.widget.OpenToday
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -81,6 +85,28 @@ class IntegratedJourneyTest {
     private fun awaitReport(ready: StatsUiState.() -> Boolean) = until {
         state.run { !isLoading && trend != null && ready() } &&
             compose.onAllNodes(hasContentDescription("Refresh statistics") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun tappingTheWidgetReturnsFromStatisticsToTodayInAWarmApp() {
+        awaitHome()
+        tag("home-period").performClick()
+        tag("home-period-Yesterday").performClick()
+        awaitHome(HomePeriod.Yesterday)
+        compose.onNodeWithText("Statistics").performClick()
+        awaitReport { trend != null }
+        val entry = EntryPointAccessors.fromApplication(compose.activity.application, MockEntryPoint::class.java)
+        // A widget check can be newer than the five-minute Today cache.
+        scenario.nowMillis += 60_000
+        runBlocking { entry.repository().refreshWidget(entry.authClient()) }
+        compose.runOnIdle {
+            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
+                compose.activity, Intent(compose.activity, MainActivity::class.java).setAction(OpenToday),
+            )
+        }
+        awaitHome()
+        tag("home-period").assertTextContains("Today")
+        tag("home-amount").assertTextContains("$8.34")
     }
 
     private fun refresh() {
