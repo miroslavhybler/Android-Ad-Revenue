@@ -48,7 +48,7 @@ class PublisherAuthorizationTest {
 
     private fun signOut() {
         until { enabled("home-refresh") && entry.repository().snapshot.value.homeReports.isNotEmpty() }
-        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
         until { enabled("account-sign-out") }
         compose.onNodeWithTag("account-sign-out").performClick()
         compose.onNodeWithTag("account-confirm-sign-out").performClick()

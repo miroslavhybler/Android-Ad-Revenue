@@ -82,7 +82,7 @@ class StatisticsJourneyTest {
         openStatistics()
         choose(StatisticsTimeRange.Today)
         val before = state.period
-        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
         // The fixture crosses March 11–12, both on daylight time in Los Angeles.
         scenario.nowMillis += 86_400_000L

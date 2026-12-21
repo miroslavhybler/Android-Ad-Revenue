@@ -11,7 +11,7 @@ The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1
 | **Home** | See today's earnings first. Switch to Yesterday, 7 full days, or the last 30 days. Apps are ranked by earnings, with missing amounts last. |
 | **Statistics** | Start with the last seven complete days. Browse calendar periods, set a revenue target, and see how much each app or ad format contributed. |
 | **App detail** | Open an app for the same dates. Break down its earnings by ad unit or format and inspect individual days. |
-| **Account** | Switch between accessible publishers, reconnect to AdMob, or sign out. |
+| **Settings** | Switch publishers, reconnect to AdMob, or sign out. Choose System, Light, or Dark mode, use dynamic colors on Android 12+, and manage offline reports. |
 
 **How can earnings fall when impressions rise?** If impressions rise by 10% but earnings per thousand impressions (eCPM) fall by 20%, total earnings fall by 12%.
 
@@ -25,7 +25,7 @@ For **Last 30 days**, **Month**, and **Quarter** reports longer than a week, pin
 - Hiding an app on Home only changes the list on this device. The total still includes every app.
 - A reported zero is different from a missing value. Missing dates leave gaps. If the account estimate and app amounts disagree, the app flags the difference and keeps available readings visible.
 - A saved revenue target is a reference. The app only reports how far earnings are above or below it for reliable, completed periods.
-- Previously loaded reports are cached on the device. Check the update time when viewing saved data offline or after a failed refresh.
+- Reports are saved on this device by default. Check the update time when viewing them offline or after a failed refresh. Turning off **Settings → Local cache** removes saved reports and app lists for all publishers. Loaded reports remain available during the current session. Your sign-in, revenue targets, and hidden apps are preserved.
 
 ## Run with sample data
 

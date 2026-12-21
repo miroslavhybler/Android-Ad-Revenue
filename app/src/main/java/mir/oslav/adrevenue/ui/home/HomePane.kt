@@ -88,6 +88,7 @@ import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.ui.Destination
+import mir.oslav.adrevenue.ui.LocalAppSettings
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
@@ -377,9 +378,9 @@ private fun HomePaneImpl(
         ReportDetails(
             state = state,
             onDismiss = { showInfo = false },
-            onAccount = {
+            onSettings = {
                 showInfo = false
-                onNavigate(Destination.Account)
+                onNavigate(Destination.Settings)
             },
         )
     }
@@ -517,8 +518,9 @@ private fun EarningsSummary(
                     stringResource(
                         when {
                             state.dataDelayed -> R.string.report_delayed
-                            state.isOnline && state.message == null -> R.string.home_updated
-                            else -> R.string.home_cached_time
+                            LocalAppSettings.current.localCache && (!state.isOnline || state.message != null) ->
+                                R.string.home_cached_time
+                            else -> R.string.home_updated
                         },
                         updated,
                     )
@@ -730,7 +732,7 @@ private fun ReportDetails(
     modifier: Modifier = Modifier,
     state: HomeUiState,
     onDismiss: () -> Unit,
-    onAccount: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val period = state.period
     val start = formatStatisticsDate(period.startDateEpochMillis, period.reportingTimeZone)
@@ -764,7 +766,7 @@ private fun ReportDetails(
             TextButton(onClick = onDismiss) { Text(text = stringResource(R.string.home_close)) }
         },
         dismissButton = {
-            TextButton(onClick = onAccount) { Text(text = stringResource(R.string.navigation_account)) }
+            TextButton(onClick = onSettings) { Text(text = stringResource(R.string.navigation_settings)) }
         },
     )
 }

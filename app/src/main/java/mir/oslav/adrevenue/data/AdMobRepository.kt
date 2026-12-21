@@ -48,6 +48,11 @@ class AdMobRepository @Inject constructor(
         _snapshot.value = restored.copy(selectedAccountName = restored.selectedAccount?.name)
     }
 
+    internal suspend fun setLocalCache(enabled: Boolean) = writes.withLock {
+        // Take the live snapshot under the same lock as refresh, publisher changes and sign-out.
+        cache.write(snapshot = _snapshot.value, localCache = enabled)
+    }
+
     suspend fun discoverAccounts(signedInUser: SignedInUser, accessToken: String) {
         val request = Any()
         writes.withLock { accountRequest = request }
@@ -105,7 +110,9 @@ class AdMobRepository @Inject constructor(
         accessToken = accessToken,
         accountName = accountName,
         period = startDateEpochMillis..endDateEpochMillis,
-        refreshDirectory = false,
+        // After a cache-free restart, Statistics can load first. Its paired Home report
+        // still needs the publisher's full app list, including apps with no impressions.
+        refreshDirectory = snapshot.value.let { it.apps.isEmpty() && it.homeReports.isEmpty() },
         sourceYear = sourceYear,
     )
 

@@ -50,6 +50,7 @@ import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.Destination
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
+import mir.oslav.adrevenue.ui.openExternalLink
 
 @Composable
 fun GalleryScreen(
@@ -137,7 +138,7 @@ private fun GalleryLibraryCard(modifier: Modifier = Modifier) {
     var showLink by rememberSaveable { mutableStateOf(value = false) }
     OutlinedCard(
         modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
-        onClick = { showLink = !handler.openGalleryLink(url = LIBRARY_URL) },
+        onClick = { showLink = !handler.openExternalLink(url = LIBRARY_URL) },
         shape = MaterialTheme.shapes.large,
     ) {
         Row(

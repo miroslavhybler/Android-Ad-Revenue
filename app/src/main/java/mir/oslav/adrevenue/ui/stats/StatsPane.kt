@@ -87,6 +87,7 @@ import java.text.NumberFormat
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.LocalAppSettings
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessageText
@@ -671,7 +672,8 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, 
                     when {
                         state.legacySummary != null -> R.string.report_detail_time
                         state.report?.dataDelayed == true -> R.string.report_delayed
-                        !state.isOnline || state.message != null -> R.string.stats_cached
+                        LocalAppSettings.current.localCache && (!state.isOnline || state.message != null) ->
+                            R.string.stats_cached
                         else -> R.string.home_updated
                     },
                     saved,

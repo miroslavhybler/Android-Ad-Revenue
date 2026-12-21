@@ -1,6 +1,5 @@
 package mir.oslav.adrevenue.ui.gallery
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -53,6 +51,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.openExternalLink
 
 private const val VERSION = "2.0.0-alpha02"
 internal const val LIBRARY_URL = "https://github.com/miroslavhybler/jet-admob-ads"
@@ -111,23 +110,12 @@ internal fun GallerySetup(onDismiss: () -> Unit) {
                 Text(text = stringResource(id = R.string.gallery_no_browser))
                 CodeBlock(title = stringResource(id = R.string.gallery_link), code = EXAMPLES)
             } else {
-                TextButton(onClick = { showLink = !handler.openGalleryLink(url = EXAMPLES) }) {
+                TextButton(onClick = { showLink = !handler.openExternalLink(url = EXAMPLES) }) {
                     Text(text = stringResource(id = R.string.gallery_examples))
                 }
             }
         }
     }
-}
-
-internal fun UriHandler.openGalleryLink(url: String): Boolean = try {
-    openUri(uri = url)
-    true
-} catch (_: ActivityNotFoundException) {
-    false
-} catch (_: IllegalArgumentException) {
-    false
-} catch (_: SecurityException) {
-    false
 }
 
 private val kotlinTokens = Regex("""\b(val|var|by|if|return|try|finally|override|object|fun|true|false|null|is)\b|\b[A-Z_]{3,}\b""")

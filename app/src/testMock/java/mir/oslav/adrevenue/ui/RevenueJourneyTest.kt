@@ -483,7 +483,7 @@ class RevenueJourneyTest {
             until { home.uiState.value.run { isOnline && hasReport && !isRefreshing } }
             compose.onNodeWithTag("home-amount").assertTextContains("$11.84")
 
-            compose.onNodeWithText("Account").performClick()
+            compose.onNodeWithText("Settings").performClick()
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("pub-studio"))
             compose.onNodeWithText("pub-studio").assertIsEnabled().performClick()
             until { home.uiState.value.selectedAccountName == "accounts/pub-studio" }
