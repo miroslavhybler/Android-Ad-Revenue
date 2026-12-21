@@ -1,5 +1,9 @@
 package mir.oslav.adrevenue.ui.settings
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PersonAddAlt
@@ -38,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -50,14 +56,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.openExternalLink
 
 @Composable
 internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolean = false) {
+    val context = LocalContext.current
     val handler = LocalUriHandler.current
     val resources = LocalResources.current
     var choosingProfile by rememberSaveable { mutableStateOf(false) }
+    var emailUnavailable by rememberSaveable { mutableStateOf(false) }
     var unavailableUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun open(@StringRes destination: Int) {
@@ -79,6 +88,14 @@ internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolea
                     )
                     LinkDivider()
                 }
+                LinkRow(
+                    modifier = Modifier.testTag("settings-feedback"),
+                    label = R.string.settings_feedback,
+                    icon = rememberVectorPainter(Icons.Outlined.Email),
+                    actionLabel = R.string.settings_choose_email_app,
+                    onClick = { emailUnavailable = !context.openFeedbackChooser() },
+                )
+                LinkDivider()
                 LinkRow(
                     modifier = Modifier.testTag("settings-rate"),
                     label = R.string.settings_rate,
@@ -107,22 +124,66 @@ internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolea
     if (choosingProfile) {
         SocialPicker(onDismiss = { choosingProfile = false }, onOpen = ::open)
     }
-    unavailableUrl?.let { url ->
-        AlertDialog(
-            onDismissRequest = { unavailableUrl = null },
-            title = { Text(text = stringResource(R.string.settings_link_unavailable)) },
-            text = {
-                SelectionContainer {
-                    Text(text = url, modifier = Modifier.verticalScroll(rememberScrollState()))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { unavailableUrl = null }) {
-                    Text(text = stringResource(android.R.string.ok))
-                }
-            },
+    if (emailUnavailable) {
+        UnavailableLinkDialog(
+            title = R.string.settings_email_unavailable,
+            details = stringResource(
+                R.string.settings_feedback_details,
+                stringResource(R.string.settings_feedback_email),
+                stringResource(R.string.settings_feedback_subject),
+            ),
+            onDismiss = { emailUnavailable = false },
         )
     }
+    unavailableUrl?.let { url ->
+        UnavailableLinkDialog(
+            title = R.string.settings_link_unavailable,
+            details = url,
+            onDismiss = { unavailableUrl = null },
+        )
+    }
+}
+
+private fun Context.openFeedbackChooser(): Boolean {
+    val address = getString(R.string.settings_feedback_email)
+    val subject = getString(R.string.settings_feedback_subject)
+    // Some email apps read only the mailto URI, others use the intent extras.
+    val draft = Intent(Intent.ACTION_SENDTO, "mailto:$address?subject=${Uri.encode(subject)}".toUri()).apply {
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(address))
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+    }
+    return try {
+        // The system chooser itself can resolve even when there are no mail apps.
+        if (draft.resolveActivity(packageManager) == null) return false
+        startActivity(Intent.createChooser(draft, getString(R.string.settings_choose_email_app)))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+}
+
+@Composable
+private fun UnavailableLinkDialog(
+    modifier: Modifier = Modifier,
+    @StringRes title: Int,
+    details: String,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        modifier = modifier,
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(title)) },
+        text = {
+            SelectionContainer {
+                Text(text = details, modifier = Modifier.verticalScroll(rememberScrollState()))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(text = stringResource(android.R.string.ok)) }
+        },
+    )
 }
 
 @Composable
@@ -209,6 +270,7 @@ private fun LinkRow(
     iconTint: Color = MaterialTheme.colorScheme.primary,
     horizontalPadding: Dp = 16.dp,
     opensPicker: Boolean = false,
+    @StringRes actionLabel: Int = if (opensPicker) R.string.settings_choose_platform else R.string.settings_open_link,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -221,7 +283,7 @@ private fun LinkRow(
     } else {
         Modifier.clickable(
             role = Role.Button,
-            onClickLabel = stringResource(if (opensPicker) R.string.settings_choose_platform else R.string.settings_open_link),
+            onClickLabel = stringResource(actionLabel),
             onClick = onClick,
         )
     }

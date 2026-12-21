@@ -1,6 +1,8 @@
 package mir.oslav.adrevenue.ui
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Looper
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -27,6 +29,38 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w384dp-h640dp-mdpi")
 class SettingsLinksJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun feedbackOpensEmailChooserWithRecipientAndSubject() {
+        await("home-amount")
+        val mailApp = ComponentName("test.mail", "test.mail.ComposeActivity")
+        val packages = shadowOf(compose.activity.packageManager)
+        packages.addActivityIfNotPresent(mailApp).exported = true
+        val filter = IntentFilter(Intent.ACTION_SENDTO).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataScheme("mailto")
+        }
+        packages.addIntentFilterForActivity(mailApp, filter)
+
+        compose.onNodeWithText("Settings").performClick()
+        await("settings-list")
+        row("settings-list", "settings-feedback").performClick()
+
+        val chooser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+        val draft = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+        assertEquals(Intent.ACTION_SENDTO, draft.action)
+        assertEquals(
+            listOf("miroslav.hybler.development@gmail.com"),
+            draft.getStringArrayExtra(Intent.EXTRA_EMAIL)?.toList(),
+        )
+        assertEquals(
+            "mailto:miroslav.hybler.development@gmail.com?subject=Ad%20Revenue%20Feedback%2FIssue",
+            draft.dataString,
+        )
+        assertEquals("Ad Revenue Feedback/Issue", draft.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertNull(draft.getStringExtra(Intent.EXTRA_TEXT))
+    }
 
     @Test
     fun settingsOpensRepositoryAndOnlyTheChosenSocialNetwork() {
@@ -76,6 +110,7 @@ class SettingsLinksJourneyTest {
 
     private fun checkSharedRows(list: String) {
         await(list)
+        row(list, "settings-feedback").assertIsEnabled().assertTextEquals("Feedback/Issue")
         row(list, "settings-rate").assertIsEnabled()
         row(list, "settings-github").assertIsEnabled()
         row(list, "settings-social").assertIsEnabled().assertTextEquals("Follow the developer")

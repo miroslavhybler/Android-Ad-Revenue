@@ -11,16 +11,31 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import mir.oslav.adrevenue.ui.AdRevenueTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp-mdpi")
 class SettingsLinksTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun feedbackWithoutEmailAppShowsContactDetailsAndCanBeDismissed() {
+        compose.setContent { AdRevenueTheme { OtherSettings() } }
+
+        compose.onNodeWithTag("settings-feedback").performClick()
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+        val details = "To\nmiroslav.hybler.development@gmail.com\n\nSubject\nAd Revenue Feedback/Issue"
+        compose.onNodeWithText(details).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(android.R.string.ok)).performClick()
+        compose.onNodeWithText(details).assertDoesNotExist()
+        compose.onNodeWithTag("settings-feedback").assertIsDisplayed()
+    }
 
     @Test
     fun blockedSocialLinkShowsOnlyTheChosenUrlAndAllowsRetry() {

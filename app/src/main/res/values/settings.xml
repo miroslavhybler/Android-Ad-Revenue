@@ -20,6 +20,12 @@
     <string name="settings_other">Other</string>
     <string name="settings_links">Links</string>
     <string name="settings_open_admob_console">AdMob console</string>
+    <string name="settings_feedback">Feedback/Issue</string>
+    <string name="settings_feedback_email" translatable="false">miroslav.hybler.development@gmail.com</string>
+    <string name="settings_feedback_subject" translatable="false">Ad Revenue Feedback/Issue</string>
+    <string name="settings_choose_email_app">Choose an email app</string>
+    <string name="settings_email_unavailable">Couldn’t open an email app</string>
+    <string name="settings_feedback_details">To\n%1$s\n\nSubject\n%2$s</string>
     <string name="settings_rate">Rate on Google Play</string>
     <string name="settings_github">GitHub repository</string>
     <string name="settings_follow_developer">Follow the developer</string>
