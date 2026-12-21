@@ -122,6 +122,8 @@ class SettingsJourneyTest {
         tag("home-freshness").assertTextContains("Updated", substring = true)
 
         compose.activityRule.scenario.close()
+        // A new activity shares the in-memory repository. Simulate a cold start from disk.
+        runBlocking { controls.repository().restore() }
         ActivityScenario.launch(MainActivity::class.java).use {
             await(hasTestTag("home-refresh") and isNotEnabled())
             tag("home-refresh").assertIsNotEnabled()
