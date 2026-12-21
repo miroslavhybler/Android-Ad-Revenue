@@ -17,7 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -34,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalResources
@@ -42,9 +44,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.openExternalLink
@@ -91,8 +95,8 @@ internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolea
                 LinkDivider()
                 LinkRow(
                     modifier = Modifier.testTag("settings-social"),
-                    label = R.string.settings_social,
-                    icon = rememberVectorPainter(Icons.Outlined.People),
+                    label = R.string.settings_follow_developer,
+                    icon = rememberVectorPainter(Icons.Outlined.PersonAddAlt),
                     opensPicker = true,
                     onClick = { choosingProfile = true },
                 )
@@ -123,21 +127,30 @@ internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolea
 
 @Composable
 private fun SocialPicker(modifier: Modifier = Modifier, onDismiss: () -> Unit, onOpen: (Int) -> Unit) {
+    val facebookProfile = stringResource(R.string.settings_facebook_profile, stringResource(R.string.settings_facebook_name))
+    val xProfile = stringResource(R.string.settings_x_profile, stringResource(R.string.settings_x_handle))
+    val darkBackground = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     AlertDialog(
         modifier = modifier,
         onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.settings_social)) },
+        title = { Text(text = stringResource(R.string.settings_follow_title)) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 LinkRow(
-                    modifier = Modifier.testTag("settings-facebook"),
-                    label = R.string.settings_facebook,
+                    modifier = Modifier.testTag("settings-facebook").semantics { contentDescription = facebookProfile },
+                    label = R.string.settings_facebook_name,
+                    icon = painterResource(R.drawable.ic_logo_facebook),
+                    iconTint = Color.Unspecified,
+                    horizontalPadding = 0.dp,
                     onClick = { onOpen(R.string.settings_facebook_url) },
                 )
                 HorizontalDivider()
                 LinkRow(
-                    modifier = Modifier.testTag("settings-x"),
-                    label = R.string.settings_x,
+                    modifier = Modifier.testTag("settings-x").semantics { contentDescription = xProfile },
+                    label = R.string.settings_x_handle,
+                    icon = painterResource(R.drawable.ic_logo_x),
+                    iconTint = if (darkBackground) Color.White else Color.Black,
+                    horizontalPadding = 0.dp,
                     onClick = { onOpen(R.string.settings_x_url) },
                 )
             }
@@ -192,7 +205,9 @@ private fun LinkDivider(modifier: Modifier = Modifier) {
 private fun LinkRow(
     modifier: Modifier = Modifier,
     @StringRes label: Int,
-    icon: Painter? = null,
+    icon: Painter,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    horizontalPadding: Dp = 16.dp,
     opensPicker: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
@@ -206,24 +221,22 @@ private fun LinkRow(
     } else {
         Modifier.clickable(
             role = Role.Button,
-            onClickLabel = stringResource(if (opensPicker) R.string.settings_choose_profile else R.string.settings_open_link),
+            onClickLabel = stringResource(if (opensPicker) R.string.settings_choose_platform else R.string.settings_open_link),
             onClick = onClick,
         )
     }
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).then(action)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = horizontalPadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(
-                painter = icon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = if (onClick == null) colors.onSurfaceVariant else colors.primary,
-            )
-        }
+        Icon(
+            painter = icon,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = if (onClick == null) colors.onSurfaceVariant else iconTint,
+        )
         Text(
             text = stringResource(label),
             modifier = Modifier.weight(1f),

@@ -2,10 +2,12 @@ package mir.oslav.adrevenue.ui
 
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -37,8 +39,13 @@ class SettingsLinksJourneyTest {
         assertLink("https://github.com/miroslavhybler/Android-Ad-Revenue")
 
         row(list, "settings-social").performClick()
+        compose.onNodeWithText("Follow Miroslav").assertIsDisplayed()
         tag("settings-facebook").assertIsDisplayed()
+            .assertTextEquals("Mir oslav")
+            .assertContentDescriptionEquals("Mir oslav on Facebook")
         tag("settings-x").assertIsDisplayed()
+            .assertTextEquals("@Mir_oslavCZ")
+            .assertContentDescriptionEquals("@Mir_oslavCZ on X")
         compose.onNodeWithText("Cancel").performClick()
         tag("settings-facebook").assertDoesNotExist()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -71,7 +78,7 @@ class SettingsLinksJourneyTest {
         await(list)
         row(list, "settings-rate").assertIsEnabled()
         row(list, "settings-github").assertIsEnabled()
-        row(list, "settings-social").assertIsEnabled()
+        row(list, "settings-social").assertIsEnabled().assertTextEquals("Follow the developer")
         row(list, "settings-privacy").assertIsNotEnabled().assertHasNoClickAction()
         row(list, "settings-terms").assertIsNotEnabled().assertHasNoClickAction()
     }

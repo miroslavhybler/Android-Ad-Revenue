@@ -22,15 +22,18 @@
     <string name="settings_open_admob_console">AdMob console</string>
     <string name="settings_rate">Rate on Google Play</string>
     <string name="settings_github">GitHub repository</string>
-    <string name="settings_social">Social profiles</string>
-    <string name="settings_facebook" translatable="false">Facebook</string>
-    <string name="settings_x" translatable="false">X</string>
+    <string name="settings_follow_developer">Follow the developer</string>
+    <string name="settings_follow_title">Follow Miroslav</string>
+    <string name="settings_facebook_name" translatable="false">Mir oslav</string>
+    <string name="settings_facebook_profile">%1$s on Facebook</string>
+    <string name="settings_x_handle" translatable="false">\@Mir_oslavCZ</string>
+    <string name="settings_x_profile">%1$s on X</string>
     <string name="settings_legal">Legal</string>
     <string name="settings_coming_soon">Coming soon</string>
     <string name="settings_privacy">Privacy policy</string>
     <string name="settings_terms">Terms of use</string>
     <string name="settings_open_link">Open link</string>
-    <string name="settings_choose_profile">Choose a profile</string>
+    <string name="settings_choose_platform">Choose a platform</string>
     <string name="settings_link_unavailable">Couldn’t open link</string>
 
     <string name="settings_admob_console_url" translatable="false">https://admob.google.com/</string>
