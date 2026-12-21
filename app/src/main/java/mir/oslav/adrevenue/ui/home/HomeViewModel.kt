@@ -13,6 +13,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -53,6 +54,18 @@ class HomeViewModel @Inject constructor(
     private val operationState = MutableStateFlow(HomeOperationState())
     private var refreshJob: Job? = null
     private var iconJob: Job? = null
+
+    // Keep a widget tap pending while the app restores the publisher and navigation state.
+    private val pendingWidgetLaunch = MutableStateFlow(false)
+    internal val openTodayFromWidget = pendingWidgetLaunch.asStateFlow()
+
+    internal fun requestTodayFromWidget() {
+        pendingWidgetLaunch.value = true
+    }
+
+    internal fun onTodayOpened() {
+        pendingWidgetLaunch.value = false
+    }
 
     init {
         viewModelScope.launch {

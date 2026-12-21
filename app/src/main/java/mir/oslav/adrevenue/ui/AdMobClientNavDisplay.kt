@@ -97,8 +97,6 @@ fun MainScreen(
     onUseAnotherGoogleAccountClick: () -> Unit,
     onRefreshClick: (interactive: Boolean) -> Unit,
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
-    openToday: Boolean = false,
-    onTodayOpened: () -> Unit = {},
 ) {
     val authState = authViewModel.uiState.collectAsStateWithLifecycle()
     val homeState = homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -131,6 +129,7 @@ fun MainScreen(
     val currentDestination = backStack.lastOrNull() as? Destination
     val inAuthFlow = backStack.firstOrNull() == Destination.Auth
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
+    val openToday = homeViewModel.openTodayFromWidget.collectAsStateWithLifecycle().value
     LaunchedEffect(openToday, authState.value.isRestoring, authState.value.shouldShowAuth, homeState.value.shouldShowHome) {
         if (!openToday || authState.value.isRestoring) return@LaunchedEffect
         if (authState.value.shouldShowAuth) {
@@ -140,7 +139,7 @@ fun MainScreen(
             homeList.requestScrollToItem(0)
             backStack.replaceWith(Destination.Home)
         } else return@LaunchedEffect
-        onTodayOpened()
+        homeViewModel.onTodayOpened()
     }
     val publisher = homeState.value.selectedAccountName
     val statisticsState = key(publisher) { rememberSaveableStateHolder() }

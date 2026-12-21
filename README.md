@@ -17,6 +17,14 @@ The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1
 
 In Statistics and app detail, **Compare metrics** shows earnings, ad requests, impressions and eCPM together as percentage changes from a common starting date. Select a date to see the original values. Tap a metric in the legend to highlight its line and tap it again to restore the full view. Trends need at least two comparable days, or two complete months in the year view.
 
+## How to read reports
+
+- Dates follow the publisher's reporting time zone. **7 full days** ends yesterday. **Last 30 days** includes today, so the latest day can still change.
+- Hiding an app on Home only changes the list on this device. The total still includes every app.
+- A reported zero is different from a missing value. Missing dates leave gaps. If the account estimate and app amounts disagree, the app flags the difference and keeps available readings visible.
+- A saved revenue target is a reference. The app only reports how far earnings are above or below it for reliable, completed periods.
+- Previously loaded reports are cached on the device. Check the update time when viewing saved data offline or after a failed refresh.
+
 ## Check earnings on your home screen
 
 Open the Android widget picker and add **Ad Revenue**. Resize it in either direction. A small widget shows the publisher date, estimated earnings and check time. Larger sizes add impressions, requests, eCPM, clicks, match rate and click-through rate (CTR) as space allows. Tap the amount to open **Today**. Use the refresh button where available to check again.
@@ -26,14 +34,6 @@ All copies follow the publisher selected in the app. Placing a widget makes that
 When the widget has a newer estimate for **Today**, Home shows it immediately while refreshing the app list. Older app earnings show their own update time until the full report arrives.
 
 The widget requests an hourly check when connected. [Android can defer background work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work#schedule_periodic_work), and [AdMob reporting can lag](https://support.google.com/admob/answer/13291097). **Checked** shows when the app last fetched the report in the publisher’s time zone. **Delayed** means AdMob reported a delay. **Stale** means a check failed or the saved result was at least two hours old when the widget last updated. Check the date after midnight. If access expires, tap **Reconnect** to continue in the app.
-
-## How to read reports
-
-- Dates follow the publisher's reporting time zone. **7 full days** ends yesterday. **Last 30 days** includes today, so the latest day can still change.
-- Hiding an app on Home only changes the list on this device. The total still includes every app.
-- A reported zero is different from a missing value. Missing dates leave gaps. If the account estimate and app amounts disagree, the app flags the difference and keeps available readings visible.
-- A saved revenue target is a reference. The app only reports how far earnings are above or below it for reliable, completed periods.
-- Previously loaded reports are cached on the device. Check the update time when viewing saved data offline or after a failed refresh.
 
 ## Run with sample data
 
