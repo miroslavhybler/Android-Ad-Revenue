@@ -1,4 +1,14 @@
 <resources>
+    <string name="chart_zoom_in">Zoom in on dates</string>
+    <string name="chart_zoom_out">Zoom out on dates</string>
+    <string name="chart_reset">Reset</string>
+    <string name="chart_window">%1$s · %2$s</string>
+    <plurals name="chart_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="chart_incomplete_day">Comparison available after this day ends</string>
+    <string name="chart_incomplete_month">Comparison available after this month ends</string>
     <string name="distribution_app">Earnings by app</string>
     <string name="distribution_format">Earnings by ad format</string>
     <string name="distribution_unit">Earnings by ad unit</string>

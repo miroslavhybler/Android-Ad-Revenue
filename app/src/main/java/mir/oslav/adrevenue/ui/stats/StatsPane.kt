@@ -232,6 +232,7 @@ private fun StatsPaneImpl(
     loadingPeriod: StatisticsPeriod? = null,
 ) {
     val list = key(state.accountName, state.appId, state.period) { rememberLazyListState() }
+    val viewport = rememberChartViewportState(state)
     val hasChart = state.timeRange == StatisticsTimeRange.Year || state.trend?.hasDailyChart == true
     val metrics = state.metrics?.takeIf { hasChart || !history }
     val defaultExpanded = metrics?.available == true && !history
@@ -378,6 +379,7 @@ private fun StatsPaneImpl(
                             EarningsSection(
                                 modifier = earnings.testTag("stats-earnings"),
                                 state = state,
+                                viewport = viewport,
                                 history = history,
                                 showChart = trend != null && hasChart,
                                 sideSummary = sideSummary,
@@ -432,6 +434,7 @@ private fun StatsPaneImpl(
                             MetricsSection(
                                 modifier = Modifier.padding(top = 16.dp).reportSection().padding(vertical = 4.dp),
                                 state = state,
+                                viewport = viewport,
                                 model = metrics,
                                 expanded = metricsExpanded ?: defaultExpanded,
                                 onToggle = { metricsExpanded = !(metricsExpanded ?: defaultExpanded) },
@@ -459,6 +462,7 @@ private fun StatsPaneImpl(
 private fun EarningsSection(
     modifier: Modifier = Modifier,
     state: StatsUiState,
+    viewport: ChartViewportState,
     history: Boolean,
     showChart: Boolean,
     sideSummary: Boolean,
@@ -515,6 +519,7 @@ private fun EarningsSection(
                     .animateContentSize(tween(180))
                     .testTag("stats-chart"),
                 state = state,
+                viewport = viewport,
                 bars = bars,
                 average = average.takeIf { state.showTrend },
                 onMonthSelected = onMonthSelected,
@@ -527,12 +532,12 @@ private fun EarningsSection(
 private fun MetricsSection(
     modifier: Modifier = Modifier,
     state: StatsUiState,
+    viewport: ChartViewportState,
     model: MetricComparison,
     expanded: Boolean,
     onToggle: () -> Unit,
     onCompareWeek: () -> Unit,
 ) {
-    var selectedDate by rememberSaveable(state.period) { mutableStateOf<Long?>(null) }
     val status = stringResource(if (expanded) R.string.day_expanded else R.string.day_collapsed)
     val action = stringResource(if (expanded) R.string.stats_hide_details else R.string.stats_show_details)
     Column(modifier = modifier.fillMaxWidth()) {
@@ -565,8 +570,7 @@ private fun MetricsSection(
             if (model.available) {
                 MetricChart(
                     model = model,
-                    selectedDate = selectedDate,
-                    onDateSelected = { selectedDate = it },
+                    viewport = viewport,
                     period = state.period,
                     currency = state.currencyCode,
                     monthly = state.monthlyTrend != null,

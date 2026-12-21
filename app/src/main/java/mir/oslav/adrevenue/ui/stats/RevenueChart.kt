@@ -1,11 +1,9 @@
 package mir.oslav.adrevenue.ui.stats
 
-import android.text.format.DateFormat
+import android.content.res.Resources
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
@@ -24,12 +21,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -48,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,12 +58,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.core.adMobReportTimeZone
-
-/** Shared physical ordering for bars, line points and taps. Date lists stay chronological. */
-internal fun chartSlot(index: Int, count: Int, rtl: Boolean): Int = if (rtl) count - 1 - index else index
 
 @Composable
 internal fun rememberRevenueBars(state: StatsUiState): List<DayBar?> {
@@ -85,6 +79,7 @@ internal fun RevenueChart(
     bars: List<DayBar?>,
     average: Double?,
     onMonthSelected: ((Long) -> Unit)? = null,
+    viewport: ChartViewportState = rememberChartViewportState(state),
 ) {
     val daily = state.trend ?: return
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -108,14 +103,23 @@ internal fun RevenueChart(
     val goal = projection?.chartLineAmountMicros
     val stacked = bars.any { it?.stacked == true }
     val ticks = remember(bars, goal) { scaleTicks(bars, goal) }
-    val months = if (year) monthReadings(trend, bars, state.currencyCode, state.period.reportingTimeZone) else emptyList()
+    val zone = state.period.reportingTimeZone
+    val months = if (year) monthReadings(trend, bars, state.currencyCode, zone) else emptyList()
+    val visible = viewport.visible
+    val selected = viewport.selectedIndex
+    val selectedReading = selected?.let { index ->
+        if (year) months[index]
+        else LocalResources.current.dayReading(trend.days[index], bars[index], state.currencyCode, zone)
+    }
     val readings = if (year) {
         stringResource(R.string.statistics_chart_content_description, months.joinToString())
-    } else revenueChartDescription(trend, bars, state.currencyCode, state.period.reportingTimeZone)
+    } else revenueChartDescription(trend, bars, state.currencyCode, zone, visible)
     val description = if (stacked) {
         stringResource(R.string.revenue_chart_grouped, state.breakdownDimension.earningsTitle(), readings)
     } else readings
     val style = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurfaceVariant)
+    val axis = rememberChartDates(viewport = viewport, zone = zone, monthly = year, style = style)
+    var focused by remember { mutableStateOf(false) }
     val measurer = rememberTextMeasurer()
     val locale = LocalConfiguration.current.locales[0]
     val labels = remember(ticks, style, measurer, locale) {
@@ -126,7 +130,7 @@ internal fun RevenueChart(
     }
     val density = LocalDensity.current
     val axisWidth = with(density) { labels.maxOf { it.size.width }.toDp() + 8.dp }
-    val textHeight = labels.maxOf { it.size.height }.toFloat()
+    val textHeight = maxOf(labels.maxOf { it.size.height }, axis.height).toFloat()
     val height = with(density) { maxOf(158.dp, (textHeight * (ticks.size + 2)).toDp()) }
 
     fun y(value: Double, canvasHeight: Float): Float {
@@ -150,47 +154,28 @@ internal fun RevenueChart(
                 }
             }
 
-            // Keep the numeric scale in view when scrolling a long calendar period.
-            BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val width = if (year) maxWidth else maxOf(maxWidth, 9.dp * bars.size)
-                val widthPx = with(density) { width.toPx() }
-                val zone = state.period.reportingTimeZone
-                val dateLabels = remember(trend, widthPx, style, measurer, locale, zone, year, rtl) {
-                    val short = bars.size <= 7 && widthPx / bars.size < textHeight * 2.6f
-                    val pattern = when {
-                        year -> "LLL"
-                        short -> "d"
-                        else -> DateFormat.getBestDateTimePattern(locale, "MMMd")
+            Canvas(
+                modifier = Modifier.weight(1f).height(height).testTag("revenue-plot")
+                    .semantics {
+                        role = Role.Image
+                        contentDescription = description
+                        if (selectedReading != null) stateDescription = selectedReading
                     }
-                    val format = SimpleDateFormat(pattern, locale).apply {
-                        timeZone = adMobReportTimeZone(zone)
-                    }
-                    val count = if (year || bars.size <= 7) bars.size else
-                        (widthPx / (textHeight * 3.8f)).toInt().coerceIn(2, bars.size)
-                    // Collision checks run from the physical left edge in either layout.
-                    (0 until count).associate { position ->
-                        val index = chartSlot(position, count, rtl)
-                        val slot = if (count == bars.size) index
-                            else (index.toFloat() * bars.lastIndex / (count - 1)).roundToInt()
-                        val date = Date(trend.days[slot].dateEpochMillis)
-                        chartSlot(slot, bars.size, rtl) to measurer.measure(text = format.format(date), style = style)
-                    }
-                }
-                val viewport = if (year) Modifier else key(state.accountName, state.appId, state.period) {
-                    Modifier.horizontalScroll(rememberScrollState())
-                }
-                Canvas(
-                    modifier = viewport
-                        .width(width)
-                        .height(height)
-                        .semantics {
-                            role = Role.Image
-                            contentDescription = description
-                        },
-                ) {
-                    val step = size.width / bars.size
+                    .onFocusChanged { focused = it.isFocused }
+                    .chartInteractions(viewport, rtl),
+            ) {
+                // Include partially visible bars while dragging, clipped at both edges.
+                clipRect {
+                    val step = size.width / viewport.span
                     val thickness = minOf(step * 0.65f, 32.dp.toPx())
                     val zeroY = y(0.0, size.height)
+                    if (selected != null) {
+                        val x = viewport.xFraction(selected, rtl) * size.width
+                        val band = minOf(step, 48.dp.toPx())
+                        val bottom = size.height - textHeight * 1.3f
+                        drawRect(scheme.primaryContainer, Offset(x - band / 2f, 0f), Size(band, bottom))
+                        drawLine(scheme.onPrimaryContainer, Offset(x, 0f), Offset(x, bottom), strokeWidth = 1.dp.toPx())
+                    }
                     ticks.forEach { tick ->
                         val lineY = y(tick, size.height)
                         drawLine(
@@ -201,8 +186,9 @@ internal fun RevenueChart(
                         )
                     }
                     bars.forEachIndexed { index, bar ->
-                        val center = (chartSlot(index, bars.size, rtl) + 0.5f) * step
                         if (bar == null) return@forEachIndexed
+                        val center = viewport.xFraction(index, rtl) * size.width
+                        if (center < -step / 2f || center > size.width + step / 2f) return@forEachIndexed
                         if (bar.isZero) {
                             val radius = minOf(3.dp.toPx(), thickness / 2f)
                             if (bar.subtotal) {
@@ -239,17 +225,19 @@ internal fun RevenueChart(
                         )
                     }
                     goalY?.let { guide(it, scheme.onSurface, scheme.surface, dashed = false) }
-                    var previousEdge = 0f
-                    dateLabels.forEach { (index, label) ->
-                        val x = ((index + 0.5f) * step - label.size.width / 2f)
-                            .coerceIn(0f, (size.width - label.size.width).coerceAtLeast(0f))
-                        if (x >= previousEdge) {
-                            drawText(textLayoutResult = label, topLeft = Offset(x, size.height - textHeight))
-                            previousEdge = x + label.size.width + 3.dp.toPx()
-                        }
-                    }
+                    axis.draw(this, viewport, rtl)
                 }
+                if (focused) drawRect(color = scheme.primary, style = Stroke(2.dp.toPx()))
             }
+        }
+        ChartZoomControls(viewport = viewport, prefix = "revenue", zone = zone)
+        if (selectedReading != null) {
+            Text(
+                text = selectedReading,
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+                modifier = Modifier.testTag("revenue-selection").align(Alignment.CenterHorizontally),
+            )
         }
         if (bars.any { it == null }) {
             Text(
@@ -380,29 +368,37 @@ private fun GuideLabel(modifier: Modifier = Modifier, text: String, color: Color
     }
 }
 
+private fun Resources.dayReading(day: RevenueDay, bar: DayBar?, currencyCode: String, zone: String): String {
+    val amount = when {
+        !day.reported -> getString(R.string.revenue_chart_missing)
+        bar == null -> getString(R.string.revenue_chart_incomplete)
+        bar.subtotal -> getString(R.string.day_subtotal, formatStatisticsMoney(bar.total, currencyCode))
+        else -> formatStatisticsMoney(bar.total, currencyCode)
+    }
+    return getString(R.string.statistics_chart_data_point, formatStatisticsDate(day.dateEpochMillis, zone), amount)
+}
+
 @Composable
-private fun revenueChartDescription(trend: RevenueTrend, bars: List<DayBar?>, currencyCode: String, zone: String): String {
+private fun revenueChartDescription(
+    trend: RevenueTrend,
+    bars: List<DayBar?>,
+    currencyCode: String,
+    zone: String,
+    visible: IntRange,
+): String {
     val resources = LocalResources.current
-    val detail = if (trend.days.size <= 7) {
-        trend.days.mapIndexed { index, day ->
-            val bar = bars[index]
-            val amount = when {
-                !day.reported -> resources.getString(R.string.revenue_chart_missing)
-                bar == null -> resources.getString(R.string.revenue_chart_incomplete)
-                bar.subtotal -> resources.getString(
-                    R.string.day_subtotal, formatStatisticsMoney(bar.total, currencyCode),
-                )
-                else -> formatStatisticsMoney(bar.total, currencyCode)
-            }
-            resources.getString(R.string.statistics_chart_data_point, formatStatisticsDate(day.dateEpochMillis, zone), amount)
-        }.joinToString()
+    val count = visible.last - visible.first + 1
+    val detail = if (count <= 7) {
+        visible.joinToString { index ->
+            resources.dayReading(trend.days[index], bars[index], currencyCode, zone)
+        }
     } else {
         stringResource(
             R.string.revenue_chart_coverage,
-            formatStatisticsDate(trend.days.first().dateEpochMillis, zone),
-            formatStatisticsDate(trend.days.last().dateEpochMillis, zone),
-            bars.count { it != null && !it.subtotal },
-            trend.days.size,
+            formatStatisticsDate(trend.days[visible.first].dateEpochMillis, zone),
+            formatStatisticsDate(trend.days[visible.last].dateEpochMillis, zone),
+            visible.count { bars[it]?.subtotal == false },
+            count,
         )
     }
     return stringResource(R.string.statistics_chart_content_description, detail)

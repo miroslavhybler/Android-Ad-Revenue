@@ -17,6 +17,8 @@ The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1
 
 In Statistics and app detail, **Compare metrics** shows earnings, ad requests, impressions and eCPM together as percentage changes from a common starting date. Select a date to see the original values. Tap a metric in the legend to highlight its line and tap it again to restore the full view. Trends need at least two comparable days, or two complete months in the year view.
 
+For **Last 30 days**, **Month**, and **Quarter** reports longer than a week, pinch either chart or use the zoom buttons. Drag sideways to move through the dates. Tap a bar or a point to select the same date in both charts. Double-tap or choose **Reset** to show the full period again. Zoom keeps the report totals and the comparison starting date unchanged.
+
 ## How to read reports
 
 - Dates follow the publisher's reporting time zone. **7 full days** ends yesterday. **Last 30 days** includes today, so the latest day can still change.
