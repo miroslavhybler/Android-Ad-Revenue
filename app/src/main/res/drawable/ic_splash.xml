@@ -23,6 +23,15 @@
         android:name="ad_card"
         android:pivotX="443.5"
         android:pivotY="517">
+      <group
+          android:translateX="418"
+          android:translateY="270"
+          android:rotation="-11">
+        <path
+            android:pathData="@string/icon_badge_path"
+            android:fillColor="@color/splash_gold"
+            android:fillType="evenOdd"/>
+      </group>
       <!-- The face and its margin hide the back card as the two overlap. -->
       <path
           android:pathData="M252.9,451Q252.9,406.4 294.2,398.1L556.5,347Q695.2,318 695.2,428V600Q695.2,658.2 638,670.5L323.9,738Q252.9,753 252.9,686Z"

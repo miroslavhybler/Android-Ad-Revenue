@@ -2,4 +2,7 @@
 <resources>
     <!-- Android 7–11 use the finished artwork as their static launch icon. -->
     <item type="drawable" name="ic_splash_animated">@drawable/ic_splash</item>
+
+    <!-- Only the mock flavor overrides this empty path on the moving AD card. -->
+    <string name="icon_badge_path" translatable="false">M0,0</string>
 </resources>

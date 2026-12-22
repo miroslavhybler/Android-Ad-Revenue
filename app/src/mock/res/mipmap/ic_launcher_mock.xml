@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@mipmap/ic_launcher" />
+    <item>
+        <vector
+            android:width="48dp"
+            android:height="48dp"
+            android:viewportWidth="1024"
+            android:viewportHeight="1024">
+            <group android:translateX="418" android:translateY="270" android:rotation="-11">
+                <path
+                    android:fillColor="@color/splash_gold"
+                    android:fillType="evenOdd"
+                    android:pathData="@string/icon_badge_path" />
+            </group>
+        </vector>
+    </item>
+</layer-list>

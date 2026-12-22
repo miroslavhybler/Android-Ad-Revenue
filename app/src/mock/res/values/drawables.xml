@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The badge is centered at (0, 0). The launcher vectors use different viewports
+        to match the padding in the square, round and adaptive artwork.
+        The cutout letters stay legible when Android tints the monochrome icon.
+    -->
+    <string name="icon_badge_path" translatable="false">
+        M-122,-62 H122 Q173,-62 173,-11 V11 Q173,62 122,62 H-122 Q-173,62 -173,11 V-11 Q-173,-62 -122,-62 Z
+        M-149,39 V-39 H-127 L-110,-6 L-93,-39 H-72 V39 H-91 V-6 L-105,21 H-115 L-130,-6 V39 Z
+        M-63,-6 Q-63,-41 -29,-41 Q5,-41 5,-6 V6 Q5,41 -29,41 Q-63,41 -63,6 Z
+        M-43,-6 V6 Q-43,23 -29,23 Q-15,23 -15,6 V-6 Q-15,-23 -29,-23 Q-43,-23 -43,-6 Z
+        M78,-17 L60,-10 Q57,-23 46,-23 Q33,-23 33,-6 V6 Q33,23 46,23 Q57,23 60,10 L78,17 Q72,41 46,41 Q13,41 13,6 V-6 Q13,-41 46,-41 Q72,-41 78,-17 Z
+        M86,39 V-39 H106 V-9 L128,-39 H151 L122,-3 L152,39 H128 L109,12 L106,16 V39 Z
+    </string>
+</resources>
