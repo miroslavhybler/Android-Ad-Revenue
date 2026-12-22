@@ -7,10 +7,14 @@ import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.BuildConfig
+import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.search.AdMobGuideCatalog
 import mir.oslav.adrevenue.data.search.DeveloperKnowledgeClient
 import mir.oslav.adrevenue.data.search.DocumentationSearch
@@ -24,21 +28,46 @@ class SearchViewModel internal constructor(
     private val client: DocumentationSearch,
     private val guides: List<DocumentationSearchResult>,
     liveSearchEnabled: Boolean = true,
+    userIds: Flow<String?> = emptyFlow(),
 ) : ViewModel() {
     @Inject
-    constructor(client: DeveloperKnowledgeClient, catalog: AdMobGuideCatalog) : this(
+    constructor(client: DeveloperKnowledgeClient, catalog: AdMobGuideCatalog, repository: AdMobRepository) : this(
         client = client,
         guides = catalog.guides,
         liveSearchEnabled = BuildConfig.DEVELOPER_KNOWLEDGE_API_KEY.isNotBlank(),
+        userIds = repository.snapshot.map { it.signedInUser?.id },
     )
 
     private val configurationProblem = if (liveSearchEnabled) null else SearchProblem.NotConfigured
-    private val _state = MutableStateFlow(
-        value = SearchUiState(guides = guides, problem = configurationProblem),
-    )
+    private val initialState = SearchUiState(guides = guides, problem = configurationProblem)
+    private val _state = MutableStateFlow(value = initialState)
     internal val state = _state.asStateFlow()
     private var searchJob: Job? = null
     private var debouncePending = false
+
+    init {
+        // Search outlives its tab. Keep only signed-in users' recent guides in memory,
+        // and discard guest activity, queries and results at each identity change.
+        viewModelScope.launch {
+            val recents = mutableMapOf<String, List<DocumentationSearchResult>>()
+            var owner: String? = null
+            userIds.collect { userId ->
+                if (owner == userId) return@collect
+                cancelRequest()
+                owner?.let { id ->
+                    if (state.value.history.isNotEmpty()) recents[id] = state.value.history
+                }
+                owner = userId
+                _state.value = initialState.copy(history = userId?.let(recents::remove).orEmpty())
+            }
+        }
+    }
+
+    private fun cancelRequest() {
+        searchJob?.cancel()
+        searchJob = null
+        debouncePending = false
+    }
 
     fun search(query: String) {
         val normalized = query.trim()
@@ -47,8 +76,7 @@ class SearchViewModel internal constructor(
             return
         }
 
-        searchJob?.cancel()
-        debouncePending = false
+        cancelRequest()
         val next = SearchUiState(query = query, history = state.value.history)
         _state.value = next.copy(
             guides = if (next.isSearching) guides.matchingGuides(query = normalized) else guides,
@@ -61,7 +89,7 @@ class SearchViewModel internal constructor(
     fun submit() {
         val current = state.value
         if (!current.isSearching || (!debouncePending && !current.canRetry)) return
-        searchJob?.cancel()
+        cancelRequest()
         _state.updateCopy { copy(isLoading = true, problem = null) }
         request(query = current.query.trim(), debounce = false)
     }

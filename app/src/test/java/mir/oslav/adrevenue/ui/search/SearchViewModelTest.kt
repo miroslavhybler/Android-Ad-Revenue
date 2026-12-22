@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -157,6 +158,79 @@ class SearchViewModelTest {
         model.submit()
         advanceUntilIdle()
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun signOutCancelsPendingAndRunningSearchesEvenWhenTheClientReturnsLate() = runTest {
+        val users = MutableStateFlow<String?>("first")
+        val calls = mutableListOf<String>()
+        var cancelled = false
+        val model = SearchViewModel(
+            userIds = users,
+            guides = listOf(guide),
+            client = { query ->
+                calls.add(query)
+                try {
+                    delay(1_000)
+                } catch (_: CancellationException) {
+                    cancelled = true
+                }
+                DocumentationResponse(results = listOf(page))
+            },
+        )
+        runCurrent()
+        model.search("pending")
+        users.value = null
+        advanceUntilIdle()
+        assertTrue(calls.isEmpty())
+        assertEquals(SearchUiState(guides = listOf(guide)), model.state.value)
+
+        users.value = "first"
+        runCurrent()
+        model.search("running")
+        model.submit()
+        runCurrent()
+        users.value = null
+        advanceUntilIdle()
+        assertEquals(listOf("running"), calls)
+        assertTrue(cancelled)
+        assertEquals(SearchUiState(guides = listOf(guide)), model.state.value)
+    }
+
+    @Test
+    fun onlySignedInRecentsAreRestoredAndRemovedItemsStayRemoved() = runTest {
+        val users = MutableStateFlow<String?>(null)
+        val model = SearchViewModel(
+            userIds = users,
+            guides = listOf(guide),
+            liveSearchEnabled = false,
+            client = { error("Live search should be disabled") },
+        )
+        val initial = SearchUiState(guides = listOf(guide), problem = SearchProblem.NotConfigured)
+        runCurrent()
+        model.addHistory(guide)
+        users.value = "first"
+        runCurrent()
+        assertEquals(initial, model.state.value)
+        model.addHistory(page)
+        model.search("missing")
+        users.value = "second"
+        runCurrent()
+        assertEquals(initial, model.state.value)
+        model.addHistory(guide)
+        users.value = null
+        runCurrent()
+        assertEquals(initial, model.state.value)
+        users.value = "first"
+        runCurrent()
+        assertEquals(initial.copy(history = listOf(page)), model.state.value)
+        model.removeHistory(page)
+        users.value = "second"
+        runCurrent()
+        assertEquals(listOf(guide), model.state.value.history)
+        users.value = "first"
+        runCurrent()
+        assertEquals(initial, model.state.value)
     }
 
     @Test

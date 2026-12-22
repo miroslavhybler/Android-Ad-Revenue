@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import dagger.hilt.android.EntryPointAccessors
@@ -176,6 +178,45 @@ class AccountJourneyTest {
         shadowOf(Looper.getMainLooper()).idle()
         if (!activity.isFinishing && !activity.isDestroyed) awaitSignedOut()
         check(saved() == CachedAdMobSnapshot())
+    }
+
+    @Test
+    fun recentGuidesReturnOnlyForTheirGoogleAccountAndQueriesDoNotSurviveSignOut() {
+        fun signInAndOpenSearch(secondUser: Boolean) {
+            scenario.secondUser = secondUser
+            tag("auth-sign-in").performClick()
+            until { enabled("auth-continue") }
+            tag("auth-continue").assertIsDisplayed().performClick()
+            awaitHome()
+            compose.onNodeWithText("Search").performClick()
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        }
+
+        awaitHome()
+        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithText("How AdMob works").performClick()
+        compose.onNodeWithContentDescription("Back to AdMob guides").performClick()
+        val recents = compose.onNodeWithText("Recently viewed")
+        recents.assertIsDisplayed()
+        // Below the live search threshold, even if a developer API key is configured.
+        compose.onNode(hasSetTextAction()).performTextInput("ab")
+        compose.onNodeWithContentDescription("Clear search").assertIsDisplayed()
+        openAccount()
+        confirmSignOut()
+
+        compose.onNodeWithText("Browse AdMob guides").assertIsDisplayed().performClick()
+        recents.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to sign-in").performClick()
+        signInAndOpenSearch(secondUser = true)
+        recents.assertDoesNotExist()
+        openAccount()
+        confirmSignOut()
+
+        signInAndOpenSearch(secondUser = false)
+        recents.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Remove How AdMob works from recently viewed").assertIsDisplayed()
     }
 
     @Test
