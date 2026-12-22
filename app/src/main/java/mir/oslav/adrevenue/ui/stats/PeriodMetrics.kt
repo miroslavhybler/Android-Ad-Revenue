@@ -18,17 +18,25 @@ internal fun RevenueTrend.periodMetrics(): PeriodMetrics? {
         impressions = impressions,
         clicks = clicks,
         ecpmMicros = ecpmMicros.takeIf { days.completeSum { day -> day.chartMicros } != null },
-        matchRate = requests?.takeIf { it > 0L }?.let { weightedMatchRate(it) },
+        matchRate = days.weightedMatchRate(
+            totalRequests = requests, requests = { it.adRequests }, rate = { it.matchRate },
+        ),
     )
 }
 
-private fun RevenueTrend.weightedMatchRate(totalRequests: Long): Double? {
+/** Weight ad units within a day and daily readings within a period by the same denominator. */
+internal inline fun <T> List<T>.weightedMatchRate(
+    totalRequests: Long?,
+    requests: (T) -> Long?,
+    rate: (T) -> Double?,
+): Double? {
+    if (totalRequests == null || totalRequests <= 0L) return null
     var matched = 0.0
-    for (day in days) {
-        val requests = day.adRequests ?: return null
-        if (requests == 0L) continue
-        val rate = day.matchRate?.takeIf { it in 0.0..1.0 } ?: return null
-        matched += rate * requests
+    for (entry in this) {
+        val count = requests(entry) ?: return null
+        if (count == 0L) continue
+        val value = rate(entry)?.takeIf { it in 0.0..1.0 } ?: return null
+        matched += value * count
     }
-    return matched / totalRequests
+    return (matched / totalRequests).coerceIn(0.0, 1.0)
 }

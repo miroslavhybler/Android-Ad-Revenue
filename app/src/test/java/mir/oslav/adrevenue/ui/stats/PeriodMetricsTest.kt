@@ -63,6 +63,45 @@ class PeriodMetricsTest {
     }
 
     @Test
+    fun appDetailWeightsAdUnitsWithinEachDayAndAcrossTheWholePeriod() {
+        val banner = first.copy(adUnitId = "banner")
+        val native = first.copy(adUnitId = "native", adRequests = 30_000L, matchRate = 0.8)
+        val inactive = first.copy(
+            adUnitId = "inactive", adRequests = 0L, impressions = 0L, clicks = 0L,
+            estimatedEarningsMicros = 0L, matchRate = null,
+        )
+        val other = first.copy(appId = "other", adRequests = 90_000L, matchRate = 0.1)
+        val app = revenueTrend(
+            period = period,
+            report = report(banner, native, inactive, other, second),
+            appId = "selected",
+        )
+
+        assertEquals(40_000L, app.days.first().adRequests)
+        assertEquals(0.7, app.days.first().matchRate)
+        val metrics = requireNotNull(app.periodMetrics())
+        assertEquals(60_000L, metrics.adRequests)
+        assertEquals(46.0 / 60, requireNotNull(metrics.matchRate), 1e-12)
+    }
+
+    @Test
+    fun missingWeightsAndInvalidRatesDoNotCreateAnAppMatchRate() {
+        fun day(vararg rows: AdMobReportRow) = revenueTrend(
+            period = period, report = report(*rows, second), appId = "selected",
+        ).days.first()
+
+        assertNull(day(first, first.copy(adRequests = null, matchRate = 0.9)).matchRate)
+        assertNull(day(first, first.copy(matchRate = null)).matchRate)
+        assertNull(day(first, first.copy(matchRate = 1.1)).matchRate)
+        assertNull(day(first, first.copy(adRequests = -1L)).matchRate)
+        assertNull(day(first, first.copy(adRequests = Long.MAX_VALUE)).matchRate)
+        assertNull(day(first.copy(adRequests = 0L)).matchRate)
+        assertEquals(0.0, day(first.copy(matchRate = 0.0)).matchRate)
+        // Legacy readings with a single agreed rate don't need weights.
+        assertEquals(0.4, day(first, first.copy(adRequests = null)).matchRate)
+    }
+
+    @Test
     fun partialFieldsInvalidateOnlyDependentMetricsAndMissingDaysNeverBecomeZeros() {
         val missing = second.copy(clicks = -1L, matchRate = null, estimatedEarningsMicros = null)
         val trend = revenueTrend(period, report(first, missing))

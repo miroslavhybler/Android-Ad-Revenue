@@ -85,6 +85,7 @@ internal fun revenueTrend(
             summaryRows == null -> missing
             else -> day.partial
         }
+        val requests = rows.completeCount { it.adRequests }
         RevenueDay(
             dateEpochMillis = day.dateEpochMillis,
             reported = reported,
@@ -92,19 +93,29 @@ internal fun revenueTrend(
             partial = partial,
             impressions = rows.completeCount { it.impressions },
             clicks = rows.completeCount { it.clicks },
-            // Without request counts a combined rate is known only if every rate agrees.
-            matchRate = rows.firstOrNull()?.matchRate?.takeIf { rate ->
-                rate in 0.0..1.0 && rows.all { it.matchRate == rate }
-            },
+            matchRate = if (requests == null) rows.matchRateWithoutWeights() else rows.weightedMatchRate(
+                totalRequests = requests, requests = { it.adRequests }, rate = { it.matchRate },
+            ),
             detailMicros = if (account) day.detailMicros else amount,
             mismatch = mismatch,
             missingMetric = missing,
             subtotal = if (account) day.subtotal else partial && amount != null,
-            adRequests = rows.completeCount { it.adRequests },
+            adRequests = requests,
             hasCompleteEarnings = rows.isNotEmpty() && rows.all { it.estimatedEarningsMicros != null },
         )
     }
     return RevenueTrend(days = days)
+}
+
+// Legacy rows without request counts can only establish a rate when every contributing row agrees.
+private fun List<AdMobReportRow>.matchRateWithoutWeights(): Double? {
+    val rate = firstOrNull { it.adRequests == null }?.matchRate?.takeIf { it in 0.0..1.0 } ?: return null
+    return rate.takeIf {
+        all { row ->
+            val count = row.adRequests
+            count == 0L || ((count == null || count > 0L) && row.matchRate == rate)
+        }
+    }
 }
 
 internal fun StatisticsPeriod.previousSevenDays(): StatisticsPeriod {
