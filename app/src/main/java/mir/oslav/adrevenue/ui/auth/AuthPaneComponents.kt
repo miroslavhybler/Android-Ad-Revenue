@@ -1,17 +1,10 @@
 package mir.oslav.adrevenue.ui.auth
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,25 +12,26 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -49,290 +43,222 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastForEachIndexed
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import mir.oslav.adrevenue.BuildConfig
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.ui.UiMessageKind
 import mir.oslav.adrevenue.ui.UiMessageText
 
-
 @Composable
 internal fun SignInStep(
     modifier: Modifier = Modifier,
     state: AuthUiState,
+    onSignInClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onBrowseGuides: () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(top = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(
-            20.dp,
-            alignment = Alignment.CenterVertically,
-        ),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(space = 10.dp)) {
-            Text(
-                text = stringResource(id = R.string.auth_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+    val enabled = !state.isRestoring && state.operation == AuthOperation.Idle
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        AuthTitle(title = stringResource(R.string.auth_title), subtitle = stringResource(R.string.auth_subtitle))
+        when {
+            state.isRestoring -> LoadingLabel(text = stringResource(R.string.auth_loading_cache))
+            state.operation == AuthOperation.SigningIn -> LoadingLabel(text = stringResource(R.string.auth_signing_in))
+            state.message != null -> FailureMessage { UiMessageText(message = state.message) }
+        }
+        if (BuildConfig.FLAVOR == "mock") {
+            PrimaryActionButton(
+                modifier = Modifier.testTag("auth-sign-in"),
+                text = stringResource(R.string.auth_sign_in),
+                onClick = onSignInClick,
+                enabled = enabled,
             )
+        } else {
+            GoogleSignInButton(
+                modifier = Modifier.testTag("auth-sign-in"),
+                onClick = onSignInClick,
+                enabled = enabled,
+            )
+        }
+        Text(
+            modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+            text = stringResource(R.string.auth_explore),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Column {
+                GuestAction(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = stringResource(R.string.auth_open_gallery),
+                    enabled = enabled,
+                    onClick = onGalleryClick,
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 54.dp, end = 16.dp))
+                GuestAction(
+                    icon = Icons.Outlined.AutoStories,
+                    title = stringResource(R.string.search_browse),
+                    enabled = enabled,
+                    onClick = onBrowseGuides,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthTitle(modifier: Modifier = Modifier, title: String, subtitle: String?) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            modifier = Modifier.semantics { heading() },
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (subtitle != null) {
             Text(
-                text = stringResource(id = R.string.auth_subtitle),
+                text = subtitle,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
 
-        if (state.isRestoring) {
-            LoadingLabel(text = stringResource(id = R.string.auth_loading_cache))
-        } else {
-            state.message?.let { message ->
-                FailureMessage {
-                    UiMessageText(
-                        message = message,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
+@Composable
+private fun GuestAction(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    title: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon, contentDescription = null,
+            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        )
+        Text(modifier = Modifier.weight(1f), text = title, style = MaterialTheme.typography.titleMedium)
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
 internal fun AccountSelectionStep(
+    modifier: Modifier = Modifier,
     state: AuthUiState,
     onAccountSelected: (String) -> Unit,
+    onContinueClick: () -> Unit,
     onRetryClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    onGalleryClick: () -> Unit,
 ) {
-    val isLoading = state.operation == AuthOperation.LoadingAccounts
-    val hasLoadFailure = state.message?.kind == UiMessageKind.LoadAccountsFailed
-    val hasNoAccounts = !isLoading && !hasLoadFailure && state.accounts.isEmpty()
-    val isOpeningDashboard = state.operation == AuthOperation.OpeningDashboard
+    val loading = state.operation == AuthOperation.LoadingAccounts
+    val failed = state.message?.kind == UiMessageKind.LoadAccountsFailed
+    val empty = !failed && state.accounts.isEmpty()
+    val opening = state.operation == AuthOperation.OpeningDashboard
+    val enabled = !state.isRestoring && state.operation == AuthOperation.Idle
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 20.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(space = 10.dp)) {
-            Text(
-                text = stringResource(id = R.string.auth_accounts_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(id = R.string.auth_accounts_subtitle),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-
-        state.signedInUser?.id?.takeIf(predicate = String::isNotBlank)?.let { email ->
-            Text(
-                text = stringResource(id = R.string.auth_signed_in_as, email),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AuthTitle(
+            title = stringResource(R.string.auth_accounts_title),
+            subtitle = state.signedInUser?.id?.takeIf(String::isNotBlank)?.let {
+                stringResource(R.string.auth_signed_in_as, it)
+            },
+        )
         when {
-            isLoading -> AccountLoadingContent()
-
-            hasLoadFailure -> {
+            loading -> AccountLoadingContent()
+            failed || empty -> {
                 AccountProblemCard(
-                    title = stringResource(id = R.string.auth_load_accounts_failed_title),
-                    body = stringResource(id = R.string.auth_load_accounts_failed_body),
-                    isFailure = true,
+                    title = stringResource(
+                        if (failed) R.string.auth_load_accounts_failed_title else R.string.auth_no_account_title,
+                    ),
+                    body = stringResource(
+                        if (failed) R.string.auth_load_accounts_failed_body else R.string.auth_no_account_body,
+                    ),
+                    isFailure = failed,
                 )
-                TextButton(
-                    onClick = onUseAnotherGoogleAccountClick,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text(text = stringResource(id = R.string.auth_use_another_account))
-                }
-            }
-
-            hasNoAccounts -> {
-                AccountProblemCard(
-                    title = stringResource(id = R.string.auth_no_account_title),
-                    body = stringResource(id = R.string.auth_no_account_body),
-                    isFailure = false,
+                PrimaryActionButton(
+                    text = stringResource(if (failed) R.string.auth_try_again else R.string.auth_use_another_account),
+                    onClick = if (failed) onRetryClick else onUseAnotherGoogleAccountClick,
+                    enabled = enabled,
                 )
-                TextButton(
-                    onClick = onRetryClick,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text(text = stringResource(id = R.string.auth_try_again))
-                }
             }
-
             else -> {
-                Column(verticalArrangement = Arrangement.spacedBy(space = 12.dp)) {
+                Column(
+                    modifier = Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     state.accounts.forEach { account ->
                         AccountOptionCard(
                             account = account,
                             selected = account.name == state.selectedAccountName,
-                            enabled = !isOpeningDashboard,
+                            enabled = enabled,
                             onClick = { onAccountSelected(account.name) },
                         )
                     }
                 }
-
-                state.message?.let { message ->
-                    FailureMessage {
-                        UiMessageText(
-                            message = message,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                state.message?.let { message -> FailureMessage { UiMessageText(message = message) } }
+                PrimaryActionButton(
+                    modifier = Modifier.testTag("auth-continue"),
+                    text = stringResource(if (opening) R.string.auth_opening_dashboard else R.string.auth_continue),
+                    onClick = onContinueClick,
+                    enabled = state.selectedAccountName != null && enabled,
+                    showProgress = opening,
+                )
+            }
+        }
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!loading) {
+                TextButton(onClick = if (empty) onRetryClick else onUseAnotherGoogleAccountClick, enabled = enabled) {
+                    Text(
+                        text = stringResource(if (empty) R.string.auth_try_again else R.string.auth_use_another_account),
+                        textAlign = TextAlign.Center,
+                    )
                 }
-
-                TextButton(
-                    onClick = onUseAnotherGoogleAccountClick,
-                    enabled = !isOpeningDashboard,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text(text = stringResource(id = R.string.auth_use_another_account))
-                }
+            }
+            TextButton(onClick = onGalleryClick, enabled = enabled) {
+                Text(text = stringResource(R.string.auth_open_gallery), textAlign = TextAlign.Center)
             }
         }
     }
 }
 
 @Composable
-internal fun AuthBottomAction(
-    state: AuthUiState,
-    onSignInClick: () -> Unit,
-    onGalleryClick: () -> Unit,
-    onBrowseGuides: () -> Unit,
-    onContinueClick: () -> Unit,
-    onRetryClick: () -> Unit,
-    onUseAnotherGoogleAccountClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(space = 12.dp)
-    ) {
-        AnimatedContent(
-            modifier = Modifier
-                .fillMaxWidth(),
-            targetState = state.step,
-            transitionSpec = {
-                val enter = fadeIn(animationSpec = tween(durationMillis = 180))
-                val exit = fadeOut(animationSpec = tween(durationMillis = 120))
-                enter togetherWith exit
-            },
-            label = "auth-bottom-action",
-        ) { step ->
-            when (step) {
-                AuthStep.SignIn -> {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(space = 8.dp),
-                    ) {
-                        AnimatedVisibility(
-                            visible = state.operation == AuthOperation.SigningIn,
-                        ) {
-                            LoadingLabel(text = stringResource(id = R.string.auth_signing_in))
-                        }
-
-                        GoogleSignInButton(
-                            modifier = Modifier.testTag("auth-sign-in"),
-                            onClick = onSignInClick,
-                            enabled = !state.isRestoring &&
-                                    state.operation != AuthOperation.SigningIn,
-                        )
-                    }
-                }
-
-                AuthStep.AccountSelection -> {
-                    val hasLoadFailure = state.message?.kind == UiMessageKind.LoadAccountsFailed
-                    val hasNoAccounts = state.operation != AuthOperation.LoadingAccounts &&
-                            !hasLoadFailure &&
-                            state.accounts.isEmpty()
-
-                    when {
-                        hasLoadFailure -> PrimaryActionButton(
-                            text = stringResource(id = R.string.auth_try_again),
-                            onClick = onRetryClick,
-                        )
-
-                        hasNoAccounts -> PrimaryActionButton(
-                            text = stringResource(id = R.string.auth_use_another_account),
-                            onClick = onUseAnotherGoogleAccountClick,
-                        )
-
-                        else -> PrimaryActionButton(
-                            text = if (state.operation == AuthOperation.OpeningDashboard) {
-                                stringResource(id = R.string.auth_opening_dashboard)
-                            } else {
-                                stringResource(id = R.string.auth_continue)
-                            },
-                            modifier = Modifier.testTag("auth-continue"),
-                            onClick = onContinueClick,
-                            enabled = state.selectedAccountName != null &&
-                                    state.operation == AuthOperation.Idle,
-                            showProgress = state.operation == AuthOperation.OpeningDashboard,
-                        )
-                    }
-                }
-            }
-        }
-        val canExplore = !state.isRestoring && state.operation == AuthOperation.Idle
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            TextButton(onClick = onGalleryClick, enabled = canExplore) {
-                Text(text = stringResource(id = R.string.auth_open_gallery), textAlign = TextAlign.Center)
-            }
-            if (state.step == AuthStep.SignIn) {
-                TextButton(onClick = onBrowseGuides, enabled = canExplore) {
-                    Text(text = stringResource(id = R.string.search_browse), textAlign = TextAlign.Center)
-                }
-            }
-        }
-
-        Text(
-            modifier = Modifier,
-            text = stringResource(id = R.string.not_affiliated_with_google),
-            style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-    }
-
+internal fun AuthDisclaimer(modifier: Modifier = Modifier) {
+    Text(
+        modifier = modifier.fillMaxWidth(),
+        text = stringResource(R.string.not_affiliated_with_google),
+        style = MaterialTheme.typography.labelSmall,
+        textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
-
-
 
 @Composable
 private fun AccountLoadingContent(modifier: Modifier = Modifier) {
@@ -346,7 +272,7 @@ private fun AccountLoadingContent(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(80.dp),
-                shape = AuthCardShape,
+                shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {}
         }
@@ -373,7 +299,7 @@ private fun AccountProblemCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = AuthCardShape,
+        shape = MaterialTheme.shapes.large,
         color = containerColor,
     ) {
         Column(
@@ -407,7 +333,7 @@ private fun AccountOptionCard(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
         animationSpec = tween(durationMillis = 180),
         label = "account-container",
@@ -440,8 +366,7 @@ private fun AccountOptionCard(
     )
     val selectionState = stringResource(
         id = if (selected) R.string.auth_account_selected
-        else R.string
-            .auth_account_not_selected,
+        else R.string.auth_account_not_selected,
     )
 
     Surface(
@@ -458,7 +383,7 @@ private fun AccountOptionCard(
                 contentDescription = accessibilityLabel
                 stateDescription = selectionState
             },
-        shape = AuthCardShape,
+        shape = MaterialTheme.shapes.large,
         color = containerColor,
         border = BorderStroke(outlineWidth, outlineColor),
     ) {
@@ -485,8 +410,6 @@ private fun AccountOptionCard(
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = metadata,
@@ -496,8 +419,6 @@ private fun AccountOptionCard(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -514,7 +435,7 @@ private fun FailureMessage(
     Surface(
         modifier = modifier.fillMaxWidth().bringIntoViewRequester(error)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = AuthCardShape,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
@@ -530,7 +451,7 @@ private fun LoadingLabel(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -562,7 +483,7 @@ private fun GoogleSignInButton(
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp),
+            .heightIn(min = 56.dp),
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
@@ -571,7 +492,7 @@ private fun GoogleSignInButton(
             disabledContentColor = contentColor.copy(alpha = 0.62f),
         ),
         border = BorderStroke(1.dp, borderColor),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Image(
             painter = painterResource(R.drawable.ic_logo_google),
@@ -582,13 +503,10 @@ private fun GoogleSignInButton(
         Text(
             text = stringResource(R.string.auth_sign_in),
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
-
-private val AuthCardShape = RoundedCornerShape(size = 8.dp)
 
 @Composable
 private fun PrimaryActionButton(
@@ -603,20 +521,16 @@ private fun PrimaryActionButton(
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp),
+            .heightIn(min = 56.dp),
     ) {
         if (showProgress) {
             CircularProgressIndicator(
                 modifier = Modifier.size(size = 20.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 strokeWidth = 2.dp,
             )
             Spacer(modifier = Modifier.width(width = 10.dp))
         }
-        Text(
-            text = text,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(text = text, textAlign = TextAlign.Center)
     }
 }

@@ -56,6 +56,20 @@ class PublisherAuthorizationTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w520dp-h248dp-land-mdpi")
+    fun compactLandscapeCanSelectAnotherPublisherAndContinue() {
+        signOut()
+        scenario.multiplePublishers = true
+        signIn.performScrollTo().assertIsDisplayed().performClick()
+        until { compose.onAllNodesWithText("pub-studio").fetchSemanticsNodes().isNotEmpty() }
+        val studio = compose.onNodeWithText("pub-studio")
+        studio.performScrollTo().assertIsDisplayed().performClick()
+        studio.assertIsSelected()
+        proceed.performScrollTo().assertIsDisplayed().performClick()
+        until { enabled("home-refresh") && entry.repository().snapshot.value.selectedAccount?.publisherId == "pub-studio" }
+    }
+
+    @Test
     fun discoveryAndSelectionRejectionsWaitForExplicitRetryAndKeepTheChosenPublisher() {
         signOut()
         scenario.multiplePublishers = true

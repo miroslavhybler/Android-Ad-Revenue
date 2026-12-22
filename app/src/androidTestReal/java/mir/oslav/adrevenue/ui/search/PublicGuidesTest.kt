@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import mir.oslav.adrevenue.R
@@ -32,7 +33,7 @@ class PublicGuidesTest {
         compose.waitUntil(timeoutMillis = 30_000) {
             compose.onAllNodesWithText(browse).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText(browse).performClick()
+        compose.onNodeWithText(browse).performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText(home).assertDoesNotExist()
         val field = compose.onNode(hasSetTextAction())
         field.performTextInput("ecpm")

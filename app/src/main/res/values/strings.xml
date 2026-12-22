@@ -4,14 +4,12 @@
     <string name="navigate_back">Back</string>
     <string name="app_name">Ad Revenue</string>
     <string name="auth_step_indicator">Step %1$d of 2</string>
-    <string name="auth_app_logo_content_description">Ad Revenue logo</string>
-    <string name="auth_title">Connect your AdMob account</string>
-    <string name="auth_subtitle">Sign in with Google to choose the publisher account whose reports you want to view.</string>
+    <string name="auth_title">Connect to AdMob</string>
+    <string name="auth_subtitle">See today’s earnings and track ad performance across your apps.</string>
     <string name="auth_sign_in">Sign in with Google</string>
     <string name="auth_signing_in">Signing in…</string>
     <string name="auth_loading_cache">Loading saved data…</string>
-    <string name="auth_accounts_title">Choose an AdMob account</string>
-    <string name="auth_accounts_subtitle">Select the publisher account to use for reports.</string>
+    <string name="auth_accounts_title">Choose a publisher</string>
     <string name="auth_signed_in_as">Signed in as %1$s</string>
     <string name="auth_finding_accounts">Finding your AdMob accounts…</string>
     <string name="auth_continue">Continue to dashboard</string>
@@ -39,7 +37,8 @@
     <string name="navigation_statistics_short">Stats</string>
     <string name="navigation_settings">Settings</string>
     <string name="navigation_gallery">Gallery</string>
-    <string name="auth_open_gallery">Explore ad gallery without signing in</string>
+    <string name="auth_explore">Explore without signing in</string>
+    <string name="auth_open_gallery">Preview ad formats</string>
     <string name="navigation_search">Search</string>
     <string name="search_detail_back">Back to AdMob guides</string>
     <string name="statistics_title">Statistics</string>

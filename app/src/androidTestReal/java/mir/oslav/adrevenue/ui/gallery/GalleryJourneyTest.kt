@@ -31,7 +31,7 @@ class GalleryJourneyTest {
             matcher = hasText(text = compose.activity.getString(R.string.auth_open_gallery)),
             timeoutMillis = 60_000,
         )
-        label(R.string.auth_open_gallery).performClick()
+        label(R.string.auth_open_gallery).performScrollTo().assertIsDisplayed().performClick()
     }
 
     @Test
