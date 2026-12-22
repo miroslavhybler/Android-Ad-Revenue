@@ -49,6 +49,7 @@ import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.Destination
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
+import mir.oslav.adrevenue.ui.openExternalLink
 
 @Composable
 fun GalleryPane(
@@ -153,7 +154,7 @@ internal fun GalleryLinks(modifier: Modifier = Modifier, variant: GalleryVariant
     val handler = LocalUriHandler.current
     var unavailable by rememberSaveable { mutableStateOf<String?>(value = null) }
     fun open(url: String) {
-        if (!handler.openGalleryLink(url = url)) unavailable = url
+        if (!handler.openExternalLink(url = url)) unavailable = url
     }
     FlowRow(
         modifier = modifier.fillMaxWidth(),

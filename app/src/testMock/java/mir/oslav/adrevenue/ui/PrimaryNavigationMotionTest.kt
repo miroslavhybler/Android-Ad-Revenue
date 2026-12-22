@@ -32,7 +32,7 @@ class PrimaryNavigationMotionTest {
         val homeLeft = home.assertIsDisplayed().getUnclippedBoundsInRoot().left
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithText("Account").performClick()
+            compose.onNodeWithText("Settings").performClick()
             compose.mainClock.advanceTimeBy(96)
             check(home.assertIsDisplayed().getUnclippedBoundsInRoot().left == homeLeft)
             val accountLeft = account.assertIsDisplayed().getUnclippedBoundsInRoot().left

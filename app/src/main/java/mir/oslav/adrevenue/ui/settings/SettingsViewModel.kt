@@ -1,12 +1,14 @@
-package mir.oslav.adrevenue.ui.account
+package mir.oslav.adrevenue.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -17,13 +19,43 @@ import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
+import mir.oslav.adrevenue.data.settings.AppMode
+import mir.oslav.adrevenue.data.settings.SettingsRepository
 
 @HiltViewModel
-class AccountViewModel @Inject constructor(
+class SettingsViewModel @Inject constructor(
     private val repository: AdMobRepository,
     private val authSession: AdMobAuthSession,
     networkMonitor: NetworkMonitor,
+    private val preferences: SettingsRepository,
 ) : ViewModel() {
+    val settings = preferences.settings.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = null,
+    )
+
+    private val _saveFailed = MutableStateFlow(false)
+    val saveFailed = _saveFailed.asStateFlow()
+
+    fun setAppMode(mode: AppMode) = save { preferences.setAppMode(mode = mode) }
+    fun setDynamicColors(enabled: Boolean) = save { preferences.setDynamicColors(enabled = enabled) }
+    fun setLocalCache(enabled: Boolean) = save { preferences.setLocalCache(enabled = enabled) }
+
+    fun dismissSaveError() {
+        _saveFailed.value = false
+    }
+
+    private fun save(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (_: IOException) {
+                _saveFailed.value = true
+            }
+        }
+    }
+
     private val operationState = MutableStateFlow(AccountOperationState())
     private val needsAccess = combine(
         authSession.accessToken,

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
+import mir.oslav.adrevenue.ui.openExternalLink
 import mir.oslav.adrevenue.ui.search.BlockKind
 import mir.oslav.adrevenue.ui.search.inlineMarkdown
 import mir.oslav.adrevenue.ui.search.markdownBlocks
@@ -80,7 +81,7 @@ internal fun FirebaseGuideScreen(onBack: () -> Unit) {
     var unavailable by rememberSaveable { mutableStateOf<String?>(value = null) }
     FirebaseGuideScreenImpl(
         onBack = onBack,
-        onOpen = { url -> if (!handler.openGalleryLink(url = url)) unavailable = url },
+        onOpen = { url -> if (!handler.openExternalLink(url = url)) unavailable = url },
     )
     unavailable?.let { url -> GalleryLinkDialog(url = url, onDismiss = { unavailable = null }) }
 }

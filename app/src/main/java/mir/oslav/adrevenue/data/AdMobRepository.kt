@@ -15,13 +15,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.normalizeAdMobReportTimeZone
+import mir.oslav.adrevenue.data.auth.AdMobAuthClient
+import mir.oslav.adrevenue.data.auth.isAdMobAuthorizationFailure
 import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
+import mir.oslav.adrevenue.data.cache.CachedWidgetReport
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.cache.buildHomeReport
 import mir.oslav.adrevenue.data.cache.statisticsReport
+import mir.oslav.adrevenue.data.cache.widgetDayStart
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.SignedInUser
@@ -38,14 +42,46 @@ class AdMobRepository @Inject constructor(
     // Only serialize cache mutations. Network calls run concurrently and merge into the
     // latest snapshot, never the one that existed before a suspended request.
     private val writes = Mutex()
+    private var restored = false
     private var accountRequest: Any? = null
     private var directoryRequest: Any? = null
     private val reportRequests = mutableMapOf<LongRange, Any>()
 
+    // The widget and many foreground periods can all include Today. Order their
+    // outcomes independently of timestamps, which can be equal for concurrent calls.
+    private var requestSequence = 0L
+    private var widgetOutcome = 0L
+    private var widgetRequest: WidgetRequest? = null
+
+    suspend fun ensureRestored() = writes.withLock {
+        if (!restored) restoreLocked()
+    }
+
     suspend fun restore() = writes.withLock {
-        val restored = backend.restoreSnapshot(cache.read())
+        restoreLocked()
+    }
+
+    private suspend fun restoreLocked() {
+        val saved = cache.read()
+        val session = backend.restoreSnapshot(saved)
+        val account = session.selectedAccount
+        val report = session.widgetReport
+        val sameScope = account != null && account == saved.selectedAccount &&
+            session.signedInUser != null && session.signedInUser == saved.signedInUser &&
+            (report == null || report.belongsTo(account))
         invalidateRequests()
-        _snapshot.value = restored.copy(selectedAccountName = restored.selectedAccount?.name)
+        _snapshot.value = session.copy(
+            selectedAccountName = account?.name,
+            widgetReport = report.takeIf { sameScope },
+            widgetNeedsReconnect = sameScope && session.widgetNeedsReconnect,
+            widgetRefreshFailed = sameScope && session.widgetRefreshFailed,
+        )
+        restored = true
+    }
+
+    internal suspend fun setLocalCache(enabled: Boolean) = writes.withLock {
+        // Take the live snapshot under the same lock as refresh, publisher changes and sign-out.
+        cache.write(snapshot = _snapshot.value, localCache = enabled)
     }
 
     suspend fun discoverAccounts(signedInUser: SignedInUser, accessToken: String) {
@@ -75,11 +111,99 @@ class AdMobRepository @Inject constructor(
                     apps = apps,
                     report = null,
                     refreshedAtEpochMillis = null,
+                    widgetReport = null,
+                    widgetNeedsReconnect = false,
+                    widgetRefreshFailed = false,
                 ),
             )
             invalidateRequests()
         }
     }
+
+    private data class WidgetRequest(val user: SignedInUser, val account: AdMobAccount, val order: Long)
+
+    private fun WidgetRequest.isCurrent(): Boolean = widgetRequest === this && order > widgetOutcome &&
+        _snapshot.value.signedInUser == user && _snapshot.value.selectedAccount == account
+
+    /** A background refresh must never replace a paired Home / Statistics reading. */
+    suspend fun refreshWidget(authClient: AdMobAuthClient) {
+        ensureRestored()
+        val request = writes.withLock {
+            val current = _snapshot.value
+            val user = current.signedInUser ?: return
+            val account = current.selectedAccount ?: return
+            WidgetRequest(user, account, ++requestSequence).also { widgetRequest = it }
+        }
+        try {
+            val report = fetchWidget(request, authClient)
+            writes.withLock {
+                if (!request.isCurrent()) return
+                val current = _snapshot.value
+                savePersistent(
+                    current.copy(
+                        widgetReport = report ?: current.widgetReport,
+                        widgetNeedsReconnect = report == null,
+                        widgetRefreshFailed = false,
+                    ),
+                )
+                widgetOutcome = request.order
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val reconnect = failure.isAdMobAuthorizationFailure()
+            writes.withLock {
+                if (!request.isCurrent()) return
+                val current = _snapshot.value
+                savePersistent(
+                    current.copy(
+                        widgetNeedsReconnect = reconnect || current.widgetNeedsReconnect,
+                        widgetRefreshFailed = !reconnect,
+                    ),
+                )
+                widgetOutcome = request.order
+            }
+            if (!reconnect) throw failure
+        } finally {
+            withContext(NonCancellable) {
+                writes.withLock { if (widgetRequest === request) widgetRequest = null }
+            }
+        }
+    }
+
+    private suspend fun fetchWidget(request: WidgetRequest, authClient: AdMobAuthClient): CachedWidgetReport? {
+        val account = request.account
+        val zone = normalizeAdMobReportTimeZone(account.reportingTimeZone)
+        var rejected: String? = null
+        while (true) {
+            val token = authClient.silentAccessToken(request.user.id, rejected) ?: return null
+            if (!writes.withLock { request.isCurrent() }) return null
+            val refreshed = clock.now()
+            val today = widgetDayStart(refreshed, zone)
+            try {
+                val totals = fetchReport(token, account, zone, today..today, detail = false)
+                require(totals.rows.size <= 1) { "Unexpected rows in a single-day summary." }
+                return totals.widgetReport(account, today, refreshed)
+            } catch (failure: Exception) {
+                if (failure is CancellationException || rejected != null || !failure.isAdMobAuthorizationFailure()) {
+                    throw failure
+                }
+                if (!writes.withLock { request.isCurrent() }) return null
+                rejected = token
+            }
+        }
+    }
+
+    private fun AdMobNetworkReport.widgetReport(account: AdMobAccount, today: Long, refreshed: Long) =
+        CachedWidgetReport(
+            accountName = account.name,
+            dateEpochMillis = today,
+            reportingTimeZone = reportingTimeZone,
+            currencyCode = currencyCode,
+            refreshedAtEpochMillis = refreshed,
+            row = rows.singleOrNull { it.dateEpochMillis == today },
+            dataDelayed = dataDelayed,
+        )
 
     suspend fun refreshHome(
         accessToken: String,
@@ -105,9 +229,35 @@ class AdMobRepository @Inject constructor(
         accessToken = accessToken,
         accountName = accountName,
         period = startDateEpochMillis..endDateEpochMillis,
-        refreshDirectory = false,
+        // After a cache-free restart, Statistics can load first. Its paired Home report
+        // still needs the publisher's full app list, including apps with no impressions.
+        refreshDirectory = snapshot.value.let { it.apps.isEmpty() && it.homeReports.isEmpty() },
         sourceYear = sourceYear,
     )
+
+    private suspend fun fetchReport(
+        accessToken: String,
+        account: AdMobAccount,
+        zone: String,
+        period: LongRange,
+        detail: Boolean,
+    ): AdMobNetworkReport {
+        val report = backend.generateNetworkReport(
+            accessToken = accessToken,
+            accountName = account.name,
+            reportingTimeZone = zone,
+            startDateEpochMillis = period.first,
+            endDateEpochMillis = period.last,
+            includeAppDimension = detail,
+        )
+        require(report.currencyCode == account.currencyCode && report.reportingTimeZone == zone) {
+            "Report currency or time zone changed."
+        }
+        require(report.rows.all { row -> row.dateEpochMillis?.let { it in period } == true }) {
+            "Unexpected report dates."
+        }
+        return report
+    }
 
     private suspend fun loadReports(
         accessToken: String,
@@ -118,32 +268,15 @@ class AdMobRepository @Inject constructor(
     ) {
         require(!period.isEmpty())
         val request = Any()
-        val account = writes.withLock {
+        val (account, order) = writes.withLock {
             val current = _snapshot.value
             val selected = requireNotNull(current.selectedAccount?.takeIf { it.name == accountName })
             requireNotNull(current.signedInUser)
             if (refreshDirectory) directoryRequest = request
             reportRequests[period] = request
-            selected
+            selected to ++requestSequence
         }
         val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
-        suspend fun fetch(detail: Boolean): AdMobNetworkReport {
-            val report = backend.generateNetworkReport(
-                accessToken = accessToken,
-                accountName = accountName,
-                reportingTimeZone = zone,
-                startDateEpochMillis = period.first,
-                endDateEpochMillis = period.last,
-                includeAppDimension = detail,
-            )
-            require(report.currencyCode == account.currencyCode && report.reportingTimeZone == zone) {
-                "Report currency or time zone changed."
-            }
-            require(report.rows.all { row -> row.dateEpochMillis?.let { it in period } == true }) {
-                "Unexpected report dates."
-            }
-            return report
-        }
 
         try {
             if (refreshDirectory) {
@@ -160,8 +293,8 @@ class AdMobRepository @Inject constructor(
                 val directory = if (refreshDirectory) async {
                     backend.listApps(accessToken = accessToken, accountName = accountName)
                 } else null
-                val summary = async { fetch(detail = false) }
-                val rows = fetch(detail = true)
+                val summary = async { fetchReport(accessToken, account, zone, period, detail = false) }
+                val rows = fetchReport(accessToken, account, zone, period, detail = true)
                 Triple(directory?.await(), summary.await(), rows)
             }
             val cached = CachedStatisticsReport(
@@ -199,13 +332,19 @@ class AdMobRepository @Inject constructor(
                     it.accountName == accountName && it.startDateEpochMillis == period.first &&
                         it.endDateEpochMillis == period.last
                 }
+                val today = widgetDayStart(refreshed, zone)
+                val updateWidget = order > widgetOutcome && today in period
                 savePersistent(
                     current.copy(
                         apps = directoryApps,
                         homeReports = (listOf(home) + previousHome).take(CacheConstants.MaxStatisticsReports),
                         statisticsReports = (listOf(cached) + previousStatistics).take(CacheConstants.MaxStatisticsReports),
+                        widgetReport = if (updateWidget) totals.widgetReport(account, today, refreshed) else current.widgetReport,
+                        widgetNeedsReconnect = !updateWidget && current.widgetNeedsReconnect,
+                        widgetRefreshFailed = !updateWidget && current.widgetRefreshFailed,
                     ),
                 )
+                if (updateWidget) widgetOutcome = order
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -226,16 +365,20 @@ class AdMobRepository @Inject constructor(
                         report.summaryRows != null && (exact == null || report.refreshedAtEpochMillis > exact.refreshedAtEpochMillis)
                     }
                 }
-                val saved = year ?: exact ?: return@withLock
+                val saved = year ?: exact
                 val marked = if (year != null) year.copy(failedMonths = year.failedMonths + period.first)
-                    else saved.copy(refreshFailed = true)
-                if (marked == saved) return@withLock
+                    else saved?.copy(refreshFailed = true)
+                val reconnect = order > widgetOutcome && failure.isAdMobAuthorizationFailure()
+                if (reconnect) widgetOutcome = order
+                if (marked == saved && !reconnect) return@withLock
                 // Leave both readings and their successful update time intact. The next
                 // successful pair clears this flag, including when its timestamp is unchanged.
                 val failed = current.copy(
                     statisticsReports = current.statisticsReports.map {
-                        if (it === saved) marked else it
+                        if (it === saved && marked != null) marked else it
                     },
+                    widgetNeedsReconnect = reconnect || current.widgetNeedsReconnect,
+                    widgetRefreshFailed = !reconnect && current.widgetRefreshFailed,
                 )
                 _snapshot.value = failed
                 try {
@@ -270,6 +413,9 @@ class AdMobRepository @Inject constructor(
                 apps = if (sameScope) current.apps else emptyList(),
                 report = current.report.takeIf { sameScope },
                 refreshedAtEpochMillis = current.refreshedAtEpochMillis.takeIf { sameScope },
+                widgetReport = current.widgetReport.takeIf { sameScope },
+                widgetNeedsReconnect = sameScope && current.widgetNeedsReconnect,
+                widgetRefreshFailed = sameScope && current.widgetRefreshFailed,
                 statisticsReports = current.statisticsReports.filter { it.accountName in compatible },
                 homeReports = current.homeReports.filter { it.accountName in compatible },
                 hiddenHomeAppIds = current.hiddenHomeAppIds.filterKeys { name -> accounts.any { it.name == name } },
@@ -282,6 +428,7 @@ class AdMobRepository @Inject constructor(
         if (!sameScope) {
             directoryRequest = null
             reportRequests.clear()
+            widgetRequest = null
             error("Publisher settings changed.")
         }
     }
@@ -333,6 +480,7 @@ class AdMobRepository @Inject constructor(
 
     suspend fun signOut() = writes.withLock {
         invalidateRequests()
+        restored = true
         _snapshot.value = CachedAdMobSnapshot()
         try {
             cache.clear()
@@ -346,10 +494,12 @@ class AdMobRepository @Inject constructor(
         accountRequest = null
         directoryRequest = null
         reportRequests.clear()
+        widgetRequest = null
     }
 
     private suspend fun savePersistent(snapshot: CachedAdMobSnapshot) {
         cache.write(snapshot)
         _snapshot.value = snapshot
+        restored = true
     }
 }

@@ -6,8 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,12 +34,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,12 +48,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -68,6 +60,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -87,8 +80,7 @@ import mir.oslav.adrevenue.core.adMobReportTimeZone
 internal fun MetricChart(
     modifier: Modifier = Modifier,
     model: MetricComparison,
-    selectedDate: Long?,
-    onDateSelected: (Long) -> Unit,
+    viewport: ChartViewportState,
     period: StatisticsPeriod,
     currency: String,
     monthly: Boolean,
@@ -100,17 +92,22 @@ internal fun MetricChart(
         val pattern = DateFormat.getBestDateTimePattern(locale, if (monthly) "yMMMM" else "yMMMd")
         SimpleDateFormat(pattern, locale).apply { timeZone = adMobReportTimeZone(zone) }
     }
-    val index = model.buckets.indexOfFirst { it.date == selectedDate }.takeIf { it >= 0 } ?: model.latestIndex
-    val selected = model.buckets[index]
+    // A provisional day or month can have a revenue bar without a completed comparison.
+    // Keep that calendar position empty so both plots and their cursors stay aligned.
+    val buckets = remember(model, viewport) {
+        val byDate = model.buckets.associateBy { it.date }
+        viewport.dates.map { byDate[it] }
+    }
+    val index = viewport.selectedIndex
+        ?: viewport.dates.binarySearch(model.buckets[model.latestIndex].date).coerceIn(viewport.visible)
+    val selected = buckets[index]
+    val dateLabel = date.format(Date(viewport.dates[index]))
     val palette = statisticsChartColors(MaterialTheme.colorScheme.surface)
     val integers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val unavailable = ReportMetric.entries.filterNot { it in model.metrics }
     var savedHighlight by rememberSaveable(period, model.metrics) { mutableStateOf<ReportMetric?>(null) }
     // A lazy item can be restored after a refresh removed its highlighted series.
     val highlighted = savedHighlight?.takeIf { it in model.metrics }
-    fun select(position: Int) {
-        onDateSelected(model.buckets[position].date)
-    }
 
     MetricChartLayout(
         modifier = modifier,
@@ -126,16 +123,19 @@ internal fun MetricChart(
                 zone = zone,
                 monthly = monthly,
                 selected = index,
+                dateLabel = dateLabel,
                 highlighted = highlighted,
-                onSelect = ::select,
+                viewport = viewport,
+                buckets = buckets,
             )
+            ChartZoomControls(viewport = viewport, prefix = "metric", zone = period.reportingTimeZone, cursor = index)
         },
     ) { fitsTwoColumns ->
         Column(modifier = Modifier.fillMaxWidth().testTag("metric-legend")) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     modifier = Modifier.size(48.dp).testTag("metric-prev"),
-                    onClick = { select(index - 1) },
+                    onClick = { viewport.select(index - 1) },
                     enabled = index > 0,
                 ) {
                     Icon(
@@ -144,7 +144,7 @@ internal fun MetricChart(
                     )
                 }
                 Text(
-                    text = date.format(Date(selected.date)),
+                    text = dateLabel,
                     modifier = Modifier.weight(1f).testTag("metric-date")
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     textAlign = TextAlign.Center,
@@ -152,14 +152,21 @@ internal fun MetricChart(
                 )
                 IconButton(
                     modifier = Modifier.size(48.dp).testTag("metric-next"),
-                    onClick = { select(index + 1) },
-                    enabled = index < model.buckets.lastIndex,
+                    onClick = { viewport.select(index + 1) },
+                    enabled = index < buckets.lastIndex,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                         contentDescription = stringResource(if (monthly) R.string.metric_next_month else R.string.metric_next_day),
                     )
                 }
+            }
+            if (selected == null) {
+                Text(
+                    text = stringResource(if (monthly) R.string.chart_incomplete_month else R.string.chart_incomplete_day),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             val twoColumns = fitsTwoColumns && unavailable.isEmpty()
             // Put the two monetary readings together and the two traffic counts together.
@@ -171,8 +178,8 @@ internal fun MetricChart(
                 maxItemsInEachRow = if (twoColumns) 2 else 1,
             ) {
                 for (metric in order) {
-                    val value = selected.reading(metric, currency, integers)
-                    val change = selected.changes[metric]?.let { signedPercent(it) }
+                    val value = selected?.reading(metric, currency, integers)
+                    val change = selected?.changes?.get(metric)?.let { signedPercent(it) }
                         ?: stringResource(R.string.metric_before_reference)
                     MetricReading(
                         modifier = Modifier.weight(1f),
@@ -187,12 +194,12 @@ internal fun MetricChart(
                 }
             }
         }
-        if (unavailable.isNotEmpty()) {
+        if (unavailable.isNotEmpty() && selected != null) {
             MetricAvailability(
                 unavailable = unavailable,
                 model = model,
                 selected = selected,
-                selectedDate = date.format(Date(selected.date)),
+                selectedDate = dateLabel,
                 currency = currency,
                 integers = integers,
             )
@@ -360,8 +367,10 @@ private fun MetricPlot(
     zone: String,
     monthly: Boolean,
     selected: Int,
+    dateLabel: String,
     highlighted: ReportMetric?,
-    onSelect: (Int) -> Unit,
+    viewport: ChartViewportState,
+    buckets: List<MetricBucket?>,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = statisticsChartColors(colors.surface)
@@ -386,17 +395,11 @@ private fun MetricPlot(
             measurer.measure(text = format.format(tick / 100), style = style)
         }
     }
-    val dates = remember(model.buckets, zone, monthly, style, locale, measurer) {
-        val pattern = if (monthly) "LLL" else DateFormat.getBestDateTimePattern(locale, "MMMd")
-        val format = SimpleDateFormat(pattern, locale).apply { timeZone = adMobReportTimeZone(zone) }
-        model.buckets.map { measurer.measure(text = format.format(Date(it.date)), style = style) }
-    }
-    val textHeight = maxOf(labels.maxOf { it.size.height }, dates.maxOf { it.size.height }).toFloat()
+    val axis = rememberChartDates(viewport = viewport, zone = zone, monthly = monthly, style = style)
+    val textHeight = maxOf(labels.maxOf { it.size.height }, axis.height).toFloat()
     val density = LocalDensity.current
     val axisWidth = with(density) { labels.maxOf { it.size.width }.toDp() + 6.dp }
     val height = with(density) { maxOf(148.dp, (textHeight * (labels.size + 2)).toDp()) }
-    val count = model.buckets.size
-    val selectCurrent by rememberUpdatedState(onSelect)
     val description = stringResource(if (monthly) R.string.metric_plot_monthly else R.string.metric_plot_daily)
     var focused by remember { mutableStateOf(false) }
     fun y(value: Double, height: Float): Float {
@@ -416,28 +419,14 @@ private fun MetricPlot(
                 .semantics {
                     role = Role.Image
                     contentDescription = description
-                }
-                .pointerInput(count, rtl) {
-                    detectTapGestures { point ->
-                        val slot = (point.x / size.width * count).toInt().coerceIn(0, count - 1)
-                        selectCurrent(chartSlot(slot, count, rtl))
-                    }
+                    stateDescription = dateLabel
                 }
                 .onFocusChanged { focused = it.isFocused }
-                .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                    val step = when (event.key) {
-                        Key.DirectionLeft -> if (rtl) 1 else -1
-                        Key.DirectionRight -> if (rtl) -1 else 1
-                        else -> return@onKeyEvent false
-                    }
-                    onSelect((selected + step).coerceIn(0, count - 1))
-                    true
-                }
-                .focusable(),
+                .chartInteractions(viewport, rtl, cursor = selected)
+                .clipToBounds(),
         ) {
-            val step = size.width / count
-            fun x(slot: Int): Float = (chartSlot(slot, count, rtl) + 0.5f) * step
+            val step = size.width / viewport.span
+            fun x(slot: Int): Float = viewport.xFraction(slot, rtl) * size.width
             for (tick in model.ticks) {
                 val lineY = y(tick, size.height)
                 drawLine(
@@ -457,8 +446,8 @@ private fun MetricPlot(
                 val color = palette[metric.ordinal].copy(alpha = opacity[metric.ordinal].value)
                 val path = Path()
                 var connected = false
-                for ((slot, bucket) in model.buckets.withIndex()) {
-                    val value = bucket.changes[metric]
+                for (slot in viewport.visible) {
+                    val value = buckets[slot]?.changes?.get(metric)
                     if (value == null) {
                         connected = false
                         continue
@@ -469,35 +458,20 @@ private fun MetricPlot(
                 }
                 val width = if (metric == highlighted) 3.dp else 2.dp
                 drawPath(path, color, style = Stroke(width = width.toPx(), pathEffect = dashPattern(metric)))
-                for ((slot, bucket) in model.buckets.withIndex()) {
-                    val value = bucket.changes[metric] ?: continue
+                for (slot in viewport.visible) {
+                    val value = buckets[slot]?.changes?.get(metric) ?: continue
                     val radius = when {
                         slot == selected -> 5.dp.toPx()
                         step > 10.dp.toPx() -> 3.dp.toPx()
-                        model.buckets.getOrNull(slot - 1)?.changes?.get(metric) == null ||
-                            model.buckets.getOrNull(slot + 1)?.changes?.get(metric) == null -> 1.5.dp.toPx()
+                        slot == viewport.visible.first || slot == viewport.visible.last -> 1.5.dp.toPx()
+                        buckets.getOrNull(slot - 1)?.changes?.get(metric) == null ||
+                            buckets.getOrNull(slot + 1)?.changes?.get(metric) == null -> 1.5.dp.toPx()
                         else -> continue
                     }
                     marker(metric, color, Offset(x(slot), y(value, size.height)), radius)
                 }
             }
-            // Use a regular interval, checking the actual widths at both edges and between labels.
-            fun start(slot: Int): Float {
-                val width = dates[slot].size.width
-                return (x(slot) - width / 2f).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-            }
-            val gap = 3.dp.toPx()
-            val interval = (1..count).first { stride ->
-                (stride until count step stride).all { slot ->
-                    val left = if (rtl) slot else slot - stride
-                    val right = if (rtl) slot - stride else slot
-                    start(left) + dates[left].size.width + gap <= start(right)
-                }
-            }
-            val first = if (interval == count) selected else 0
-            for (slot in first until count step interval) {
-                drawText(dates[slot], topLeft = Offset(start(slot), size.height - textHeight))
-            }
+            axis.draw(this, viewport, rtl)
             if (focused) drawRect(color = colors.primary, style = Stroke(2.dp.toPx()))
         }
     }

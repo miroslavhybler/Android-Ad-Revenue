@@ -1,0 +1,25 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingLeft="10dp"
+    android:paddingRight="10dp">
+    <!-- The launcher inflates platform RemoteViews and cannot resolve AppCompat drawables. -->
+    <TextView
+        style="@style/WidgetText"
+        android:drawableEnd="@drawable/widget_refresh"
+        android:gravity="center_vertical"
+        android:text="@string/widget_preview_day"
+        tools:ignore="UseCompatTextViewDrawableXml" />
+    <TextView
+        style="@style/WidgetText.Amount"
+        android:text="@string/widget_preview_earnings"
+        android:textSize="24sp" />
+    <TextView
+        style="@style/WidgetText"
+        android:text="@string/widget_preview_checked" />
+</LinearLayout>

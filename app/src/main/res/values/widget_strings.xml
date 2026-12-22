@@ -1,0 +1,31 @@
+<resources>
+    <string name="widget_name">Ad Revenue</string>
+    <string name="widget_description">Check estimated AdMob earnings for the publisher’s current day. Resize to see more metrics.</string>
+    <string name="widget_sign_in">Sign in</string>
+    <string name="widget_choose">Choose publisher</string>
+    <string name="widget_choose_short">Choose</string>
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_sign_in_hint">Sign in to see your AdMob earnings.</string>
+    <string name="widget_choose_hint">Select the account to show here.</string>
+    <string name="widget_reconnect_hint">Access expired. Sign in again.</string>
+    <string name="widget_expired">Expired</string>
+    <string name="widget_retry">Retry</string>
+    <string name="widget_unavailable_hint">Open the app to try again.</string>
+    <string name="widget_stale">Stale</string>
+    <string name="widget_stale_time">Stale · %1$s</string>
+    <string name="widget_delayed">Delayed</string>
+    <string name="widget_checking">Checking…</string>
+    <string name="widget_checked">Checked %1$s</string>
+    <string name="widget_delayed_time">Delayed · %1$s</string>
+    <string name="widget_day_and_status">%1$s · %2$s</string>
+    <string name="widget_summary">%1$s. %2$s. %3$s. %4$s</string>
+    <string name="widget_estimate_day">Estimated earnings · %1$s</string>
+    <string name="widget_requests">Requests</string>
+    <string name="widget_missing">—</string>
+    <string name="widget_ctr">CTR</string>
+    <string name="widget_under">&lt;%1$s</string>
+    <string name="widget_negative_under_cent">−&lt;%1$s</string>
+    <string name="widget_preview_day" translatable="false">Jun 12</string>
+    <string name="widget_preview_checked" translatable="false">Checked 14:25</string>
+    <string name="widget_preview_earnings" translatable="false">$24.80</string>
+</resources>

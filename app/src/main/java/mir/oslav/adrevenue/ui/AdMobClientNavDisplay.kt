@@ -15,11 +15,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
@@ -66,7 +66,6 @@ import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.search.DocumentationSearchResult
-import mir.oslav.adrevenue.ui.account.AccountPane
 import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
@@ -75,11 +74,14 @@ import mir.oslav.adrevenue.ui.gallery.GalleryExampleScreen
 import mir.oslav.adrevenue.ui.gallery.GalleryFormat
 import mir.oslav.adrevenue.ui.gallery.GalleryPane
 import mir.oslav.adrevenue.ui.home.HomePane
+import mir.oslav.adrevenue.ui.home.HomePeriod
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
 import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
 import mir.oslav.adrevenue.ui.search.SearchPane
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
+import mir.oslav.adrevenue.ui.settings.SettingsPane
+import mir.oslav.adrevenue.ui.settings.SettingsViewModel
 import mir.oslav.adrevenue.ui.stats.StatisticsEntry
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
 import mir.oslav.adrevenue.ui.stats.StatisticsTimeRange
@@ -91,6 +93,7 @@ fun MainScreen(
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
     statsViewModel: StatsViewModel,
+    settingsViewModel: SettingsViewModel,
     onSignOut: () -> Unit,
     onReauthorize: (String) -> Unit,
     onSignInClick: () -> Unit,
@@ -129,6 +132,18 @@ fun MainScreen(
     val currentDestination = backStack.lastOrNull() as? Destination
     val inAuthFlow = backStack.firstOrNull() == Destination.Auth
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
+    val openToday = homeViewModel.openTodayFromWidget.collectAsStateWithLifecycle().value
+    LaunchedEffect(openToday, authState.value.isRestoring, authState.value.shouldShowAuth, homeState.value.shouldShowHome) {
+        if (!openToday || authState.value.isRestoring) return@LaunchedEffect
+        if (authState.value.shouldShowAuth) {
+            backStack.replaceWith(Destination.Auth)
+        } else if (homeState.value.shouldShowHome) {
+            homeViewModel.selectPeriod(HomePeriod.Today)
+            homeList.requestScrollToItem(0)
+            backStack.replaceWith(Destination.Home)
+        } else return@LaunchedEffect
+        homeViewModel.onTodayOpened()
+    }
     val publisher = homeState.value.selectedAccountName
     val statisticsState = key(publisher) { rememberSaveableStateHolder() }
     LaunchedEffect(currentDestination, publisher) {
@@ -148,6 +163,7 @@ fun MainScreen(
             authViewModel = authViewModel,
             homeViewModel = homeViewModel,
             statsViewModel = statsViewModel,
+            settingsViewModel = settingsViewModel,
             onNavigate = backStack::navigate,
             onBack = backStack::navigateBack,
             onSignOut = onSignOut,
@@ -225,7 +241,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Home,
         Destination.Statistics,
         Destination.Search,
-        Destination.Account -> replaceWith(destination = destination)
+        Destination.Settings -> replaceWith(destination = destination)
 
         Destination.Gallery -> {
             if (lastOrNull() == Destination.Auth) add(element = destination)
@@ -285,9 +301,9 @@ private val mainNavigationItems = listOf(
         icon = Icons.Outlined.Search,
     ),
     MainNavigationItem(
-        destination = Destination.Account,
-        labelResource = R.string.navigation_account,
-        icon = Icons.Outlined.AccountCircle,
+        destination = Destination.Settings,
+        labelResource = R.string.navigation_settings,
+        icon = Icons.Outlined.Settings,
     ),
 )
 
@@ -303,6 +319,7 @@ private fun AdMobClientNavDisplay(
     authViewModel: AuthViewModel,
     homeViewModel: HomeViewModel,
     statsViewModel: StatsViewModel,
+    settingsViewModel: SettingsViewModel,
     onNavigate: (Destination) -> Unit,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
@@ -516,10 +533,12 @@ private fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.Account>(
-                metadata = mainPane,
-            ) {
-                AccountPane(onSignOut = onSignOut, onReconnect = { onRefreshClick(true) })
+            entry<Destination.Settings>(metadata = tabTransition) {
+                SettingsPane(
+                    viewModel = settingsViewModel,
+                    onSignOut = onSignOut,
+                    onReconnect = { onRefreshClick(true) },
+                )
             }
 
             entry<Destination.SettingsAndAbout>(
@@ -644,7 +663,7 @@ sealed interface Destination : NavKey {
 
     @Keep
     @Serializable
-    data object Account : Destination
+    data object Settings : Destination
 
     @Keep
     @Serializable

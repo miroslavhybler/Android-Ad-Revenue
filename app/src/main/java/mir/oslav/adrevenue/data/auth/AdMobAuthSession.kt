@@ -59,11 +59,7 @@ class AdMobAuthSession @Inject constructor(authClient: AdMobAuthClient) {
     }
 
     fun rejectIfUnauthorized(token: String, failure: Throwable): Boolean {
-        if (failure !is AdMobApiException || token != accessToken.value) return false
-        // A generic 403 may indicate a quota or publisher permission issue, not an expired grant.
-        if (failure.responseCode != 401 &&
-            !(failure.responseCode == 403 && failure.responseBody.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT"))
-        ) return false
+        if (token != accessToken.value || !failure.isAdMobAuthorizationFailure()) return false
         rejectedToken = token
         _reconnectRequired.value = true
         _accessToken.value = null
@@ -85,3 +81,8 @@ class AdMobAuthSession @Inject constructor(authClient: AdMobAuthClient) {
         finish()
     }
 }
+
+// Other 403s can indicate quota or publisher permission issues.
+internal fun Throwable.isAdMobAuthorizationFailure(): Boolean =
+    this is AdMobApiException && (responseCode == 401 ||
+        (responseCode == 403 && responseBody.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT")))

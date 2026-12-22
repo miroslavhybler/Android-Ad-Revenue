@@ -1,15 +1,23 @@
 package mir.oslav.adrevenue.ui
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -18,9 +26,15 @@ import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
+import mir.oslav.adrevenue.data.settings.AppMode
+import mir.oslav.adrevenue.data.settings.AppSettings
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
+import mir.oslav.adrevenue.ui.settings.SettingsViewModel
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
+import mir.oslav.adrevenue.widget.OpenToday
+
+internal val LocalAppSettings = compositionLocalOf { AppSettings() }
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -33,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private val authViewModel: AuthViewModel by viewModels()
     private val homeViewModel: HomeViewModel by viewModels()
     private val statsViewModel: StatsViewModel by viewModels()
+    private val settingsViewModel: SettingsViewModel by viewModels()
 
     private var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
     private var consent: AdMobAuthSession.Resolution? = null
@@ -65,25 +80,50 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OpenToday) homeViewModel.requestTodayFromWidget()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.action == OpenToday) {
+            homeViewModel.requestTodayFromWidget()
+        }
         authSession.resolution?.let { registerConsent(it) }
         enableEdgeToEdge()
         setContent {
-            AdRevenueTheme {
-                MainScreen(
-                    authViewModel = authViewModel,
-                    homeViewModel = homeViewModel,
-                    statsViewModel = statsViewModel,
-                    onSignOut = ::signOut,
-                    onReauthorize = { id ->
-                        lifecycleScope.launch { requestAdMobAuthorization(AuthorizationTarget.SignIn, id) }
-                    },
-                    onSignInClick = ::startSignIn,
-                    onUseAnotherGoogleAccountClick = ::useAnotherGoogleAccount,
-                    onRefreshClick = ::requestRefreshAuthorization,
-                    onStatisticsAuthorizationRequested = ::requestStatisticsAuthorization,
+            val preferences by settingsViewModel.settings.collectAsStateWithLifecycle()
+            val settings = preferences ?: return@setContent
+            val dark = when (settings.appMode) {
+                AppMode.System -> isSystemInDarkTheme()
+                AppMode.Light -> false
+                AppMode.Dark -> true
+            }
+            LaunchedEffect(dark) {
+                // A manual theme can differ from the device's system bar icon colors.
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.BLACK) { dark },
                 )
+            }
+            CompositionLocalProvider(LocalAppSettings provides settings) {
+                AdRevenueTheme(darkTheme = dark, dynamicColor = settings.dynamicColors) {
+                    MainScreen(
+                        authViewModel = authViewModel,
+                        homeViewModel = homeViewModel,
+                        statsViewModel = statsViewModel,
+                        settingsViewModel = settingsViewModel,
+                        onSignOut = ::signOut,
+                        onReauthorize = { id ->
+                            lifecycleScope.launch { requestAdMobAuthorization(AuthorizationTarget.SignIn, id) }
+                        },
+                        onSignInClick = ::startSignIn,
+                        onUseAnotherGoogleAccountClick = ::useAnotherGoogleAccount,
+                        onRefreshClick = ::requestRefreshAuthorization,
+                        onStatisticsAuthorizationRequested = ::requestStatisticsAuthorization,
+                    )
+                }
             }
         }
     }

@@ -1,15 +1,52 @@
 package mir.oslav.adrevenue.data
 
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.MockAuthClient
 import mir.oslav.adrevenue.data.network.AdMobApiException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuthSessionTest {
-    private val session = AdMobAuthSession(MockAuthClient(MockScenario()))
+    private val scenario = MockScenario()
+    private val client = MockAuthClient(scenario)
+    private val session = AdMobAuthSession(client)
+
+    @Test
+    fun silentRenewalLeavesForegroundConsentAndTokenAlone() = runBlocking {
+        val account = requireNotNull(scenario.signedInUser).id
+        val original = session.accessToken.value
+        val pending = session.awaitResolution(requireNotNull(session.begin()), "Refresh")
+        val first = requireNotNull(client.silentAccessToken(account))
+        val renewed = requireNotNull(client.silentAccessToken(account, rejectedToken = first))
+
+        assertNotEquals(first, renewed)
+        assertEquals(0, scenario.authorizationAttempts)
+        assertEquals(original, client.initialAccessToken)
+        assertEquals(original, session.accessToken.value)
+        assertTrue(session.acceptsResolution(pending))
+    }
+
+    @Test
+    fun silentAuthorizationRequiresTheSavedUserAndDistinguishesTransientFailures() = runBlocking {
+        val account = requireNotNull(scenario.signedInUser).id
+        assertNull(client.silentAccessToken(""))
+        assertNull(client.silentAccessToken("other@example.com"))
+        scenario.cancelAuthorization = true
+        assertNull(client.silentAccessToken(account))
+        scenario.cancelAuthorization = false
+        scenario.failAuthorization = true
+        val failure = runCatching { client.silentAccessToken(account) }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        scenario.failAuthorization = false
+        client.signOut()
+        assertNull(client.silentAccessToken(account))
+    }
 
     @Test
     fun consentBelongsToExactlyOneAttemptEvenForTheSameTarget() {
