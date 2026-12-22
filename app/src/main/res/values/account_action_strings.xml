@@ -1,0 +1,17 @@
+<resources>
+    <string name="account_sign_out_title">Sign out of Ad Revenue?</string>
+    <string name="account_sign_out_effect">Signing out removes saved account details, reports and revenue targets from this app on this device. Your AdMob data stays unchanged.</string>
+    <string name="account_cancel">Cancel</string>
+    <string name="account_reconnect">Reconnect</string>
+    <string name="account_reconnect_explanation">Reconnect to AdMob to refresh your reports.</string>
+    <string name="account_reconnecting">Connecting to AdMob…</string>
+    <string name="account_reconnect_offline">You’re offline. Go online to reconnect to AdMob.</string>
+    <string name="account_switch_publisher">Switch publisher</string>
+    <string name="account_switch_offline">Go online to switch publishers.</string>
+    <string name="account_switch_reconnect">Reconnect above to switch publishers.</string>
+    <string name="account_switch_failed">Couldn’t switch publishers. Select a publisher to try again.</string>
+    <string name="account_clear_failed">Signed out, but saved reports could not be removed. Clear this app’s storage in Android settings before reopening it.</string>
+    <string name="account_signing_out">Signing out…</string>
+    <string name="account_retry_clear">Retry removal</string>
+    <string name="account_reconnect_failed">Couldn’t reconnect to AdMob. Try again.</string>
+</resources>

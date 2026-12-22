@@ -9,6 +9,8 @@ plugins {
 }
 
 val admobWebClientId = readLocalProperty(name = "ADMOB_WEB_CLIENT_ID").escapedBuildConfigString()
+val developerKnowledgeApiKey = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_API_KEY").escapedBuildConfigString()
+val developerKnowledgeAndroidCert = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_ANDROID_CERT").escapedBuildConfigString()
 
 fun readLocalProperty(name: String): String {
     val localPropertiesFile = rootProject.file("local.properties")
@@ -40,6 +42,8 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DEVELOPER_KNOWLEDGE_API_KEY", "\"$developerKnowledgeApiKey\"")
+        buildConfigField("String", "DEVELOPER_KNOWLEDGE_ANDROID_CERT", "\"$developerKnowledgeAndroidCert\"")
     }
 
     buildTypes {
@@ -70,6 +74,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     buildFeatures {
         buildConfig = true
         compose = true
@@ -84,6 +90,7 @@ dependencies {
     implementation(libs.jet.utils)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
@@ -102,6 +109,7 @@ dependencies {
     implementation(libs.androidx.material3.adaptive.navigation.suite)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
     implementation(libs.hilt.android)
@@ -117,6 +125,11 @@ dependencies {
     "realImplementation"(libs.kotlinx.coroutines.play.services)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    "testMockImplementation"(libs.robolectric)
+    "testMockImplementation"(libs.androidx.work.testing)
+    "testMockImplementation"(platform(libs.androidx.compose.bom))
+    "testMockImplementation"(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

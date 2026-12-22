@@ -1,5 +1,7 @@
 package mir.oslav.adrevenue.ui.stats
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Calendar
 import mir.oslav.adrevenue.core.adMobReportTimeZone
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
@@ -20,77 +22,57 @@ internal fun projectRevenueTarget(
     if (target.amountMicros <= 0L || target.rangeDays <= 0 || barCount <= 0) return null
 
     val dailyTargetMicros = target.amountMicros.toDouble() / target.rangeDays
-    val fullRangeDays = fullStatisticsRangeDays(
-        timeRange = timeRange,
-        period = period,
-    )
     val displayedDays = statisticsPeriodDays(period = period)
+    val fullPeriod = expandStatisticsPeriodForChart(timeRange = timeRange, period = period)
+    val fullRangeDays = if (fullPeriod == period) displayedDays else statisticsPeriodDays(fullPeriod)
+    val fullTargetMicros = dailyTargetMicros * fullRangeDays
 
     return StatisticsTargetProjection(
         configuredAmountMicros = target.amountMicros,
         configuredRangeDays = target.rangeDays,
-        selectedRangeAmountMicros = dailyTargetMicros * fullRangeDays,
-        chartLineAmountMicros = dailyTargetMicros * displayedDays / barCount,
+        selectedRangeAmountMicros = fullTargetMicros,
+        // A year chart uses monthly bars. A month still in progress must not lower every month's goal.
+        chartLineAmountMicros = if (timeRange == StatisticsTimeRange.Year) fullTargetMicros / 12
+            else dailyTargetMicros * displayedDays / barCount,
     )
 }
 
-private fun fullStatisticsRangeDays(
-    timeRange: StatisticsTimeRange,
+/** Compare completed dates only. Round once, after prorating the entire period. */
+internal fun CachedRevenueTarget.differenceMicros(
+    trend: RevenueTrend,
     period: StatisticsPeriod,
-): Int {
-    val start = targetCalendar(
-        epochMillis = period.startDateEpochMillis,
-        reportingTimeZone = period.reportingTimeZone,
-    )
-    val endExclusive = start.copyTargetCalendar().apply {
-        when (timeRange) {
-            StatisticsTimeRange.Today -> add(Calendar.DAY_OF_MONTH, 1)
-            StatisticsTimeRange.Week -> add(Calendar.DAY_OF_MONTH, DAYS_PER_TARGET_WEEK)
-            StatisticsTimeRange.Month -> add(Calendar.MONTH, 1)
-            StatisticsTimeRange.Quarter -> add(Calendar.MONTH, MONTHS_PER_TARGET_QUARTER)
-            StatisticsTimeRange.Year -> add(Calendar.YEAR, 1)
-        }
+    range: StatisticsTimeRange,
+    refreshedAt: Long,
+    now: Long,
+): Long? {
+    val total = trend.totalMicros ?: return null
+    if (trend.partial || amountMicros <= 0 || rangeDays <= 0 ||
+        expandStatisticsPeriodForChart(range, period) != period
+    ) return null
+    val current = calculateStatisticsPeriod(StatisticsTimeRange.Today, 0, minOf(now, refreshedAt), period.reportingTimeZone)
+    if (period.endDateEpochMillis >= current.startDateEpochMillis) return null
+    val goal = BigDecimal.valueOf(amountMicros)
+        .multiply(BigDecimal.valueOf(statisticsPeriodDays(period).toLong()))
+        .divide(BigDecimal.valueOf(rangeDays.toLong()), 0, RoundingMode.HALF_UP)
+    return try {
+        BigDecimal.valueOf(total).subtract(goal).longValueExact()
+    } catch (_: ArithmeticException) {
+        null
     }
-    return countCalendarDays(start = start, endExclusive = endExclusive)
 }
 
 private fun statisticsPeriodDays(period: StatisticsPeriod): Int {
-    val start = targetCalendar(
-        epochMillis = period.startDateEpochMillis,
-        reportingTimeZone = period.reportingTimeZone,
-    )
-    val endExclusive = targetCalendar(
-        epochMillis = period.endDateEpochMillis,
-        reportingTimeZone = period.reportingTimeZone,
-    ).apply {
-        add(Calendar.DAY_OF_MONTH, 1)
-    }
-    return countCalendarDays(start = start, endExclusive = endExclusive)
-}
-
-private fun countCalendarDays(start: Calendar, endExclusive: Calendar): Int {
-    val cursor = start.copyTargetCalendar()
+    val zone = adMobReportTimeZone(timeZoneId = period.reportingTimeZone)
+    val cursor = publisherNoon(epochMillis = period.startDateEpochMillis, timeZone = zone)
+    val end = publisherNoon(epochMillis = period.endDateEpochMillis, timeZone = zone)
     var dayCount = 0
-    while (cursor.before(endExclusive)) {
+    while (!cursor.after(end)) {
         dayCount += 1
         cursor.add(Calendar.DAY_OF_MONTH, 1)
     }
     return dayCount
 }
 
-private fun targetCalendar(epochMillis: Long, reportingTimeZone: String): Calendar =
-    Calendar.getInstance(adMobReportTimeZone(timeZoneId = reportingTimeZone)).apply {
-        timeInMillis = epochMillis
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-
-private fun Calendar.copyTargetCalendar(): Calendar = clone() as Calendar
-
 internal const val DEFAULT_REVENUE_TARGET_RANGE_DAYS = 30
 internal const val MIN_REVENUE_TARGET_RANGE_DAYS = 1
 internal const val MAX_REVENUE_TARGET_RANGE_DAYS = 3_650
-private const val DAYS_PER_TARGET_WEEK = 7
-private const val MONTHS_PER_TARGET_QUARTER = 3

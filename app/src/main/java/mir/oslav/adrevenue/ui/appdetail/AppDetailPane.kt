@@ -1,22 +1,25 @@
 package mir.oslav.adrevenue.ui.appdetail
 
 import androidx.compose.runtime.Composable
+import mir.oslav.adrevenue.ui.stats.StatisticsEntry
 import mir.oslav.adrevenue.ui.stats.StatsPane
 import mir.oslav.adrevenue.ui.stats.StatsViewModel
 
 /** App revenue explorer sharing period controls and charts with account statistics. */
 @Composable
 fun AppDetailPane(
-    appId: String,
     appName: String,
     onBack: () -> Unit,
-    onAuthorizationRequested: () -> Unit,
+    onMonthSelected: (Long) -> Unit,
+    entry: StatisticsEntry,
+    onAuthorizationRequested: (interactive: Boolean) -> Unit,
     viewModel: StatsViewModel,
 ) {
     StatsPane(
-        appId = appId,
         appTitle = appName,
+        entry = entry,
         onBack = onBack,
+        onMonthSelected = onMonthSelected,
         onAuthorizationRequested = onAuthorizationRequested,
         viewModel = viewModel,
     )

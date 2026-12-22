@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_browse">Browse AdMob guides</string>
+    <string name="search_title">AdMob guides</string>
+    <string name="search_back">Back to sign-in</string>
+    <string name="search_hint">Search guides and docs</string>
+    <string name="search_offline_hint">Search guides</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_remove_history">Remove %1$s from recently viewed</string>
+    <string name="search_recent">Recently viewed</string>
+    <string name="search_quick_guides">Quick guides</string>
+    <string name="search_more_guides">More guides</string>
+    <string name="search_google_results">Google documentation</string>
+    <plurals name="search_minimum">
+        <item quantity="one">Enter at least %1$d character to search.</item>
+        <item quantity="other">Enter at least %1$d characters to search.</item>
+    </plurals>
+    <plurals name="search_maximum">
+        <item quantity="one">Shorten your search to %1$d character.</item>
+        <item quantity="other">Shorten your search to %1$d characters or fewer.</item>
+    </plurals>
+    <string name="search_loading">Searching Google documentation…</string>
+    <string name="search_not_configured">Searching built-in guides only. Live search is unavailable.</string>
+    <string name="search_offline">You’re offline. Check your connection to search Google documentation.</string>
+    <string name="search_timeout">Google documentation took too long to respond.</string>
+    <string name="search_busy">Too many searches. Wait a moment and try again.</string>
+    <string name="search_access_denied">This app can’t access live documentation. You can still search the built-in guides.</string>
+    <string name="search_rejected">Google couldn’t accept this search. Try another term or browse the built-in guides.</string>
+    <string name="search_unavailable">Google documentation is temporarily unavailable.</string>
+    <string name="search_invalid">We couldn’t read the results from Google.</string>
+    <string name="search_retry">Retry</string>
+    <string name="search_empty">No matches found</string>
+    <string name="search_empty_guides">No matching guides</string>
+    <string name="search_suggest">Try a shorter term like “eCPM” or “mediation”.</string>
+    <string name="search_clear_and_browse">Browse all guides</string>
+</resources>

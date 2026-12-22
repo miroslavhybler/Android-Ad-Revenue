@@ -67,12 +67,13 @@ class AuthViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val restoreFailure = runCatching {
-                repository.restore()
+                repository.ensureRestored()
             }.exceptionOrNull()
             val snapshot = repository.snapshot.value
 
+            val draft = selectedAccountName.value?.takeIf { name -> snapshot.accounts.any { it.name == name } }
             setSelectedAccountName(
-                snapshot.selectedAccountName ?: snapshot.accounts.singleOrNull()?.name,
+                snapshot.selectedAccountName ?: draft ?: snapshot.accounts.singleOrNull()?.name,
             )
 
             operationState.update {
@@ -107,6 +108,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun signInCanceled() {
+        if (returnToAccountSelection()) return
         operationState.update {
             it.copy(
                 operation = AuthOperation.Idle,
@@ -129,6 +131,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun authorizationFailed(throwable: Throwable) {
+        if (returnToAccountSelection()) return
         operationState.update {
             it.copy(
                 operation = AuthOperation.Idle,
@@ -139,8 +142,19 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    private fun returnToAccountSelection(): Boolean {
+        val pending = operationState.value
+        if (pending.stepOverride != AuthStep.AccountSelection || pending.pendingSignedInUser == null) return false
+        val message = if (pending.operation == AuthOperation.OpeningDashboard) {
+            UiMessageKind.AccountSelectionNeedsAuthorization
+        } else UiMessageKind.LoadAccountsFailed
+        operationState.value = pending.copy(operation = AuthOperation.Idle, message = UiMessage(message))
+        return true
+    }
+
     fun accessTokenAvailable(token: String) {
-        val signedInUser = operationState.value.pendingSignedInUser
+        val pending = operationState.value
+        val signedInUser = pending.pendingSignedInUser
         if (signedInUser == null) {
             authorizationFailed(
                 IllegalStateException("AdMob authorization finished without a signed-in user."),
@@ -149,6 +163,11 @@ class AuthViewModel @Inject constructor(
         }
 
         authSession.setAccessToken(token)
+        val accountName = selectedAccountName.value
+        if (pending.operation == AuthOperation.OpeningDashboard && accountName != null) {
+            openDashboard(accountName = accountName, token = token)
+            return
+        }
         loadAccounts(
             signedInUser = signedInUser,
             accessToken = token,
@@ -171,16 +190,32 @@ class AuthViewModel @Inject constructor(
         setSelectedAccountName(accountName)
     }
 
-    fun continueToDashboard() {
-        val accountName = selectedAccountName.value ?: return
-        val token = authSession.accessToken.value
-        if (token.isNullOrBlank()) {
-            operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization))
-            }
-            return
+    // Only Continue and Retry can request authorization during publisher selection.
+    // Keep the initiating operation so a successful grant resumes the same action.
+    private fun prepareAuthorization(operation: AuthOperation): String? {
+        val user = uiState.value.signedInUser ?: return null
+        if (authSession.authorizing.value) return null
+        operationState.update {
+            it.copy(
+                operation = operation,
+                pendingSignedInUser = user,
+                stepOverride = AuthStep.AccountSelection,
+                message = null,
+            )
         }
+        return user.id
+    }
 
+    fun continueToDashboard(): String? {
+        if (operationState.value.operation != AuthOperation.Idle) return null
+        val accountName = selectedAccountName.value ?: return null
+        val token = authSession.accessToken.value
+        if (token.isNullOrBlank()) return prepareAuthorization(AuthOperation.OpeningDashboard)
+        openDashboard(accountName = accountName, token = token)
+        return null
+    }
+
+    private fun openDashboard(accountName: String, token: String) {
         viewModelScope.launch {
             operationState.update {
                 it.copy(
@@ -205,30 +240,23 @@ class AuthViewModel @Inject constructor(
                 }
                 _navigationEvents.tryEmit(AuthNavigationEvent.Home)
             }.onFailure { throwable ->
+                val message = if (authSession.rejectIfUnauthorized(token, throwable)) {
+                    UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization)
+                } else UiMessage.fromThrowable(throwable, UiMessageKind.RefreshFailed)
                 operationState.update {
-                    it.copy(
-                        operation = AuthOperation.Idle,
-                        message = UiMessage.fromThrowable(throwable, UiMessageKind.RefreshFailed),
-                    )
+                    it.copy(operation = AuthOperation.Idle, message = message)
                 }
             }
         }
     }
 
-    fun retryAccountLoading() {
-        val signedInUser = uiState.value.signedInUser ?: return
+    fun retryAccountLoading(): String? {
+        if (operationState.value.operation != AuthOperation.Idle) return null
+        val user = uiState.value.signedInUser ?: return null
         val token = authSession.accessToken.value
-        if (token.isNullOrBlank()) {
-            operationState.update {
-                it.copy(message = UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization))
-            }
-            return
-        }
-
-        loadAccounts(
-            signedInUser = signedInUser,
-            accessToken = token,
-        )
+        if (token.isNullOrBlank()) return prepareAuthorization(AuthOperation.LoadingAccounts)
+        loadAccounts(signedInUser = user, accessToken = token)
+        return null
     }
 
     suspend fun resetForAnotherGoogleAccount() {
@@ -276,14 +304,11 @@ class AuthViewModel @Inject constructor(
                     )
                 }
             }.onFailure { throwable ->
+                val message = if (authSession.rejectIfUnauthorized(accessToken, throwable)) {
+                    UiMessage(UiMessageKind.LoadAccountsFailed)
+                } else UiMessage.fromThrowable(throwable, UiMessageKind.LoadAccountsFailed)
                 operationState.update {
-                    it.copy(
-                        operation = AuthOperation.Idle,
-                        message = UiMessage.fromThrowable(
-                            throwable = throwable,
-                            fallbackKind = UiMessageKind.LoadAccountsFailed,
-                        ),
-                    )
+                    it.copy(operation = AuthOperation.Idle, message = message)
                 }
             }
         }

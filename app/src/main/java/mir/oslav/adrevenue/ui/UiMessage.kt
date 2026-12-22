@@ -1,6 +1,14 @@
 package mir.oslav.adrevenue.ui
 
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
+import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
+
+// A cached pair owns the outcome of its latest refresh across screens and recreation.
+internal fun UiMessage?.forReport(report: CachedStatisticsReport?): UiMessage? = when {
+    report == null || (this != null && kind != UiMessageKind.RefreshFailed) -> this
+    report.refreshFailed -> UiMessage(UiMessageKind.RefreshFailed)
+    else -> null
+}
 
 data class UiMessage(
     val kind: UiMessageKind,

@@ -10,7 +10,14 @@ interface AdMobAuthClient {
 
     suspend fun signIn(activity: Activity, preferAuthorizedAccounts: Boolean): SignedInUser
 
-    suspend fun requestAdMobAuthorization(activity: Activity): AdMobAuthorizationResult
+    suspend fun requestAdMobAuthorization(
+        activity: Activity,
+        accountId: String? = null,
+        rejectedToken: String? = null,
+    ): AdMobAuthorizationResult
+
+    /** Returns null when the saved account needs foreground authorization. Transient errors propagate. */
+    suspend fun silentAccessToken(accountId: String, rejectedToken: String? = null): String?
 
     fun readAuthorizationResult(data: Intent): String
 

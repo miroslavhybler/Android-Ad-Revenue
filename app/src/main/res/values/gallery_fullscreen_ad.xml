@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_pulse_brand" translatable="false">PULSE</string>
+    <string name="gallery_pulse_headline">Feel the beat</string>
+    <string name="gallery_pulse_install">Install Pulse</string>
+</resources>

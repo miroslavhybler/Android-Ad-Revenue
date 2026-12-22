@@ -1,18 +1,19 @@
 package mir.oslav.adrevenue.ui.auth
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
@@ -28,18 +30,19 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
-import mir.oslav.adrevenue.ui.PreviewUI
+import mir.oslav.adrevenue.ui.AdRevenueTheme
 import mir.oslav.adrevenue.ui.Destination
+import mir.oslav.adrevenue.ui.PreviewContainer
+import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.UiMessage
 import mir.oslav.adrevenue.ui.UiMessageKind
-import mir.oslav.adrevenue.ui.AdRevenueTheme
-import mir.oslav.adrevenue.ui.PreviewContainer
 
 @Composable
 fun AuthPane(
     onNavigate: (Destination) -> Unit,
     onSignInClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
+    onReauthorize: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AuthViewModel = hiltViewModel(),
 ) {
@@ -57,9 +60,11 @@ fun AuthPane(
         state = state.value,
         onSignInClick = onSignInClick,
         onAccountSelected = viewModel::selectAccount,
-        onContinueClick = viewModel::continueToDashboard,
-        onRetryClick = viewModel::retryAccountLoading,
+        onContinueClick = { viewModel.continueToDashboard()?.let(onReauthorize) },
+        onRetryClick = { viewModel.retryAccountLoading()?.let(onReauthorize) },
         onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+        onGalleryClick = { onNavigate(Destination.Gallery) },
+        onBrowseGuides = { onNavigate(Destination.PublicGuides) },
         modifier = modifier,
     )
 }
@@ -72,66 +77,58 @@ private fun AuthPaneImpl(
     onContinueClick: () -> Unit,
     onRetryClick: () -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onBrowseGuides: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            AuthHeader(step = state.step)
-        },
-        bottomBar = {
-            AuthBottomAction(
-                state = state,
-                onSignInClick = onSignInClick,
-                onContinueClick = onContinueClick,
-                onRetryClick = onRetryClick,
-                onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
-            )
-        },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues = innerPadding),
-            contentAlignment = Alignment.TopCenter,
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(paddingValues = innerPadding),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = 20.dp,
-                        top = 28.dp,
-                        end = 20.dp,
-                        bottom = 32.dp,
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = state.step,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = tween(durationMillis = 220)) +
-                                slideInVertically(
-                                    animationSpec = tween(durationMillis = 220),
-                                    initialOffsetY = { height -> height / 12 },
-                                ))
-                            .togetherWith(
-                               exit= fadeOut(animationSpec = tween(durationMillis = 140)),
-                            )
-                            .using(sizeTransform= SizeTransform(clip = false))
-                    },
-                    label = "auth-step",
-                ) { step ->
-                    when (step) {
-                        AuthStep.SignIn -> SignInStep(state = state)
+            val availableHeight = maxHeight
+            val showArtwork = availableHeight >= 520.dp * LocalDensity.current.fontScale
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it.step },
+                transitionSpec = {
+                    fadeIn(tween(durationMillis = 180)) togetherWith fadeOut(tween(durationMillis = 120))
+                },
+                label = "auth-step",
+            ) { current ->
+                // Keep the list and actions in one viewport, even if the window is shorter
+                // than the combined height of the header and buttons.
+                Column(
+                    modifier = Modifier.widthIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = availableHeight)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                ) {
+                    if (availableHeight >= 360.dp) {
+                        AuthHeader(step = current.step, showArtwork = showArtwork && current.step == AuthStep.SignIn)
+                    }
+                    when (current.step) {
+                        AuthStep.SignIn -> SignInStep(
+                            state = current,
+                            onSignInClick = onSignInClick,
+                            onGalleryClick = onGalleryClick,
+                            onBrowseGuides = onBrowseGuides,
+                        )
                         AuthStep.AccountSelection -> AccountSelectionStep(
-                            state = state,
+                            state = current,
                             onAccountSelected = onAccountSelected,
+                            onContinueClick = onContinueClick,
                             onRetryClick = onRetryClick,
                             onUseAnotherGoogleAccountClick = onUseAnotherGoogleAccountClick,
+                            onGalleryClick = onGalleryClick,
                         )
                     }
+                    AuthDisclaimer()
                 }
             }
         }
@@ -143,7 +140,7 @@ private fun AuthPaneImpl(
 private fun AuthPanePreview(
     @PreviewParameter(provider = AuthPanePreviewProvider::class) state: AuthUiState,
 ) {
-    PreviewContainer() {
+    PreviewContainer {
         AuthPaneImpl(
             state = state,
             onSignInClick = {},
@@ -151,6 +148,8 @@ private fun AuthPanePreview(
             onContinueClick = {},
             onRetryClick = {},
             onUseAnotherGoogleAccountClick = {},
+            onGalleryClick = {},
+            onBrowseGuides = {},
         )
     }
 }
