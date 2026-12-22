@@ -7,12 +7,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.espresso.Espresso
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ui.MainActivity
@@ -33,11 +35,25 @@ class GalleryJourneyTest {
     }
 
     @Test
+    fun guestCanReadTheFirebaseGuideAndReturnToSignIn() {
+        openGallery()
+        val summary = compose.activity.getString(R.string.gallery_firebase_summary)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(summary))
+        label(R.string.gallery_firebase_summary).performClick()
+        label(R.string.navigation_home).assertDoesNotExist()
+        label(R.string.gallery_firebase_setup).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(label = compose.activity.getString(R.string.gallery_back)).performClick()
+        label(R.string.gallery_firebase_summary).assertIsDisplayed()
+        Espresso.pressBack()
+        label(R.string.auth_sign_in).assertIsDisplayed()
+    }
+
+    @Test
     fun setup_copiesRepositoryAndAppDependencySeparately() {
         openGallery()
         label(R.string.gallery_setup).performClick()
         val activity = compose.activity
-        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val clipboard = compose.runOnIdle { activity.getSystemService(ClipboardManager::class.java) }
         fun copyBlock(@StringRes title: Int): String {
             val action = activity.getString(R.string.gallery_copy_label, activity.getString(title))
             compose.onNode(SemanticsMatcher(action) {
@@ -61,12 +77,14 @@ class GalleryJourneyTest {
         openGallery()
         label(R.string.gallery_banner).performClick()
         label(R.string.gallery_standard).assertIsDisplayed()
+        label(R.string.gallery_play).assertIsDisplayed()
+        label(R.string.gallery_code).performClick()
 
         val standardCode = compose.onNodeWithText(text = ".BANNER", substring = true)
             .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         label(R.string.gallery_copy).performScrollTo().performClick()
         label(R.string.gallery_copied).assertIsDisplayed()
-        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val clipboard = compose.runOnIdle { activity.getSystemService(ClipboardManager::class.java) }
         assertEquals(standardCode, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
         label(R.string.gallery_standard).performScrollTo().performClick()
@@ -77,7 +95,8 @@ class GalleryJourneyTest {
         if (activity.resources.configuration.screenWidthDp < GalleryVariant.Leaderboard.fixedWidthDp) {
             label(R.string.gallery_use_adaptive).performScrollTo().performClick()
             label(R.string.gallery_anchored).performScrollTo().assertIsDisplayed()
-            label(R.string.gallery_load).performScrollTo().assertIsDisplayed()
+            label(R.string.gallery_preview).performClick()
+            label(R.string.gallery_play).performScrollTo().assertIsDisplayed()
         }
 
         compose.onNodeWithContentDescription(label = activity.getString(R.string.gallery_back))

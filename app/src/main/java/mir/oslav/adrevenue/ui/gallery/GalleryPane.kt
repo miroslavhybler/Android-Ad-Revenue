@@ -3,6 +3,7 @@ package mir.oslav.adrevenue.ui.gallery
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,13 +21,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,23 +52,23 @@ import mir.oslav.adrevenue.ui.PreviewUI
 import mir.oslav.adrevenue.ui.openExternalLink
 
 @Composable
-fun GalleryScreen(
+fun GalleryPane(
     onBack: (() -> Unit)?,
     onNavigate: (Destination) -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    GalleryScreenImpl(
+    GalleryPaneImpl(
         listState = listState,
         onBack = onBack,
-        onSelect = { onNavigate(Destination.GalleryExample(format = it)) },
+        onNavigate = onNavigate,
     )
 }
 
 @Composable
-private fun GalleryScreenImpl(
+private fun GalleryPaneImpl(
     listState: LazyListState,
     onBack: (() -> Unit)?,
-    onSelect: (GalleryFormat) -> Unit,
+    onNavigate: (Destination) -> Unit,
 ) {
     Scaffold { padding ->
         Column(
@@ -84,17 +83,32 @@ private fun GalleryScreenImpl(
             BoxWithConstraints(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
                 val minWidth = 142.dp * LocalDensity.current.fontScale.coerceAtLeast(minimumValue = 1f)
                 val columns = ((maxWidth - 20.dp) / (minWidth + 12.dp)).toInt().coerceIn(1, 3)
-                // Shrink the illustrations before forcing the last row below the navigation bar.
+                // Leave room for the introduction and all three rows on shorter phones.
+                val compactGrid = columns == 2 && maxHeight < 500.dp
                 val artHeight = when {
-                    columns == 2 && maxHeight < 500.dp -> 60.dp
+                    compactGrid -> 52.dp
+                    columns == 2 && maxHeight < 570.dp -> 64.dp
                     columns == 3 && maxHeight >= 500.dp -> 128.dp
                     else -> 80.dp
                 }
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(space = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(space = if (compactGrid) 8.dp else 12.dp),
                 ) {
+                    item(key = "intro") {
+                        Column(verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
+                            Text(
+                                text = stringResource(id = R.string.gallery_intro),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.gallery_disclosure),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                     items(items = GalleryFormat.entries.chunked(size = columns), key = { it.first().name }) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth().height(intrinsicSize = IntrinsicSize.Max),
@@ -102,14 +116,14 @@ private fun GalleryScreenImpl(
                         ) {
                             row.forEach { format ->
                                 Card(
-                                    onClick = { onSelect(format) },
+                                    onClick = { onNavigate(Destination.GalleryExample(format = format)) },
                                     modifier = Modifier.weight(weight = 1f).fillMaxHeight().semantics { role = Role.Button },
                                     shape = MaterialTheme.shapes.large,
                                 ) {
                                     if (columns == 1) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             PlacementArt(
-                                                modifier = Modifier.padding(start = 10.dp).size(size = 76.dp),
+                                                modifier = Modifier.size(size = 80.dp),
                                                 format = format,
                                             )
                                             FormatLabel(format = format)
@@ -119,13 +133,16 @@ private fun GalleryScreenImpl(
                                             modifier = Modifier.fillMaxWidth().height(height = artHeight),
                                             format = format,
                                         )
-                                        FormatLabel(format = format)
+                                        FormatLabel(format = format, compact = compactGrid)
                                     }
                                 }
                             }
                         }
                     }
-                    item(key = "library") { GalleryLibraryCard() }
+                    item(key = "firebase") {
+                        FirebaseGuideCard(onClick = { onNavigate(Destination.FirebaseGuide) })
+                    }
+                    item(key = "library") { GalleryLinks() }
                 }
             }
         }
@@ -133,56 +150,57 @@ private fun GalleryScreenImpl(
 }
 
 @Composable
-private fun GalleryLibraryCard(modifier: Modifier = Modifier) {
+internal fun GalleryLinks(modifier: Modifier = Modifier, variant: GalleryVariant? = null) {
     val handler = LocalUriHandler.current
-    var showLink by rememberSaveable { mutableStateOf(value = false) }
-    OutlinedCard(
-        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
-        onClick = { showLink = !handler.openExternalLink(url = LIBRARY_URL) },
-        shape = MaterialTheme.shapes.large,
+    var unavailable by rememberSaveable { mutableStateOf<String?>(value = null) }
+    fun open(url: String) {
+        if (!handler.openExternalLink(url = url)) unavailable = url
+    }
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painter = painterResource(id = R.drawable.ic_logo_github), contentDescription = null)
-            Column(modifier = Modifier.weight(weight = 1f)) {
-                Text(
-                    text = stringResource(id = R.string.gallery_library_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = stringResource(id = R.string.gallery_library_github),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+        TextButton(onClick = { open(LIBRARY_URL) }) {
             Icon(
-                modifier = Modifier.size(size = 20.dp),
+                modifier = Modifier.size(size = 18.dp),
+                painter = painterResource(id = R.drawable.ic_logo_github),
+                contentDescription = null,
+            )
+            Text(modifier = Modifier.padding(start = 8.dp), text = stringResource(id = R.string.gallery_library_github))
+        }
+        val linkLabel = when {
+            variant == null -> R.string.gallery_example_app
+            variant.format.usesGoogleSdkDirectly -> R.string.gallery_sdk_guide
+            else -> R.string.gallery_view_source
+        }
+        TextButton(onClick = { open(variant?.exampleUrl ?: EXAMPLES) }) {
+            Text(text = stringResource(id = linkLabel))
+            Icon(
+                modifier = Modifier.padding(start = 6.dp).size(size = 18.dp),
                 imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }
-    if (showLink) {
-        AlertDialog(
-            onDismissRequest = { showLink = false },
-            title = { Text(text = stringResource(id = R.string.gallery_library_no_browser)) },
-            text = { CodeBlock(title = stringResource(id = R.string.gallery_library_link), code = LIBRARY_URL) },
-            confirmButton = {
-                TextButton(onClick = { showLink = false }) {
-                    Text(text = stringResource(id = android.R.string.ok))
-                }
-            },
-        )
-    }
+    unavailable?.let { url -> GalleryLinkDialog(url = url, onDismiss = { unavailable = null }) }
 }
 
 @Composable
-private fun FormatLabel(modifier: Modifier = Modifier, format: GalleryFormat) {
-    Column(modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+internal fun GalleryLinkDialog(url: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(id = R.string.gallery_library_no_browser)) },
+        text = { CodeBlock(title = stringResource(id = R.string.gallery_link), code = url) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(text = stringResource(id = android.R.string.ok)) }
+        },
+    )
+}
+
+@Composable
+private fun FormatLabel(modifier: Modifier = Modifier, format: GalleryFormat, compact: Boolean = false) {
+    Column(modifier = modifier.padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 10.dp)) {
         Text(text = stringResource(id = format.title), style = MaterialTheme.typography.titleMedium)
         Text(
             text = stringResource(id = format.summary),
@@ -198,53 +216,41 @@ internal fun GalleryHeader(
     title: String,
     onBack: (() -> Unit)?,
     backLabel: String,
+    action: @Composable () -> Unit = { SetupButton() },
 ) {
+    Row(
+        modifier = modifier.widthIn(max = 840.dp).fillMaxWidth()
+            .padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = backLabel,
+                )
+            }
+        }
+        Text(
+            modifier = Modifier.weight(weight = 1f).semantics { heading() },
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        action()
+    }
+}
+
+@Composable
+internal fun SetupButton(modifier: Modifier = Modifier) {
     var setup by rememberSaveable { mutableStateOf(value = false) }
-    Column(modifier = modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = backLabel,
-                    )
-                }
-            }
-            Text(
-                modifier = Modifier.weight(weight = 1f).semantics { heading() },
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-            )
-            TextButton(onClick = { setup = true }) {
-                Text(text = stringResource(id = R.string.gallery_setup))
-            }
-        }
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                modifier = Modifier.size(size = 18.dp),
-                imageVector = Icons.Outlined.Science,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = stringResource(id = R.string.gallery_disclosure),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+    TextButton(modifier = modifier, onClick = { setup = true }) {
+        Text(text = stringResource(id = R.string.gallery_setup))
     }
     if (setup) GallerySetup(onDismiss = { setup = false })
 }
 
 @PreviewUI
 @Composable
-private fun GalleryScreenPreview() {
-    PreviewContainer { GalleryScreenImpl(listState = rememberLazyListState(), onBack = {}, onSelect = {}) }
+private fun GalleryPanePreview() {
+    PreviewContainer { GalleryPaneImpl(listState = rememberLazyListState(), onBack = {}, onNavigate = {}) }
 }

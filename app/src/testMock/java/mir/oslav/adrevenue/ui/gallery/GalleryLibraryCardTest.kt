@@ -6,7 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -26,6 +26,23 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp-mdpi")
 class GalleryLibraryCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun introductionScrollsWithTheFormatsAndSetupStaysAvailable() {
+        compose.setContent {
+            AdRevenueTheme {
+                GalleryPane(onBack = null, onNavigate = { error("Unexpected navigation") })
+            }
+        }
+        val intro = compose.onNodeWithText(compose.activity.getString(R.string.gallery_intro))
+        intro.assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.gallery_disclosure)).assertIsDisplayed()
+        val guide = compose.activity.getString(R.string.gallery_firebase_summary)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(guide))
+        intro.assertIsNotDisplayed()
+        compose.onNodeWithText(guide).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.gallery_setup)).assertIsDisplayed()
+    }
 
     @Test
     fun libraryCard_opensTheRepository() {
@@ -50,7 +67,7 @@ class GalleryLibraryCardTest {
         compose.setContent {
             CompositionLocalProvider(LocalUriHandler provides handler) {
                 AdRevenueTheme {
-                    GalleryScreen(onBack = null, onNavigate = { error("Unexpected navigation") })
+                    GalleryPane(onBack = null, onNavigate = { error("Unexpected navigation") })
                 }
             }
         }
@@ -58,7 +75,6 @@ class GalleryLibraryCardTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text = label))
         compose.onNodeWithText(text = label)
             .assertIsDisplayed()
-            .assertTextContains(compose.activity.getString(R.string.gallery_library_summary))
             .performClick()
     }
 }
