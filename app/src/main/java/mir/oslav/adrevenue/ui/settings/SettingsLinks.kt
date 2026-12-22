@@ -54,10 +54,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.openExternalLink
 
 @Composable
@@ -148,7 +150,10 @@ private fun Context.openFeedbackChooser(): Boolean {
     val address = getString(R.string.settings_feedback_email)
     val subject = getString(R.string.settings_feedback_subject)
     // Some email apps read only the mailto URI, others use the intent extras.
-    val draft = Intent(Intent.ACTION_SENDTO, "mailto:$address?subject=${Uri.encode(subject)}".toUri()).apply {
+    val draft = Intent(
+        Intent.ACTION_SENDTO,
+        "mailto:$address?subject=${Uri.encode(subject)}".toUri()
+    ).apply {
         putExtra(Intent.EXTRA_EMAIL, arrayOf(address))
         putExtra(Intent.EXTRA_SUBJECT, subject)
     }
@@ -187,9 +192,17 @@ private fun UnavailableLinkDialog(
 }
 
 @Composable
-private fun SocialPicker(modifier: Modifier = Modifier, onDismiss: () -> Unit, onOpen: (Int) -> Unit) {
-    val facebookProfile = stringResource(R.string.settings_facebook_profile, stringResource(R.string.settings_facebook_name))
-    val xProfile = stringResource(R.string.settings_x_profile, stringResource(R.string.settings_x_handle))
+private fun SocialPicker(
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
+    onOpen: (Int) -> Unit
+) {
+    val facebookProfile = stringResource(
+        R.string.settings_facebook_profile,
+        stringResource(R.string.settings_facebook_name)
+    )
+    val xProfile =
+        stringResource(R.string.settings_x_profile, stringResource(R.string.settings_x_handle))
     val darkBackground = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     AlertDialog(
         modifier = modifier,
@@ -198,7 +211,9 @@ private fun SocialPicker(modifier: Modifier = Modifier, onDismiss: () -> Unit, o
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 LinkRow(
-                    modifier = Modifier.testTag("settings-facebook").semantics { contentDescription = facebookProfile },
+                    modifier = Modifier
+                        .testTag("settings-facebook")
+                        .semantics { contentDescription = facebookProfile },
                     label = R.string.settings_facebook_name,
                     icon = painterResource(R.drawable.ic_logo_facebook),
                     iconTint = Color.Unspecified,
@@ -207,7 +222,9 @@ private fun SocialPicker(modifier: Modifier = Modifier, onDismiss: () -> Unit, o
                 )
                 HorizontalDivider()
                 LinkRow(
-                    modifier = Modifier.testTag("settings-x").semantics { contentDescription = xProfile },
+                    modifier = Modifier
+                        .testTag("settings-x")
+                        .semantics { contentDescription = xProfile },
                     label = R.string.settings_x_handle,
                     icon = painterResource(R.drawable.ic_logo_x),
                     iconTint = if (darkBackground) Color.White else Color.Black,
@@ -288,7 +305,10 @@ private fun LinkRow(
         )
     }
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).then(action)
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .then(action)
             .padding(horizontal = horizontalPadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -313,5 +333,65 @@ private fun LinkRow(
                 tint = colors.onSurfaceVariant,
             )
         }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun OtherSettingsPreview() {
+    PreviewContainer {
+        OtherSettings(modifier = Modifier.padding(16.dp))
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun OtherSettingsWithConsolePreview() {
+    PreviewContainer {
+        OtherSettings(modifier = Modifier.padding(16.dp), includeConsole = true)
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun LegalSettingsPreview() {
+    PreviewContainer {
+        LegalSettings(modifier = Modifier.padding(16.dp))
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun SocialPickerPreview() {
+    PreviewContainer {
+        SocialPicker(onDismiss = {}, onOpen = {})
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun UnavailableLinkDialogPreview() {
+    PreviewContainer {
+        UnavailableLinkDialog(
+            title = R.string.settings_link_unavailable,
+            details = stringResource(R.string.settings_github_url),
+            onDismiss = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun UnavailableEmailDialogPreview() {
+    PreviewContainer {
+        UnavailableLinkDialog(
+            title = R.string.settings_email_unavailable,
+            details = stringResource(
+                R.string.settings_feedback_details,
+                stringResource(R.string.settings_feedback_email),
+                stringResource(R.string.settings_feedback_subject),
+            ),
+            onDismiss = {},
+        )
     }
 }
