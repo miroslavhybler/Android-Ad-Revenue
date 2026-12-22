@@ -174,7 +174,7 @@ class StatsViewModel @Inject constructor(
             },
             // Progress belongs to the report summary. Only the bar plot draws a currency guide.
             targetDifferenceMicros = if (selectedPeriod.appId == null && online && message == null &&
-                cachedReport?.summaryRows != null && trend != null
+                cachedReport?.summaryRows != null && !cachedReport.report.dataDelayed && trend != null
             ) {
                 snapshot.findRevenueTarget()?.differenceMicros(
                     trend, period, selectedPeriod.timeRange, cachedReport.refreshedAtEpochMillis, clock.now(),

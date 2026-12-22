@@ -111,6 +111,28 @@ class StatisticsJourneyTest {
     }
 
     @Test
+    fun delayedReportsKeepTheSavedGoalButHideProgressUntilAFreshReportArrives() {
+        openStatistics()
+        compose.runOnIdle { stats.setRevenueTarget(300_000_000L, 30) }
+        until { state.targetDifferenceMicros == 18_000_000L }
+        val progress = compose.onNodeWithTag("stats-target-progress")
+        progress.assertTextContains("+$18.00 above target")
+
+        scenario.delayedSummary = true
+        val delayed = refresh()
+        check(delayed.report?.dataDelayed == true)
+        check(delayed.targetDifferenceMicros == null)
+        check(delayed.revenueTarget?.amountMicros == 300_000_000L)
+        progress.assertDoesNotExist()
+        compose.onNodeWithTag("stats-total").assertTextContains("$88.00")
+        compose.onNodeWithText("AdMob data delayed", substring = true).assertExists()
+
+        scenario.delayedSummary = false
+        check(refresh().targetDifferenceMicros == 18_000_000L)
+        progress.assertTextContains("+$18.00 above target")
+    }
+
+    @Test
     fun largestDecreaseBelongsToTheSecondAppAndBothRowsOpenTheirOwnWeek() {
         openStatistics()
         scenario.appCount = 2
