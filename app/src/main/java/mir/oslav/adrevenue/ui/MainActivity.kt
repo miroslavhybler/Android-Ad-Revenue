@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -86,7 +87,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        var waitingForStartDestination = true
+        splashScreen.setKeepOnScreenCondition { waitingForStartDestination }
         if (savedInstanceState == null && intent.action == OpenToday) {
             homeViewModel.requestTodayFromWidget()
         }
@@ -114,6 +118,7 @@ class MainActivity : ComponentActivity() {
                         homeViewModel = homeViewModel,
                         statsViewModel = statsViewModel,
                         settingsViewModel = settingsViewModel,
+                        onStartDestinationReady = { waitingForStartDestination = false },
                         onSignOut = ::signOut,
                         onReauthorize = { id ->
                             lifecycleScope.launch { requestAdMobAuthorization(AuthorizationTarget.SignIn, id) }

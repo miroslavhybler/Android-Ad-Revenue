@@ -94,6 +94,7 @@ fun MainScreen(
     homeViewModel: HomeViewModel,
     statsViewModel: StatsViewModel,
     settingsViewModel: SettingsViewModel,
+    onStartDestinationReady: () -> Unit,
     onSignOut: () -> Unit,
     onReauthorize: (String) -> Unit,
     onSignInClick: () -> Unit,
@@ -131,6 +132,15 @@ fun MainScreen(
 
     val currentDestination = backStack.lastOrNull() as? Destination
     val inAuthFlow = backStack.firstOrNull() == Destination.Auth
+    // A restored guest screen can have Auth underneath it without showing the publisher picker.
+    val startDestinationReady = when {
+        authState.value.isRestoring -> false
+        authState.value.shouldShowAuth -> inAuthFlow
+        else -> currentDestination != Destination.Auth
+    }
+    if (startDestinationReady) {
+        LaunchedEffect(Unit) { onStartDestinationReady() }
+    }
     val homeList = key(homeState.value.selectedAccountName) { rememberLazyListState() }
     val openToday = homeViewModel.openTodayFromWidget.collectAsStateWithLifecycle().value
     LaunchedEffect(openToday, authState.value.isRestoring, authState.value.shouldShowAuth, homeState.value.shouldShowHome) {

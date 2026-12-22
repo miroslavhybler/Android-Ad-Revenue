@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 7–11 use the finished artwork as their static launch icon. -->
+    <item type="drawable" name="ic_splash_animated">@drawable/ic_splash</item>
+</resources>
