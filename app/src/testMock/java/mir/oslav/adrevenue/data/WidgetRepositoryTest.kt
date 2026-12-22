@@ -17,6 +17,8 @@ import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.PersistentAdMobCache
 import mir.oslav.adrevenue.data.cache.widgetDayStart
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
+import mir.oslav.adrevenue.widget.WidgetState
+import mir.oslav.adrevenue.widget.widgetState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -111,6 +113,90 @@ class WidgetRepositoryTest {
         val recovered = cache.read()
         assertFalse(recovered.widgetNeedsReconnect || recovered.widgetRefreshFailed)
         assertEquals(scenario.now(), recovered.widgetReport?.refreshedAtEpochMillis)
+    }
+
+    @Test
+    fun historicalStatisticsRecoveryClearsReconnectWithoutRedatingTodaysEarnings() = runBlocking {
+        repository.refreshWidget(auth)
+        val reading = requireNotNull(cache.read().widgetReport)
+        val yesterday = today - 86_400_000L
+        scenario.expiredAuthorization = true
+        assertTrue(runCatching {
+            repository.refreshStatisticsReport("expired", account.name, yesterday, yesterday)
+        }.isFailure)
+        assertEquals(WidgetState.Reconnect, cache.read().widgetState(scenario.now(), false, false))
+
+        scenario.expiredAuthorization = false
+        scenario.nowMillis += 60_000L
+        repository.refreshStatisticsReport("renewed", account.name, yesterday, yesterday)
+        val recovered = cache.read()
+        assertEquals(recovered, repository.snapshot.value)
+        assertEquals(
+            WidgetState.Ready(reading, stale = false, refreshing = false),
+            recovered.widgetState(scenario.now(), false, false),
+        )
+        assertEquals(WidgetState.Reconnect, recovered.widgetState(scenario.now(), true, false))
+    }
+
+    @Test
+    fun historicalSuccessAcceptsAnOlderWidgetReadingButIgnoresAnOlderRejection() = runBlocking {
+        val yesterday = today - 86_400_000L
+        for (rejected in listOf(false, true)) {
+            val (started, resume) = pauseNextReport()
+            val pending = launch { repository.refreshWidget(auth) }
+            started.await()
+            repository.refreshStatisticsReport("renewed", account.name, yesterday, yesterday)
+            scenario.expiredAuthorization = rejected
+            resume.complete(Unit)
+            pending.join()
+            val saved = cache.read()
+            assertFalse(saved.widgetNeedsReconnect)
+            assertEquals(8_340_000L, saved.widgetReport?.row?.estimatedEarningsMicros)
+        }
+    }
+
+    @Test
+    fun switchingBackRestoresOnlyTheSelectedPublishersCurrentDay() = runBlocking {
+        val second = MockAdMobFixtures.secondAccount
+        repository.refreshHome("token", account.name, today, today)
+        val firstReading = requireNotNull(cache.read().widgetReport)
+        repository.selectAccount(second.name, "token")
+        assertNull(cache.read().widgetReport)
+        repository.refreshWidget(auth)
+        assertEquals(second.name, cache.read().widgetReport?.accountName)
+
+        scenario.nowMillis += 60_000L
+        repository.selectAccount(account.name, "token")
+        val returned = cache.read()
+        assertEquals(returned, repository.snapshot.value)
+        assertEquals(
+            WidgetState.Ready(firstReading, stale = false, refreshing = false),
+            returned.widgetState(scenario.now(), false, false),
+        )
+
+        repository.selectAccount(second.name, "token")
+        scenario.nowMillis += 86_400_000L
+        repository.selectAccount(account.name, "token")
+        assertNull(cache.read().widgetReport)
+    }
+
+    @Test
+    fun switchingBackWithCachingDisabledPreservesStalenessInMemoryOnly() = runBlocking {
+        repository.setLocalCache(enabled = false)
+        scenario.delayedSummary = true
+        repository.refreshHome("token", account.name, today, today)
+        val firstReading = requireNotNull(repository.snapshot.value.widgetReport)
+        scenario.fail = true
+        assertTrue(runCatching { repository.refreshHome("token", account.name, today, today) }.isFailure)
+        scenario.fail = false
+        repository.selectAccount(MockAdMobFixtures.secondAccount.name, "token")
+        repository.selectAccount(account.name, "token")
+        assertEquals(
+            WidgetState.Ready(firstReading, stale = true, refreshing = false),
+            repository.snapshot.value.widgetState(scenario.now(), false, false),
+        )
+        assertNull(cache.read().widgetReport)
+        assertTrue(cache.read().statisticsReports.isEmpty())
     }
 
     @Test

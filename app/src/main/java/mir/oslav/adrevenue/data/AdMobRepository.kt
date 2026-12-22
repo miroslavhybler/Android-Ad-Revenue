@@ -28,6 +28,7 @@ import mir.oslav.adrevenue.data.cache.statisticsReport
 import mir.oslav.adrevenue.data.cache.widgetDayStart
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
+import mir.oslav.adrevenue.data.model.AdMobReportRow
 import mir.oslav.adrevenue.data.model.SignedInUser
 
 @Singleton
@@ -51,6 +52,8 @@ class AdMobRepository @Inject constructor(
     // outcomes independently of timestamps, which can be equal for concurrent calls.
     private var requestSequence = 0L
     private var widgetOutcome = 0L
+    // Historical reports validate access too, but must not supersede an in-flight Today reading.
+    private var foregroundAuthorization = 0L
     private var widgetRequest: WidgetRequest? = null
 
     suspend fun ensureRestored() = writes.withLock {
@@ -105,24 +108,42 @@ class AdMobRepository @Inject constructor(
         val apps = backend.listApps(accessToken = accessToken, accountName = accountName)
         writes.withLock {
             if (accountRequest !== request || _snapshot.value.accounts.none { it.name == accountName }) return
-            savePersistent(
-                _snapshot.value.copy(
-                    selectedAccountName = accountName,
-                    apps = apps,
-                    report = null,
-                    refreshedAtEpochMillis = null,
-                    widgetReport = null,
-                    widgetNeedsReconnect = false,
-                    widgetRefreshFailed = false,
-                ),
+            val selected = _snapshot.value.copy(
+                selectedAccountName = accountName,
+                apps = apps,
+                report = null,
+                refreshedAtEpochMillis = null,
+                widgetReport = null,
+                widgetNeedsReconnect = false,
+                widgetRefreshFailed = false,
             )
+            savePersistent(selected.withTodaysWidget())
             invalidateRequests()
         }
     }
 
+    // Home can immediately reuse its saved Today pair after a publisher switch, skipping
+    // the network request that normally supplies the widget. Use that same DATE summary.
+    private fun CachedAdMobSnapshot.withTodaysWidget(): CachedAdMobSnapshot {
+        val account = selectedAccount ?: return this
+        val now = clock.now()
+        val today = widgetDayStart(now, account.reportingTimeZone)
+        val saved = statisticsReport(today, today) ?: return this
+        val summary = saved.summaryRows ?: return this
+        if (saved.refreshedAtEpochMillis !in today..now || summary.size > 1) return this
+        return copy(
+            widgetReport = saved.report.widgetReport(
+                account = account, today = today, refreshed = saved.refreshedAtEpochMillis,
+                row = summary.singleOrNull(),
+            ),
+            widgetRefreshFailed = saved.refreshFailed,
+        )
+    }
+
     private data class WidgetRequest(val user: SignedInUser, val account: AdMobAccount, val order: Long)
 
-    private fun WidgetRequest.isCurrent(): Boolean = widgetRequest === this && order > widgetOutcome &&
+    private fun WidgetRequest.isCurrent(reconnect: Boolean = false): Boolean =
+        widgetRequest === this && order > widgetOutcome && (!reconnect || order > foregroundAuthorization) &&
         _snapshot.value.signedInUser == user && _snapshot.value.selectedAccount == account
 
     /** A background refresh must never replace a paired Home / Statistics reading. */
@@ -137,7 +158,7 @@ class AdMobRepository @Inject constructor(
         try {
             val report = fetchWidget(request, authClient)
             writes.withLock {
-                if (!request.isCurrent()) return
+                if (!request.isCurrent(reconnect = report == null)) return
                 val current = _snapshot.value
                 savePersistent(
                     current.copy(
@@ -153,7 +174,7 @@ class AdMobRepository @Inject constructor(
         } catch (failure: Exception) {
             val reconnect = failure.isAdMobAuthorizationFailure()
             writes.withLock {
-                if (!request.isCurrent()) return
+                if (!request.isCurrent(reconnect = reconnect)) return
                 val current = _snapshot.value
                 savePersistent(
                     current.copy(
@@ -194,14 +215,19 @@ class AdMobRepository @Inject constructor(
         }
     }
 
-    private fun AdMobNetworkReport.widgetReport(account: AdMobAccount, today: Long, refreshed: Long) =
+    private fun AdMobNetworkReport.widgetReport(
+        account: AdMobAccount,
+        today: Long,
+        refreshed: Long,
+        row: AdMobReportRow? = rows.singleOrNull { it.dateEpochMillis == today },
+    ) =
         CachedWidgetReport(
             accountName = account.name,
             dateEpochMillis = today,
             reportingTimeZone = reportingTimeZone,
             currencyCode = currencyCode,
             refreshedAtEpochMillis = refreshed,
-            row = rows.singleOrNull { it.dateEpochMillis == today },
+            row = row,
             dataDelayed = dataDelayed,
         )
 
@@ -340,10 +366,11 @@ class AdMobRepository @Inject constructor(
                         homeReports = (listOf(home) + previousHome).take(CacheConstants.MaxStatisticsReports),
                         statisticsReports = (listOf(cached) + previousStatistics).take(CacheConstants.MaxStatisticsReports),
                         widgetReport = if (updateWidget) totals.widgetReport(account, today, refreshed) else current.widgetReport,
-                        widgetNeedsReconnect = !updateWidget && current.widgetNeedsReconnect,
+                        widgetNeedsReconnect = order < widgetOutcome && current.widgetNeedsReconnect,
                         widgetRefreshFailed = !updateWidget && current.widgetRefreshFailed,
                     ),
                 )
+                foregroundAuthorization = maxOf(foregroundAuthorization, order)
                 if (updateWidget) widgetOutcome = order
             }
         } catch (cancelled: CancellationException) {
@@ -368,7 +395,8 @@ class AdMobRepository @Inject constructor(
                 val saved = year ?: exact
                 val marked = if (year != null) year.copy(failedMonths = year.failedMonths + period.first)
                     else saved?.copy(refreshFailed = true)
-                val reconnect = order > widgetOutcome && failure.isAdMobAuthorizationFailure()
+                val reconnect = order > maxOf(widgetOutcome, foregroundAuthorization) &&
+                    failure.isAdMobAuthorizationFailure()
                 if (reconnect) widgetOutcome = order
                 if (marked == saved && !reconnect) return@withLock
                 // Leave both readings and their successful update time intact. The next
