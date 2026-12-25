@@ -3,6 +3,7 @@ package mir.oslav.adrevenue.ui
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -12,10 +13,19 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,6 +34,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
@@ -36,6 +47,8 @@ import mir.oslav.adrevenue.ui.stats.StatsViewModel
 import mir.oslav.adrevenue.widget.OpenToday
 
 internal val LocalAppSettings = compositionLocalOf { AppSettings() }
+
+private const val MaxSplashWaitMillis = 2_000L
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -89,14 +102,31 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        var waitingForStartDestination = true
-        splashScreen.setKeepOnScreenCondition { waitingForStartDestination }
+        var waitingForStartDestination by mutableStateOf(true)
+        // The destination is chosen in Compose. Bound the pre-draw wait so a stalled
+        // restoration or frame clock cannot prevent the activity's first draw forever.
+        val splashDeadline by lazy(LazyThreadSafetyMode.NONE) {
+            SystemClock.uptimeMillis() + MaxSplashWaitMillis
+        }
+        splashScreen.setKeepOnScreenCondition {
+            waitingForStartDestination && SystemClock.uptimeMillis() < splashDeadline
+        }
         if (savedInstanceState == null && intent.action == OpenToday) {
             homeViewModel.requestTodayFromWidget()
         }
         authSession.resolution?.let { registerConsent(it) }
         enableEdgeToEdge()
         setContent {
+            // Only visible if local restoration outlasts the system splash.
+            if (waitingForStartDestination) {
+                AdRevenueTheme {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(text = stringResource(id = R.string.auth_loading_cache))
+                        }
+                    }
+                }
+            }
             val preferences by settingsViewModel.settings.collectAsStateWithLifecycle()
             val settings = preferences ?: return@setContent
             val dark = when (settings.appMode) {
