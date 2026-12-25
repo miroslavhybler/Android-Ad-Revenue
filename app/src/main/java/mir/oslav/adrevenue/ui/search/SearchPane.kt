@@ -1,19 +1,18 @@
 package mir.oslav.adrevenue.ui.search
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -36,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -109,15 +110,18 @@ private fun SearchPaneImpl(
         onSubmit()
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding().windowInsetsPadding(WindowInsets.safeDrawing),
+        contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.surface,
     ) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             contentAlignment = Alignment.TopCenter,
         ) {
+            // Reserve room for the field and the first result above a landscape keyboard.
+            val compactHeader = maxHeight < 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxSize()) {
                 SearchHeader(
+                    compact = compactHeader,
                     query = state.query,
                     guidesOnly = state.problem == SearchProblem.NotConfigured,
                     onBack = onBack,
@@ -203,6 +207,7 @@ private fun SearchPaneImpl(
 @Composable
 private fun SearchHeader(
     modifier: Modifier = Modifier,
+    compact: Boolean,
     query: String,
     guidesOnly: Boolean,
     onBack: (() -> Unit)?,
@@ -211,33 +216,39 @@ private fun SearchHeader(
 ) {
     val hint = stringResource(id = if (guidesOnly) R.string.search_offline_hint else R.string.search_hint)
     val colors = MaterialTheme.colorScheme
-    Column(modifier = modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Row(
-            modifier = Modifier.heightIn(min = 60.dp).padding(start = if (onBack == null) 20.dp else 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(id = R.string.search_back),
-                    )
-                }
+    val backButton: @Composable () -> Unit = {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = stringResource(id = R.string.search_back),
+                )
             }
-            Text(
-                modifier = Modifier.semantics { heading() },
-                text = stringResource(id = R.string.search_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
         }
+    }
+    Column(modifier = modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        if (!compact) {
+            Row(
+                modifier = Modifier.heightIn(min = 60.dp).padding(start = if (onBack == null) 20.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                backButton()
+                Text(
+                    modifier = Modifier.semantics { heading() },
+                    text = stringResource(id = R.string.search_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        // Keep the text field mounted and focused as the available height changes.
         TextField(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics {
                 contentDescription = hint
             },
             value = query,
             onValueChange = onQueryChanged,
-            placeholder = { Text(text = hint) },
+            placeholder = { Text(text = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             shape = MaterialTheme.shapes.extraLarge,
             colors = TextFieldDefaults.colors(
@@ -246,7 +257,10 @@ private fun SearchHeader(
                 focusedContainerColor = colors.surfaceContainerHigh,
                 unfocusedContainerColor = colors.surfaceContainerHigh,
             ),
-            leadingIcon = { Icon(imageVector = Icons.Outlined.Search, contentDescription = null) },
+            leadingIcon = {
+                if (compact && onBack != null) backButton()
+                else Icon(imageVector = Icons.Outlined.Search, contentDescription = null)
+            },
             trailingIcon = if (query.isNotEmpty()) {
                 {
                     IconButton(onClick = { onQueryChanged("") }) {

@@ -1,7 +1,7 @@
 package mir.oslav.adrevenue.ui.search
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
@@ -210,18 +211,23 @@ private fun SearchProblem.messageId(): Int = when (this) {
 
 @Composable
 internal fun SearchDetailPlaceholder() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
         Column(
-            modifier = Modifier.padding(all = 24.dp),
+            modifier = Modifier.padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
         ) {
-            Icon(
-                modifier = Modifier.size(size = 48.dp),
-                imageVector = Icons.Outlined.AutoStories,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            if (this@BoxWithConstraints.maxHeight >= 180.dp) {
+                Icon(
+                    modifier = Modifier.size(size = 48.dp),
+                    imageVector = Icons.Outlined.AutoStories,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 text = stringResource(id = R.string.search_detail_placeholder),
                 style = MaterialTheme.typography.titleMedium,
