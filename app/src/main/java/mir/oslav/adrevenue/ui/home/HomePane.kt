@@ -645,7 +645,7 @@ private fun HomeStatus(modifier: Modifier = Modifier, state: HomeUiState) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             state.message != null -> UiMessageText(
-                message = state.message.copy(details = null),
+                message = state.message,
                 modifier = Modifier.padding(top = 10.dp),
             )
         }

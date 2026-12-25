@@ -28,3 +28,7 @@ sealed interface AdMobAuthorizationResult {
     data class AccessToken(val value: String) : AdMobAuthorizationResult
     data class ResolutionRequired(val pendingIntent: PendingIntent) : AdMobAuthorizationResult
 }
+
+class MissingWebClientIdException : IllegalStateException(
+    "Missing ADMOB_WEB_CLIENT_ID. Add it to local.properties before signing in.",
+)

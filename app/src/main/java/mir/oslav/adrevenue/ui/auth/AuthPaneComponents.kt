@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.BuildConfig
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.model.AdMobAccount
+import mir.oslav.adrevenue.ui.UiMessage
 import mir.oslav.adrevenue.ui.UiMessageKind
 import mir.oslav.adrevenue.ui.UiMessageText
 
@@ -79,7 +80,7 @@ internal fun SignInStep(
         when {
             state.isRestoring -> LoadingLabel(text = stringResource(R.string.auth_loading_cache))
             state.operation == AuthOperation.SigningIn -> LoadingLabel(text = stringResource(R.string.auth_signing_in))
-            state.message != null -> FailureMessage { UiMessageText(message = state.message) }
+            state.message != null -> FailureMessage(message = state.message)
         }
         if (BuildConfig.FLAVOR == "mock") {
             PrimaryActionButton(
@@ -223,7 +224,7 @@ internal fun AccountSelectionStep(
                         )
                     }
                 }
-                state.message?.let { message -> FailureMessage { UiMessageText(message = message) } }
+                state.message?.let { message -> FailureMessage(message = message) }
                 PrimaryActionButton(
                     modifier = Modifier.testTag("auth-continue"),
                     text = stringResource(if (opening) R.string.auth_opening_dashboard else R.string.auth_continue),
@@ -428,7 +429,7 @@ private fun AccountOptionCard(
 @Composable
 private fun FailureMessage(
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    message: UiMessage,
 ) {
     val error = remember { BringIntoViewRequester() }
     LaunchedEffect(error) { error.bringIntoView() }
@@ -439,9 +440,11 @@ private fun FailureMessage(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Box(modifier = Modifier.padding(16.dp)) {
-            content()
-        }
+        UiMessageText(
+            modifier = Modifier.padding(16.dp),
+            message = message,
+            color = LocalContentColor.current,
+        )
     }
 }
 

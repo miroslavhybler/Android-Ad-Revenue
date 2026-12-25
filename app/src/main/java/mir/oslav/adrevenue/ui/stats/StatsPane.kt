@@ -685,7 +685,7 @@ private fun EarningsSummary(modifier: Modifier = Modifier, state: StatsUiState, 
         if (!state.isOnline) {
             Text(text = stringResource(if (trend != null) R.string.message_offline else R.string.home_no_cached_period))
         } else if (state.message != null) {
-            UiMessageText(message = state.message.copy(details = null))
+            UiMessageText(message = state.message)
         } else if (trend == null) {
             Text(text = stringResource(if (state.isLoading) R.string.home_waiting else R.string.home_not_loaded))
         }

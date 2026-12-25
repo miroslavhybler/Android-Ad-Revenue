@@ -80,10 +80,7 @@ class AuthViewModel @Inject constructor(
                 it.copy(
                     isRestoring = false,
                     message = when {
-                        restoreFailure != null -> UiMessage(
-                            UiMessageKind.CacheRestoreFailed,
-                            restoreFailure.message,
-                        )
+                        restoreFailure != null -> UiMessage(UiMessageKind.CacheRestoreFailed)
 
                         snapshot.signedInUser != null &&
                                 snapshot.selectedAccountName == null &&
