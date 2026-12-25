@@ -1,5 +1,7 @@
 package mir.oslav.adrevenue.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,11 +30,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -62,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -79,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -98,16 +104,27 @@ import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
 import mir.oslav.adrevenue.ui.stats.formatStatisticsDate
 import mir.oslav.adrevenue.ui.stats.formatStatisticsMoney
 import mir.oslav.adrevenue.ui.stats.formatStatisticsUpdatedAt
+import mir.oslav.adrevenue.widget.revenueWidgetIds
 
 @Composable
 fun HomePane(
     onNavigate: (Destination) -> Unit,
     onRefreshClick: (interactive: Boolean) -> Unit,
+    onDismissWidgetTip: () -> Unit,
     listState: LazyListState,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
+    val tipDismissed = LocalAppSettings.current.widgetTipDismissed
+    var widgetMissing by remember { mutableStateOf(false) }
+    if (!tipDismissed) {
+        // A widget can be placed or removed in the launcher while Home is paused.
+        val context = LocalContext.current.applicationContext
+        LifecycleEventEffect(event = Lifecycle.Event.ON_RESUME) {
+            widgetMissing = context.revenueWidgetIds().isEmpty()
+        }
+    }
     LaunchedEffect(owner, state.period.reportingTimeZone) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             viewModel.trackPublisherDay(state.period.reportingTimeZone)
@@ -127,6 +144,8 @@ fun HomePane(
     HomePaneImpl(
         currentState = state,
         listState = listState,
+        showWidgetTip = widgetMissing && !tipDismissed,
+        onDismissWidgetTip = onDismissWidgetTip,
         onPeriodSelected = { period ->
             if (period != state.selection) {
                 listState.requestScrollToItem(index = 0)
@@ -147,6 +166,8 @@ fun HomePane(
 private fun HomePaneImpl(
     currentState: HomeUiState,
     listState: LazyListState,
+    showWidgetTip: Boolean,
+    onDismissWidgetTip: () -> Unit,
     onPeriodSelected: (HomePeriod) -> Unit,
     onRefresh: () -> Unit,
     onAppHiddenChange: (String, Boolean) -> Unit,
@@ -180,6 +201,8 @@ private fun HomePaneImpl(
     val hiddenCount = state.apps.size - apps.size
     val qualifiers = remember(apps) { homeAppQualifiers(apps) }
     val reportMotion = Modifier.animateReportChange(period = state.period)
+    // At large text sizes, keep the app controls and Daily history ahead of the tip.
+    val tipAfterApps = LocalDensity.current.fontScale > 1.25f
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -248,6 +271,7 @@ private fun HomePaneImpl(
                                 Text(text = stringResource(R.string.account_reconnect))
                             }
                         }
+                        if (!tipAfterApps) WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
                         FlowRow(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -355,6 +379,7 @@ private fun HomePaneImpl(
                     }
                 }
                 item(key = "home-footer") {
+                    if (tipAfterApps) WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
                         contentAlignment = Alignment.Center,
@@ -398,6 +423,37 @@ private fun HomePaneImpl(
                 onNavigate(Destination.Settings)
             },
         )
+    }
+}
+
+@Composable
+private fun WidgetTip(visible: Boolean, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    AnimatedVisibility(visible = visible, enter = EnterTransition.None) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            shape = MaterialTheme.shapes.large,
+            color = colors.surfaceContainerHigh,
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(imageVector = Icons.Outlined.Widgets, contentDescription = null, tint = colors.primary)
+                Text(
+                    text = stringResource(R.string.home_widget_tip),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.home_widget_tip_dismiss),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -815,6 +871,8 @@ private fun HomePanePreview() {
                 hasReport = true,
             ),
             listState = rememberLazyListState(),
+            showWidgetTip = true,
+            onDismissWidgetTip = {},
             onNavigate = {},
             onPeriodSelected = {},
             onRefresh = {},

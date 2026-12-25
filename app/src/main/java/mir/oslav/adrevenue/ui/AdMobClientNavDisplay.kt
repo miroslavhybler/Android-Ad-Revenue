@@ -468,6 +468,7 @@ private fun AdMobClientNavDisplay(
                         listState = homeList,
                         onNavigate = onNavigate,
                         onRefreshClick = onRefreshClick,
+                        onDismissWidgetTip = settingsViewModel::dismissWidgetTip,
                         viewModel = homeViewModel,
                     )
                 }

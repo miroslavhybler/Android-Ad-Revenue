@@ -41,6 +41,7 @@ class SettingsViewModel @Inject constructor(
     fun setAppMode(mode: AppMode) = save { preferences.setAppMode(mode = mode) }
     fun setDynamicColors(enabled: Boolean) = save { preferences.setDynamicColors(enabled = enabled) }
     fun setLocalCache(enabled: Boolean) = save { preferences.setLocalCache(enabled = enabled) }
+    fun dismissWidgetTip() = save { preferences.dismissWidgetTip() }
 
     fun dismissSaveError() {
         _saveFailed.value = false

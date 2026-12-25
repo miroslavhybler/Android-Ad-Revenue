@@ -138,6 +138,7 @@ class HomeRepositoryTest {
         assertEquals(AppSettings(), settings.settings.first())
         settings.setAppMode(mode = AppMode.Dark)
         settings.setDynamicColors(enabled = true)
+        settings.dismissWidgetTip()
         settings.setLocalCache(enabled = false)
 
         assertEquals(active, repository.snapshot.value)
@@ -153,7 +154,12 @@ class HomeRepositoryTest {
         assertEquals(session, AppJson.Json.decodeFromString<CachedAdMobSnapshot>(requireNotNull(encoded)))
         val disk = PersistentAdMobCache(dataStore = preferences, json = AppJson.Json)
         val restarted = SettingsRepository(dataStore = preferences, repository = repository)
-        val expected = AppSettings(appMode = AppMode.Dark, dynamicColors = true, localCache = false)
+        val expected = AppSettings(
+            appMode = AppMode.Dark,
+            dynamicColors = true,
+            localCache = false,
+            widgetTipDismissed = true,
+        )
         assertEquals(expected, restarted.settings.first())
         assertEquals(session, disk.read())
         repository.signOut()
