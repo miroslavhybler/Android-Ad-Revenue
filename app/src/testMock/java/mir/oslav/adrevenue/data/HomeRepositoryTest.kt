@@ -21,6 +21,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import mir.oslav.adrevenue.core.AppJson
+import mir.oslav.adrevenue.data.auth.AdMobAuthSession
+import mir.oslav.adrevenue.data.auth.MockAuthClient
 import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
@@ -49,7 +51,8 @@ class HomeRepositoryTest {
     private val backend = MockAdMobBackend(scenario = scenario)
     private val preferences = MemoryPreferences()
     private val cache = PersistentAdMobCache(dataStore = preferences, json = AppJson.Json)
-    private val repository = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+    private val authSession = AdMobAuthSession(MockAuthClient(scenario))
+    private val repository = AdMobRepository(backend = backend, cache = cache, clock = scenario, authSession = authSession)
     private val settings = SettingsRepository(dataStore = preferences, repository = repository)
     private val today = march(day = 11)
 
@@ -82,7 +85,7 @@ class HomeRepositoryTest {
         }
         val midnight = march(12)
         scenario.nowMillis = midnight - 1_000L
-        val subject = AdMobRepository(delayed, cache, scenario)
+        val subject = AdMobRepository(delayed, cache, scenario, authSession)
         val refresh = launch { subject.refreshHome("synthetic", publisher.name, today, today) }
         started.await()
         scenario.nowMillis = midnight + 1_000L
@@ -107,7 +110,7 @@ class HomeRepositoryTest {
         assertEquals(report.totalMicros, report.amounts.values.filterNotNull().sum())
         assertEquals(report.totalMicros, snapshot.statisticsReports.single().report.totalEstimatedEarningsMicros)
 
-        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario, authSession = authSession)
         restarted.restore()
         assertEquals(report, restarted.snapshot.value.homeReport(today, today))
         assertNull(restarted.snapshot.value.homeReport(march(10), march(10)))
@@ -181,7 +184,7 @@ class HomeRepositoryTest {
         val coldBackend = object : AdMobBackend by backend {
             override fun restoreSnapshot(cached: CachedAdMobSnapshot) = cached
         }
-        val restarted = AdMobRepository(backend = coldBackend, cache = cache, clock = scenario)
+        val restarted = AdMobRepository(backend = coldBackend, cache = cache, clock = scenario, authSession = authSession)
         restarted.restore()
         assertTrue(restarted.snapshot.value.apps.isEmpty())
         scenario.empty = true
@@ -223,7 +226,7 @@ class HomeRepositoryTest {
         assertTrue(settings.settings.first().localCache)
         val active = repository.snapshot.value
         assertEquals(active, cache.read())
-        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario, authSession = authSession)
         restarted.restore()
         assertEquals(active, restarted.snapshot.value)
     }
@@ -273,7 +276,7 @@ class HomeRepositoryTest {
 
         scenario.empty = false
         refresh()
-        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario)
+        val restarted = AdMobRepository(backend = backend, cache = cache, clock = scenario, authSession = authSession)
         restarted.restore()
         val saved = restarted.snapshot.value
         assertEquals(hidden, saved.hiddenHomeAppIds)
@@ -345,7 +348,7 @@ class HomeRepositoryTest {
         val withoutRetiredApp = object : AdMobBackend by backend {
             override suspend fun listApps(accessToken: String, accountName: String) = directory
         }
-        val subject = AdMobRepository(backend = withoutRetiredApp, cache = cache, clock = scenario)
+        val subject = AdMobRepository(backend = withoutRetiredApp, cache = cache, clock = scenario, authSession = authSession)
         val start = march(4)
         val end = march(10)
         subject.refreshHome("synthetic", publisher.name, start, end)
@@ -607,7 +610,7 @@ class HomeRepositoryTest {
                 return report
             }
         }
-        return AdMobRepository(backend = intercepted, cache = cache, clock = scenario)
+        return AdMobRepository(backend = intercepted, cache = cache, clock = scenario, authSession = authSession)
     }
 
     @Test
@@ -623,7 +626,7 @@ class HomeRepositoryTest {
                 return backend.listApps(accessToken = accessToken, accountName = accountName)
             }
         }
-        val subject = AdMobRepository(backend = delayed, cache = cache, clock = scenario)
+        val subject = AdMobRepository(backend = delayed, cache = cache, clock = scenario, authSession = authSession)
         val pending = launch { subject.refreshHome("synthetic", publisher.name, today, today) }
         started.await()
         subject.setRevenueTarget(accountName = publisher.name, amountMicros = 10L, rangeDays = 7)
@@ -682,7 +685,7 @@ class HomeRepositoryTest {
         try {
             original.write(saved)
             store.readOnly = true
-            val subject = AdMobRepository(backend, original, scenario)
+            val subject = AdMobRepository(backend, original, scenario, authSession)
             assertTrue(runCatching { subject.signOut() }.exceptionOrNull() is IOException)
             assertNull(subject.snapshot.value.signedInUser)
             assertNull(original.read().signedInUser)

@@ -29,6 +29,9 @@ sealed interface AdMobAuthorizationResult {
     data class ResolutionRequired(val pendingIntent: PendingIntent) : AdMobAuthorizationResult
 }
 
+/** The provider requires user action but supplied no interactive resolution. */
+internal class AdMobAccessRequiredException(cause: Throwable) : Exception(cause)
+
 class MissingWebClientIdException : IllegalStateException(
     "Missing ADMOB_WEB_CLIENT_ID. Add it to local.properties before signing in.",
 )

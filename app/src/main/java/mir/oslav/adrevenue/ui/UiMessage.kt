@@ -1,6 +1,7 @@
 package mir.oslav.adrevenue.ui
 
 import androidx.credentials.exceptions.NoCredentialException
+import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
 import mir.oslav.adrevenue.data.auth.MissingWebClientIdException
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
@@ -20,6 +21,7 @@ data class UiMessage(val kind: UiMessageKind) {
         ): UiMessage =
             UiMessage(
                 kind = when (throwable) {
+                    is AdMobAccessRequiredException -> UiMessageKind.AuthorizationRequired
                     is NoCredentialException -> UiMessageKind.NoGoogleCredential
                     is MissingWebClientIdException -> UiMessageKind.MissingWebClientId
                     else -> fallbackKind

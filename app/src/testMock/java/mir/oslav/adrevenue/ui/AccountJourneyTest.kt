@@ -23,8 +23,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import dagger.hilt.android.EntryPointAccessors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
+import mir.oslav.adrevenue.data.network.AdMobApiException
 import mir.oslav.adrevenue.di.MockEntryPoint
 import mir.oslav.adrevenue.ui.home.HomePeriod
 import mir.oslav.adrevenue.ui.home.HomeViewModel
@@ -102,6 +104,92 @@ class AccountJourneyTest {
         check(controls.authSession().accessToken.value == null)
         check(home.uiState.value.snapshot == CachedAdMobSnapshot())
         check(saved() == CachedAdMobSnapshot())
+    }
+
+    @Test
+    fun temporaryTokenFailureRetainsTheSessionAndAllowsAutomaticRetry() {
+        awaitHome()
+        val session = controls.authSession()
+        val token = requireNotNull(session.accessToken.value)
+        val attempts = scenario.authorizationAttempts
+        scenario.failAuthorization = true
+        tag("home-period").performClick()
+        tag("home-period-Yesterday").performClick()
+        until { scenario.authorizationAttempts > attempts && home.uiState.value.message != null }
+        check(session.accessToken.value == token && !session.reconnectRequired.value)
+        check(home.needsRefresh(home.uiState.value))
+        tag("home-reconnect").assertDoesNotExist()
+        scenario.failAuthorization = false
+        scenario.setOnline(false)
+        until { !home.uiState.value.isOnline }
+        scenario.setOnline(true)
+        until { home.uiState.value.run { hasReport && !isRefreshing && message == null } }
+        check(scenario.authorizationAttempts == attempts + 2)
+    }
+
+    @Test
+    fun temporaryTokenFailureIsVisibleEvenWithAFreshReport() {
+        awaitHome()
+        scenario.failAuthorization = true
+        tag("home-refresh").performClick()
+        until { home.uiState.value.message?.kind == UiMessageKind.AuthorizationFailed }
+        tag("home-amount").assertTextContains("$8.34")
+        tag("home-reconnect").assertDoesNotExist()
+        scenario.failAuthorization = false
+        tag("home-refresh").performClick()
+        until { home.uiState.value.run { !isRefreshing && message == null } }
+    }
+
+    @Test
+    fun cancelledLookupForAnUncachedPeriodEndsLoadingAndAllowsRetry() {
+        awaitHome()
+        scenario.cancelAuthorization = true
+        tag("home-period").performClick()
+        tag("home-period-Yesterday").performClick()
+        until { home.uiState.value.run { selection == HomePeriod.Yesterday && !isRefreshing && message != null } }
+        tag("home-period-progress").assertDoesNotExist()
+        tag("home-reconnect").assertDoesNotExist()
+        scenario.cancelAuthorization = false
+        tag("home-refresh").assertIsEnabled().performClick()
+        until { home.uiState.value.run { hasReport && !isRefreshing && message == null } }
+        tag("home-amount").assertTextContains("$11.84")
+    }
+
+    @Test
+    fun cancellingTokenLookupDoesNotRevokeAccessOrShowAnError() {
+        awaitHome()
+        val session = controls.authSession()
+        val token = requireNotNull(session.accessToken.value)
+        val attempts = scenario.authorizationAttempts
+        scenario.cancelAuthorization = true
+        tag("home-refresh").performClick()
+        until { scenario.authorizationAttempts > attempts && !home.uiState.value.isRefreshing }
+        check(session.accessToken.value == token && !session.authorizing.value)
+        check(!session.reconnectRequired.value && home.uiState.value.message == null)
+        tag("home-amount").assertTextContains("$8.34")
+        openAccount()
+        tag("account-reconnect").assertDoesNotExist()
+    }
+
+    @Test
+    fun oneRejectedTokenRenewsSilentlyBeforePublishingStatisticsOrWidgetErrors() {
+        awaitHome()
+        openStatistics()
+        val session = controls.authSession()
+        val original = requireNotNull(session.accessToken.value)
+        val attempts = scenario.authorizationAttempts
+        val rejectOnce = AtomicBoolean(true)
+        scenario.beforeReport = {
+            if (rejectOnce.getAndSet(false)) throw AdMobApiException(401, "", "", "Rejected")
+        }
+        scenario.nowMillis += 60_000L
+        compose.onNodeWithContentDescription("Refresh statistics").performClick()
+        until { !state.isLoading && state.refreshedAtEpochMillis == scenario.now() && state.comparison != null }
+        check(!rejectOnce.get() && scenario.authorizationAttempts == attempts)
+        check(requireNotNull(session.accessToken.value) != original && !session.reconnectRequired.value)
+        check(!saved().widgetNeedsReconnect)
+        tag("stats-reconnect").assertDoesNotExist()
+        tag("stats-total").assertTextContains("$88.00")
     }
 
     @Test

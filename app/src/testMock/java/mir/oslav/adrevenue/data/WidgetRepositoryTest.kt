@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mir.oslav.adrevenue.core.AppJson
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
+import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.MockAuthClient
 import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
@@ -39,7 +40,27 @@ class WidgetRepositoryTest {
         }
     }
     private val cache = PersistentAdMobCache(store, AppJson.Json)
-    private val repository = AdMobRepository(backend, cache, scenario)
+    private val session = AdMobAuthSession(auth)
+    private val repository = AdMobRepository(backend, cache, scenario, session)
+
+    @Test
+    fun successfulWidgetReadClearsAnEarlierReconnectButCannotReplacePendingConsent() = runBlocking {
+        session.authorizationFailed(failed = false, requiresConsent = true)
+        repository.refreshWidget(auth)
+        assertFalse(session.reconnectRequired.value)
+        assertTrue(!session.accessToken.value.isNullOrBlank())
+        assertTrue(cache.read().widgetState(scenario.now(), session.reconnectRequired.value, false) is WidgetState.Ready)
+
+        session.authorizationFailed(failed = false, requiresConsent = true)
+        val (started, release) = pauseNextReport()
+        val request = launch { repository.refreshWidget(auth) }
+        started.await()
+        val consent = session.awaitResolution(requireNotNull(session.begin()), "Refresh")
+        release.complete(Unit)
+        request.join()
+        assertTrue(session.acceptsResolution(consent))
+        assertNull(session.accessToken.value)
+    }
 
     @Test
     fun backgroundRefreshUsesOneDateSummaryAndLeavesForegroundPairsIntact() = runBlocking {
@@ -48,7 +69,7 @@ class WidgetRepositoryTest {
         val widget = requireNotNull(saved.widgetReport)
         assertEquals(8_340_000L, widget.row?.estimatedEarningsMicros)
         assertEquals(saved.statisticsReports.single().summaryRows?.last(), widget.row)
-        val restart = AdMobRepository(backend, cache, scenario)
+        val restart = AdMobRepository(backend, cache, scenario, session)
         val calls = mutableListOf<Long?>()
         scenario.beforeReport = { calls.add(it) }
         scenario.nowMillis += 60_000L
@@ -78,7 +99,7 @@ class WidgetRepositoryTest {
         assertEquals(account, saved.selectedAccount)
         assertNull(saved.widgetReport)
         assertTrue(saved.homeReports.isEmpty() && saved.statisticsReports.isEmpty())
-        val restart = AdMobRepository(backend, cache, scenario)
+        val restart = AdMobRepository(backend, cache, scenario, session)
         restart.ensureRestored()
         assertNull(restart.snapshot.value.widgetReport)
 
@@ -228,7 +249,7 @@ class WidgetRepositoryTest {
         val report = requireNotNull(saved.widgetReport)
         assertFalse(saved.widgetNeedsReconnect)
         cache.write(saved.copy(widgetReport = report.copy(reportingTimeZone = "UTC")))
-        val restarted = AdMobRepository(backend, cache, scenario)
+        val restarted = AdMobRepository(backend, cache, scenario, session)
         restarted.ensureRestored()
         assertNull(restarted.snapshot.value.widgetReport)
     }

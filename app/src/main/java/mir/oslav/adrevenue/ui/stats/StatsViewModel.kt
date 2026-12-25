@@ -209,10 +209,11 @@ class StatsViewModel @Inject constructor(
                 repository.snapshot
                     .map { snapshot -> snapshot.selectedAccount }
                     .distinctUntilChanged(),
-                authSession.accessToken,
+                // A successful silent token replacement must not cancel the active report pair.
+                authSession.accessToken.map { !it.isNullOrBlank() }.distinctUntilChanged(),
                 isOnline,
                 isPaneActive,
-            ) { selected, account, accessToken, online, paneActive ->
+            ) { selected, account, hasToken, online, paneActive ->
                 StatisticsLoadRequest(
                     period = selected.toPeriod(
                         reportingTimeZone = account?.reportingTimeZone.orEmpty(),
@@ -220,7 +221,7 @@ class StatsViewModel @Inject constructor(
                     accountName = account?.name?.takeIf { it == selected.entry?.publisher },
                     sourceYear = selected.sourceYear,
                     compare = selected.compareWeek,
-                    accessToken = accessToken,
+                    hasToken = hasToken,
                     isOnline = online,
                     isPaneActive = paneActive,
                     refreshGeneration = selected.refreshGeneration,
@@ -240,7 +241,7 @@ class StatsViewModel @Inject constructor(
                             )
                         }
 
-                        request.accessToken.isNullOrBlank() -> operationState.update {
+                        !request.hasToken -> operationState.update {
                             it.copy(
                                 isLoading = it.isAuthorizing,
                                 needsAuthorization = !it.isAuthorizing && !authSession.reconnectRequired.value,
@@ -441,13 +442,24 @@ class StatsViewModel @Inject constructor(
         }
     }
 
+    fun authorizationCanceled() {
+        operationState.update {
+            it.copy(
+                isLoading = false,
+                isAuthorizing = false,
+                needsAuthorization = false,
+                message = if (uiState.value.report != null) null else UiMessage(UiMessageKind.RefreshFailed),
+            )
+        }
+    }
+
     fun authorizationFailed(throwable: Throwable) {
         operationState.update {
             it.copy(
                 isLoading = false,
                 isAuthorizing = false,
                 needsAuthorization = false,
-                message = UiMessage.fromThrowable(
+                message = if (authSession.reconnectRequired.value) null else UiMessage.fromThrowable(
                     throwable = throwable,
                     fallbackKind = UiMessageKind.AuthorizationFailed,
                 ),
@@ -459,7 +471,7 @@ class StatsViewModel @Inject constructor(
 
     private suspend fun refreshReport(request: StatisticsLoadRequest) {
         val accountName = checkNotNull(value = request.accountName)
-        val accessToken = checkNotNull(value = request.accessToken)
+        var accessToken = authSession.accessToken.value ?: return
         val force = request.refreshGeneration != handledRefresh
         handledRefresh = request.refreshGeneration
         val comparedPeriod = operationState.value.comparedPeriod?.takeIf { it == request.period }
@@ -477,6 +489,8 @@ class StatsViewModel @Inject constructor(
             if (!force && cached?.isFresh(clock.now()) == true) return@withContext
             // A cache hit must not flash the loader or briefly disable manual refresh.
             operationState.value = loading
+            // The first week may have renewed access before the comparison was requested.
+            accessToken = authSession.accessToken.value ?: return@withContext
             repository.refreshStatisticsReport(
                 accessToken = accessToken,
                 accountName = accountName,
@@ -625,7 +639,7 @@ private data class StatisticsLoadRequest(
     val accountName: String?,
     val sourceYear: StatisticsPeriod?,
     val compare: Boolean,
-    val accessToken: String?,
+    val hasToken: Boolean,
     val isOnline: Boolean,
     val isPaneActive: Boolean,
     val refreshGeneration: Long,

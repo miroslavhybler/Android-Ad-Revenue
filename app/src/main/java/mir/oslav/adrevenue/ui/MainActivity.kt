@@ -35,6 +35,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
@@ -202,11 +203,12 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun requestAdMobAuthorization(
         target: AuthorizationTarget,
-        accountId: String? = homeViewModel.uiState.value.snapshot.signedInUser?.id,
+        accountId: String? = homeViewModel.signedInAccountId,
         interactive: Boolean = true,
     ) {
         val attempt = authSession.begin() ?: return
         try {
+            check(!accountId.isNullOrBlank()) { "No signed-in Google account" }
             val result = authClient.requestAdMobAuthorization(this, accountId, authSession.rejectedToken)
             if (!authSession.isActive(attempt)) return
             when (result) {
@@ -215,13 +217,16 @@ class MainActivity : ComponentActivity() {
                     // A background retry can obtain a token silently. Only a user action
                     // may launch consent, including after a cold restart.
                     if (!interactive) {
-                        dispatchAuthorizationCancellation(target)
+                        dispatchAuthorizationCancellation(target, requiresConsent = true)
                         return
                     }
                     val request = IntentSenderRequest.Builder(result.pendingIntent.intentSender).build()
                     registerConsent(authSession.awaitResolution(attempt, target.name)).launch(request)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            if (authSession.isActive(attempt)) dispatchAuthorizationCancellation(target)
+            throw cancelled
         } catch (failure: Exception) {
             if (authSession.isActive(attempt)) dispatchAuthorizationFailure(failure, target)
         }
@@ -272,7 +277,11 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        finishFailedAttempt(target, failed = true)
+        finishFailedAttempt(
+            target,
+            failed = true,
+            requiresConsent = authSession.resolution != null || throwable is AdMobAccessRequiredException,
+        )
         when (target) {
             AuthorizationTarget.SignIn -> authViewModel.authorizationFailed(throwable = throwable)
             AuthorizationTarget.Refresh -> homeViewModel.authorizationFailed(throwable = throwable)
@@ -280,21 +289,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun finishFailedAttempt(target: AuthorizationTarget, failed: Boolean = false) {
-        if (target == AuthorizationTarget.SignIn) authSession.clear() else authSession.authorizationFailed(failed)
+    private fun finishFailedAttempt(
+        target: AuthorizationTarget,
+        failed: Boolean = false,
+        requiresConsent: Boolean,
+    ) {
+        if (target == AuthorizationTarget.SignIn) authSession.clear()
+        else authSession.authorizationFailed(failed = failed, requiresConsent = requiresConsent)
     }
 
-    private fun dispatchAuthorizationCancellation(target: AuthorizationTarget) {
-        finishFailedAttempt(target)
+    private fun dispatchAuthorizationCancellation(
+        target: AuthorizationTarget,
+        requiresConsent: Boolean = authSession.resolution != null,
+    ) {
+        finishFailedAttempt(target, requiresConsent = requiresConsent)
         when (target) {
             AuthorizationTarget.SignIn -> authViewModel.signInCanceled()
-            AuthorizationTarget.Refresh -> homeViewModel.authorizationFailed(
-                IllegalStateException("AdMob authorization was canceled."),
-            )
-
-            AuthorizationTarget.Statistics -> statsViewModel.authorizationFailed(
-                IllegalStateException("AdMob authorization was canceled."),
-            )
+            AuthorizationTarget.Refresh -> homeViewModel.authorizationCanceled()
+            AuthorizationTarget.Statistics -> statsViewModel.authorizationCanceled()
         }
     }
 

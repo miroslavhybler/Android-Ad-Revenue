@@ -529,6 +529,7 @@ class RevenueJourneyTest {
             backend = MockAdMobBackend(entry.scenario()),
             cache = entry.cache(),
             clock = entry.scenario(),
+            authSession = entry.authSession(),
         )
         runBlocking { coldRepository.restore() }
         check(coldRepository.snapshot.value.statisticsReports == saved.statisticsReports)
