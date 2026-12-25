@@ -70,7 +70,7 @@ The `realDebug` build uses Google sign-in and requests read-only AdMob access (`
 
 4. Select `realDebug` in Android Studio or run `./gradlew :app:installRealDebug`. Open the app and sign in.
 
-The real variant builds without a web client ID, but sign-in requires it. Keep `local.properties` out of Git. The app does not need an OAuth client secret. Use sample data when sharing screenshots or bug reports.
+The real debug build works without a web client ID, but sign-in and packaging `realRelease` require one. Keep `local.properties` out of Git. The app does not need an OAuth client secret. Use sample data when sharing screenshots or bug reports.
 
 ## Development
 
