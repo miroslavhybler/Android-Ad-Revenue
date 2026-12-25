@@ -1,10 +1,15 @@
 package mir.oslav.adrevenue.ui.auth
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,23 +21,47 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.R
 
 @Composable
-internal fun AuthHeader(modifier: Modifier = Modifier, step: AuthStep, showArtwork: Boolean) {
+internal fun rememberEarningsEntrance(visible: Boolean): State<Float> {
+    var started by rememberSaveable { mutableStateOf(value = false) }
+    LaunchedEffect(visible) {
+        if (visible) started = true
+    }
+    return animateFloatAsState(
+        targetValue = if (started || LocalInspectionMode.current) 1f else 0f,
+        // Let the splash fade clear the chart. The system motion scale applies to both timings.
+        animationSpec = tween(durationMillis = 1_100, delayMillis = 150, easing = LinearEasing),
+        label = "auth-earnings-entrance",
+    )
+}
+
+@Composable
+internal fun AuthHeader(modifier: Modifier = Modifier, step: AuthStep, artworkProgress: State<Float>?) {
     val colors = MaterialTheme.colorScheme
+    val showArtwork = artworkProgress != null
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = if (showArtwork) MaterialTheme.shapes.extraLarge else RectangleShape,
@@ -69,36 +98,64 @@ internal fun AuthHeader(modifier: Modifier = Modifier, step: AuthStep, showArtwo
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-            if (showArtwork) EarningsIllustration()
+            if (artworkProgress != null) EarningsIllustration(progress = artworkProgress)
         }
     }
 }
 
 @Composable
-private fun EarningsIllustration(modifier: Modifier = Modifier) {
+private fun EarningsIllustration(modifier: Modifier = Modifier, progress: State<Float>) {
     val colors = MaterialTheme.colorScheme
-    Canvas(modifier = modifier.fillMaxWidth().height(78.dp)) {
-        val bars = floatArrayOf(.22f, .32f, .19f, .41f, .52f, .43f, .28f, .39f, .61f, .46f, .66f, .84f)
-        val slot = size.width / bars.size
-        bars.forEachIndexed { index, fraction ->
-            val height = size.height * fraction
-            drawRoundRect(
-                color = colors.onPrimary.copy(alpha = .16f),
-                topLeft = Offset(slot * (index + .14f), size.height - height),
-                size = Size(slot * .72f, height + 8.dp.toPx()),
-                cornerRadius = CornerRadius(8.dp.toPx()),
-            )
-        }
+    Spacer(modifier = modifier.fillMaxWidth().height(78.dp).drawWithCache {
+        if (size.isEmpty()) return@drawWithCache onDrawBehind {}
         val w = size.width
         val h = size.height
-        val endpoint = Offset(w * .92f, h * .19f)
+        val bars = floatArrayOf(.18f, .28f, .22f, .38f, .53f, .44f, .32f, .39f, .56f, .48f, .62f, .8f)
+        val slot = w * .92f / bars.size
+        val firstX = w * .04f + slot / 2f
+        val radius = 8.dp.toPx()
+        val endpoint = Offset(firstX + slot * bars.lastIndex, h * (1f - bars.last()))
         val line = Path().apply {
             moveTo(0f, h * .82f)
-            cubicTo(w * .22f, h * .86f, w * .24f, h * .18f, w * .43f, h * .44f)
-            cubicTo(w * .64f, h * .76f, w * .72f, h * .28f, endpoint.x, endpoint.y)
+            cubicTo(w * .20f, h * .86f, w * .25f, h * .13f, w * .44f, h * .43f)
+            cubicTo(w * .63f, h * .74f, w * .72f, h * .31f, endpoint.x, endpoint.y)
         }
-        drawPath(path = line, color = colors.onPrimary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-        drawCircle(color = colors.primary, radius = 9.dp.toPx(), center = endpoint)
-        drawCircle(color = colors.tertiaryContainer, radius = 6.dp.toPx(), center = endpoint)
-    }
+        val measure = PathMeasure().apply { setPath(path = line, forceClosed = false) }
+        val trace = Path()
+        val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+        onDrawBehind {
+            val time = progress.value
+            // Stagger the bars just ahead of the point tracing the earnings curve.
+            bars.forEachIndexed { index, fraction ->
+                val start = .42f * index / bars.lastIndex
+                val rise = LinearOutSlowInEasing.transform(((time - start) / .34f).coerceIn(0f, 1f))
+                val height = h * fraction * (.16f + .84f * rise)
+                drawRoundRect(
+                    color = colors.onPrimary,
+                    alpha = if (index == bars.lastIndex) .26f else .16f,
+                    topLeft = Offset(firstX + slot * (index - .33f), h - height),
+                    size = Size(slot * .66f, height + radius),
+                    cornerRadius = CornerRadius(radius),
+                )
+            }
+
+            val travel = EaseInOutSine.transform(((time - .08f) / .74f).coerceIn(0f, 1f))
+            if (travel == 0f) return@onDrawBehind
+            val distance = measure.length * travel
+            trace.reset()
+            measure.getSegment(startDistance = 0f, stopDistance = distance, destination = trace)
+            drawPath(path = trace, color = colors.onPrimary, style = stroke)
+
+            val point = measure.getPosition(distance = distance)
+            val arrival = LinearOutSlowInEasing.transform(((time - .80f) / .20f).coerceIn(0f, 1f))
+            drawCircle(
+                color = colors.tertiaryContainer,
+                radius = (8f + 7f * arrival).dp.toPx(),
+                center = point,
+                alpha = .2f,
+            )
+            drawCircle(color = colors.primary, radius = 8.dp.toPx(), center = point)
+            drawCircle(color = colors.tertiaryContainer, radius = 5.5.dp.toPx(), center = point)
+        }
+    })
 }

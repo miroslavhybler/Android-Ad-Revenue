@@ -91,7 +91,11 @@ private fun AuthPaneImpl(
             contentAlignment = Alignment.Center,
         ) {
             val availableHeight = maxHeight
-            val showArtwork = availableHeight >= 520.dp * LocalDensity.current.fontScale
+            val hasRoomForArtwork = availableHeight >= 520.dp * LocalDensity.current.fontScale
+            fun showArtwork(step: AuthStep) = hasRoomForArtwork && step == AuthStep.SignIn
+
+            // Keep playback with this Auth entry across step changes and compact layouts.
+            val artworkProgress = rememberEarningsEntrance(visible = showArtwork(state.step))
             AnimatedContent(
                 targetState = state,
                 contentKey = { it.step },
@@ -110,7 +114,10 @@ private fun AuthPaneImpl(
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
                     if (availableHeight >= 360.dp) {
-                        AuthHeader(step = current.step, showArtwork = showArtwork && current.step == AuthStep.SignIn)
+                        AuthHeader(
+                            step = current.step,
+                            artworkProgress = if (showArtwork(current.step)) artworkProgress else null,
+                        )
                     }
                     when (current.step) {
                         AuthStep.SignIn -> SignInStep(
