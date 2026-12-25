@@ -1,10 +1,17 @@
 package mir.oslav.adrevenue.ui.search
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -227,12 +235,19 @@ private fun SearchHeader(
         }
     }
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        if (!compact) {
+        AnimatedVisibility(
+            // Measure the field first so even a sudden keyboard resize cannot squeeze it.
+            modifier = Modifier.weight(1f, fill = false),
+            visible = !compact,
+            enter = expandVertically(tween(180), expandFrom = Alignment.Top) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(150), shrinkTowards = Alignment.Top) + fadeOut(tween(100)),
+        ) {
             Row(
                 modifier = Modifier.heightIn(min = 60.dp).padding(start = if (onBack == null) 20.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                backButton()
+                // In guest mode Back moves into the field as soon as the title starts exiting.
+                if (compact && onBack != null) Spacer(Modifier.size(48.dp)) else backButton()
                 Text(
                     modifier = Modifier.semantics { heading() },
                     text = stringResource(id = R.string.search_title),

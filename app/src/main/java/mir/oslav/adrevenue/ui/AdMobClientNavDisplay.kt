@@ -12,12 +12,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.recalculateWindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -253,9 +251,8 @@ private fun PrimaryNavigation(
     onNavigate: (Destination) -> Unit,
 ) {
     val rail = type == NavigationSuiteType.NavigationRail
-    val insets = if (rail) {
-        WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
-    } else WindowInsets(0)
+    // Measure against the full rail even when the keyboard covers its lower tabs.
+    val insets = if (rail) NavigationRailDefaults.windowInsets else WindowInsets(0)
     BoxWithConstraints(modifier.windowInsetsPadding(insets)) {
         // Material's rail has 4 dp gaps and end padding. Allow for the scaled label
         // below each icon, then use icon-only tabs when the labels no longer fit.
@@ -263,8 +260,7 @@ private fun PrimaryNavigation(
         val available = (maxHeight - 4.dp * (count + 1)) / count
         val lineHeight = MaterialTheme.typography.labelMedium.lineHeight
         val compact = rail && available < 40.dp + with(LocalDensity.current) { lineHeight.toDp() }
-        // If scrolling is unavoidable, keep the full indicator inside the selected
-        // item's bounds so it scrolls completely clear of the keyboard.
+        // When the window itself is too short, keep full-sized, scrollable targets.
         val size = if (compact && available >= 48.dp) Modifier.height(available.coerceAtMost(56.dp)) else Modifier
         val scroll = rememberScrollState()
         val selected = remember { BringIntoViewRequester() }

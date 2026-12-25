@@ -3,6 +3,7 @@ package mir.oslav.adrevenue.ui
 import android.graphics.Insets
 import android.os.Looper
 import android.view.WindowInsets
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import mir.oslav.adrevenue.R
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,29 +72,92 @@ class PrimaryNavigationLayoutTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w998dp-h448dp-land-mdpi")
-    fun landscapeSearchKeepsAFullHeightFieldAboveATallKeyboard() =
-        checkSearchKeyboard(imeHeight = 314)
+    fun landscapeSearchKeepsAFullHeightFieldAboveATallKeyboard() = checkSearchKeyboard(
+        imeHeight = 314,
+        fixedElements = destinations.map { hasText(it) and hasClickAction() } +
+            hasText(compose.activity.getString(R.string.search_detail_placeholder)),
+    )
 
-    private fun checkSearchKeyboard(imeHeight: Int) {
+    @Test
+    @Config(qualifiers = "en-rUS-w640dp-h320dp-land-mdpi")
+    fun compactRailIconsStayInPlaceWhenTyping() = checkSearchKeyboard(
+        imeHeight = 192,
+        fixedElements = destinations.map { hasContentDescription(it) and hasClickAction() },
+    )
+
+    @Test
+    @Config(qualifiers = "en-rUS-w998dp-h448dp-land-mdpi")
+    fun guidesTitleAnimatesInBothDirectionsAndCanReverseWithoutLosingInput() {
+        awaitHome()
+        compose.onNode(primaryDestination("Search")).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        val title = compose.onNode(hasText(compose.activity.getString(R.string.search_title)))
+        field.performClick().performTextInput("i")
+        keyboard(0)
+        val id = field.fetchSemanticsNode().id
+        fun fieldTop() = field.assertIsFocused().assertTextContains("i").getUnclippedBoundsInRoot().let {
+            check(field.fetchSemanticsNode().id == id && it.bottom - it.top >= 56.dp)
+            it.top
+        }
+        val expanded = fieldTop()
+        compose.mainClock.autoAdvance = false
+        try {
+            keyboard(262)
+            compose.mainClock.advanceTimeBy(80)
+            val closing = fieldTop()
+            compose.mainClock.advanceTimeBy(300)
+            val collapsed = fieldTop()
+            check(closing > collapsed && closing < expanded)
+            title.assertDoesNotExist()
+
+            keyboard(0)
+            compose.mainClock.advanceTimeBy(96)
+            val opening = fieldTop()
+            check(opening > collapsed && opening < expanded)
+            keyboard(262)
+            compose.mainClock.advanceTimeBy(400)
+            check(fieldTop() == collapsed)
+            keyboard(0)
+            compose.mainClock.advanceTimeBy(300)
+            check(fieldTop() == expanded)
+            title.assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun keyboard(height: Int) {
+        compose.runOnIdle {
+            compose.activity.window.decorView.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 24, 0, 0))
+                    .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24))
+                    .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, height))
+                    .setVisible(WindowInsets.Type.ime(), height > 0)
+                    .build(),
+            )
+        }
+        compose.waitForIdle()
+    }
+
+    private fun checkSearchKeyboard(imeHeight: Int, fixedElements: List<SemanticsMatcher> = emptyList()) {
         awaitHome()
         compose.onNode(primaryDestination("Search")).performClick()
         val field = compose.onNode(hasSetTextAction())
         field.performClick().performTextInput("i")
         val root = compose.onRoot().getUnclippedBoundsInRoot()
-        fun keyboard(height: Int) {
-            compose.runOnIdle {
-                compose.activity.window.decorView.dispatchApplyWindowInsets(
-                    WindowInsets.Builder()
-                        .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 24, 0, 0))
-                        .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24))
-                        .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, height))
-                        .setVisible(WindowInsets.Type.ime(), height > 0)
-                        .build(),
-                )
+        // Compare with identical system bars. The keyboard overlays the rail and empty
+        // detail pane, while the active list must still end at the top of the keyboard.
+        keyboard(0)
+        val positions = fixedElements.associateWith { compose.onNode(it).getUnclippedBoundsInRoot() }
+        fun checkPositions() {
+            for ((matcher, before) in positions) {
+                val after = compose.onNode(matcher).getUnclippedBoundsInRoot()
+                check(after == before) { "${matcher.description} moved from $before to $after" }
             }
-            compose.waitForIdle()
         }
         keyboard(imeHeight)
+        checkPositions()
         val top = root.bottom - imeHeight.dp
         val input = field.assertIsFocused().assertTextContains("i").getUnclippedBoundsInRoot()
         check(input.top >= 24.dp && input.bottom <= top && input.bottom - input.top >= 56.dp) {
@@ -101,6 +166,7 @@ class PrimaryNavigationLayoutTest {
         val results = compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
         check(results.bottom == top && results.top < top) { "Results $results must reach $top" }
         keyboard(0)
+        checkPositions()
         field.assertIsDisplayed().assertTextContains("i")
         compose.onNode(primaryDestination("Home")).assertIsDisplayed().performClick()
         awaitHome()
