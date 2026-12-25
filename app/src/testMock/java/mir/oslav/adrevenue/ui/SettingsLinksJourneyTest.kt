@@ -9,13 +9,18 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import mir.oslav.adrevenue.BuildConfig
+import mir.oslav.adrevenue.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -44,7 +49,7 @@ class SettingsLinksJourneyTest {
 
         compose.onNodeWithText("Settings").performClick()
         await("settings-list")
-        row("settings-list", "settings-feedback").performClick()
+        row("settings-feedback").performClick()
 
         val chooser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
@@ -66,13 +71,13 @@ class SettingsLinksJourneyTest {
     fun settingsOpensRepositoryAndOnlyTheChosenSocialNetwork() {
         await("home-amount")
         compose.onNodeWithText("Settings").performClick()
-        val list = "settings-list"
-        checkSharedRows(list)
+        await("settings-list")
+        checkSharedRows()
 
-        row(list, "settings-github").performClick()
+        row("settings-github").performClick()
         assertLink("https://github.com/miroslavhybler/Android-Ad-Revenue")
 
-        row(list, "settings-social").performClick()
+        row("settings-social").performClick()
         compose.onNodeWithText("Follow Miroslav").assertIsDisplayed()
         tag("settings-facebook").assertIsDisplayed()
             .assertTextEquals("Mir oslav")
@@ -96,26 +101,59 @@ class SettingsLinksJourneyTest {
     }
 
     @Test
-    fun aboutKeepsTheConsoleAndReturnsToHome() {
+    fun settingsStartsAtTheAccountAndIncludesTheAppSummaryAndConsole() {
+        await("home-amount")
+        compose.onNodeWithText("Settings").performClick()
+        await("settings-list")
+        tag("account-sign-out").assertIsDisplayed()
+        tag("about-back").assertDoesNotExist()
+
+        val body = compose.activity.getString(R.string.settings_body)
+        tag("settings-list").performScrollToNode(hasText(body))
+        compose.onNodeWithText(body).performScrollTo()
+        checkAboutSummary()
+        val disclaimer = compose.activity.getString(R.string.not_affiliated_with_google)
+        tag("settings-list").performScrollToNode(hasText(disclaimer))
+        compose.onNodeWithText(disclaimer).assertIsDisplayed()
+        row("about-console").performClick()
+        assertLink("https://admob.google.com/")
+    }
+
+    @Test
+    fun aboutOpensTheSummaryInSettingsAndReturnsToHome() {
         await("home-amount")
         compose.onNodeWithText("About").performClick()
-        val list = "about-list"
-        checkSharedRows(list)
-        row(list, "about-console").performClick()
+        await("settings-list")
+        checkAboutSummary()
+
+        compose.activityRule.scenario.recreate()
+        await("settings-list")
+        checkAboutSummary()
+        checkSharedRows()
+        row("about-console").performClick()
         assertLink("https://admob.google.com/")
+
+        row("settings-local-cache").assertIsOn().performClick()
+        tag("settings-cancel-cache-off").performClick()
+        tag("settings-local-cache").assertIsOn()
         tag("about-back").performClick()
         await("home-amount")
         tag("home-amount").assertIsDisplayed()
     }
 
-    private fun checkSharedRows(list: String) {
-        await(list)
-        row(list, "settings-feedback").assertIsEnabled().assertTextEquals("Feedback/Issue")
-        row(list, "settings-rate").assertIsEnabled()
-        row(list, "settings-github").assertIsEnabled()
-        row(list, "settings-social").assertIsEnabled().assertTextEquals("Follow the developer")
-        row(list, "settings-privacy").assertIsNotEnabled().assertHasNoClickAction()
-        row(list, "settings-terms").assertIsNotEnabled().assertHasNoClickAction()
+    private fun checkAboutSummary() {
+        val version = compose.activity.getString(R.string.settings_version, BuildConfig.VERSION_NAME)
+        compose.onNodeWithText(version).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_body)).assertIsDisplayed()
+    }
+
+    private fun checkSharedRows() {
+        row("settings-feedback").assertIsEnabled().assertTextEquals("Feedback/Issue")
+        row("settings-rate").assertIsEnabled()
+        row("settings-github").assertIsEnabled()
+        row("settings-social").assertIsEnabled().assertTextEquals("Follow the developer")
+        row("settings-privacy").assertIsNotEnabled().assertHasNoClickAction()
+        row("settings-terms").assertIsNotEnabled().assertHasNoClickAction()
     }
 
     private fun assertLink(url: String) {
@@ -126,8 +164,8 @@ class SettingsLinksJourneyTest {
 
     private fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun row(list: String, name: String) = tag(name).also {
-        tag(list).performScrollToNode(hasTestTag(name))
+    private fun row(name: String) = tag(name).also {
+        tag("settings-list").performScrollToNode(hasTestTag(name))
         it.assertIsDisplayed()
     }
 

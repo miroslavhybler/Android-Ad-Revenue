@@ -94,7 +94,6 @@ import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
 import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
 import mir.oslav.adrevenue.ui.search.SearchPane
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
-import mir.oslav.adrevenue.ui.settings.SettingsPane
 import mir.oslav.adrevenue.ui.settings.SettingsViewModel
 import mir.oslav.adrevenue.ui.stats.StatisticsEntry
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
@@ -319,8 +318,13 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Auth,
         Destination.Home,
         Destination.Statistics,
-        Destination.Search,
-        Destination.Settings -> replaceWith(destination = destination)
+        Destination.Search -> replaceWith(destination = destination)
+
+        is Destination.Settings -> {
+            // Opening About from Home is a drill-down. The Settings tab is a root.
+            if (!destination.openAbout) replaceWith(destination)
+            else if (lastOrNull() == Destination.Home) add(destination)
+        }
 
         Destination.Gallery -> {
             if (lastOrNull() == Destination.Auth) add(element = destination)
@@ -338,8 +342,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         is Destination.GalleryExample,
         is Destination.AppDetail,
         is Destination.Month,
-        is Destination.History,
-        Destination.SettingsAndAbout -> {
+        is Destination.History -> {
             removeAll(predicate = { it == destination })
             add(element = destination)
         }
@@ -380,7 +383,7 @@ private val mainNavigationItems = listOf(
         icon = Icons.Outlined.Search,
     ),
     MainNavigationItem(
-        destination = Destination.Settings,
+        destination = Destination.Settings(),
         labelResource = R.string.navigation_settings,
         icon = Icons.Outlined.Settings,
     ),
@@ -608,17 +611,14 @@ private fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.Settings>(metadata = tabTransition) {
-                SettingsPane(
+            entry<Destination.Settings>(
+                metadata = { if (it.openAbout) emptyMap() else tabTransition },
+            ) { destination ->
+                SettingsAndAboutPane(
                     viewModel = settingsViewModel,
                     onSignOut = onSignOut,
                     onReconnect = { onRefreshClick(true) },
-                )
-            }
-
-            entry<Destination.SettingsAndAbout> {
-                SettingsAndAboutPane(
-                    onBackClick = { backFrom(Destination.SettingsAndAbout) },
+                    onBack = if (destination.openAbout) ({ backFrom(destination) }) else null,
                 )
             }
         },
@@ -736,9 +736,5 @@ sealed interface Destination : NavKey {
 
     @Keep
     @Serializable
-    data object Settings : Destination
-
-    @Keep
-    @Serializable
-    data object SettingsAndAbout : Destination
+    data class Settings(val openAbout: Boolean = false) : Destination
 }

@@ -26,7 +26,7 @@ class SettingsLinksTest {
 
     @Test
     fun feedbackWithoutEmailAppShowsContactDetailsAndCanBeDismissed() {
-        compose.setContent { AdRevenueTheme { OtherSettings() } }
+        compose.setContent { AdRevenueTheme { SettingsLinks() } }
 
         compose.onNodeWithTag("settings-feedback").performClick()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -48,7 +48,7 @@ class SettingsLinksTest {
         }
         compose.setContent {
             CompositionLocalProvider(LocalUriHandler provides handler) {
-                AdRevenueTheme { OtherSettings() }
+                AdRevenueTheme { SettingsLinks() }
             }
         }
 
