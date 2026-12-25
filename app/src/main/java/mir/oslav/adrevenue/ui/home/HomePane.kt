@@ -766,6 +766,10 @@ private fun ReportDetails(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(space = 12.dp),
             ) {
+                Text(
+                    text = stringResource(R.string.home_report_scope),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 listOf(
                     R.string.home_date_label to dates,
                     R.string.account_reporting_time_zone to period.reportingTimeZone,

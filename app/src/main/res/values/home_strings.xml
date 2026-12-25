@@ -15,6 +15,7 @@
     <string name="home_cached_time">Saved %1$s</string>
     <string name="report_delayed">AdMob data delayed · Checked %1$s</string>
     <string name="home_information">Report details</string>
+    <string name="home_report_scope">Estimated earnings from the AdMob Network. Revenue from third-party mediation sources is not included.</string>
     <string name="home_date_label">Report dates</string>
     <string name="home_close">Close</string>
     <string name="home_open_history">Daily history</string>
