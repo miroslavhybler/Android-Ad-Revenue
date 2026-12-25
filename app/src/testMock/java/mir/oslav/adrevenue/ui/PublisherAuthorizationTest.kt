@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -48,7 +49,9 @@ class PublisherAuthorizationTest {
 
     private fun signOut() {
         until { enabled("home-refresh") && entry.repository().snapshot.value.homeReports.isNotEmpty() }
-        compose.onNodeWithText("Settings").performClick()
+        val settings = compose.onNode(primaryDestination("Settings"))
+        if (!settings.isDisplayed()) settings.performScrollTo()
+        settings.assertIsDisplayed().performClick()
         until { enabled("account-sign-out") }
         compose.onNodeWithTag("account-sign-out").performClick()
         compose.onNodeWithTag("account-confirm-sign-out").performClick()
