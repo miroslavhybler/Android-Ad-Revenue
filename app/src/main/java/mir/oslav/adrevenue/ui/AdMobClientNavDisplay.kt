@@ -350,7 +350,6 @@ private fun AdMobClientNavDisplay(
             fadeIn(tween(180)) togetherWith fadeOut(tween(180))
         }
     }
-    val mainPane = remember { ListDetailSceneStrategy.listPane() + tabTransition }
     val searchPane = remember {
         ListDetailSceneStrategy.listPane(
             sceneKey = Destination.Search,
@@ -448,9 +447,7 @@ private fun AdMobClientNavDisplay(
                     viewModel = statsViewModel,
                 )
             }
-            entry<Destination.Auth>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
+            entry<Destination.Auth> {
                 AuthPane(
                     onReauthorize = onReauthorize,
                     onNavigate = onNavigate,
@@ -460,9 +457,7 @@ private fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.Home>(
-                metadata = mainPane,
-            ) {
+            entry<Destination.Home>(metadata = tabTransition) {
                 Box(viewport.modifier(backStack)) {
                     HomePane(
                         listState = homeList,
@@ -552,9 +547,7 @@ private fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.SettingsAndAbout>(
-                metadata = ListDetailSceneStrategy.detailPane(),
-            ) {
+            entry<Destination.SettingsAndAbout> {
                 SettingsAndAboutPane(
                     onBackClick = { backFrom(Destination.SettingsAndAbout) },
                 )

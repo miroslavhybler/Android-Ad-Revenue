@@ -117,7 +117,8 @@ fun HomePane(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     val tipDismissed = LocalAppSettings.current.widgetTipDismissed
-    var widgetMissing by remember { mutableStateOf(false) }
+    // Keep the header height stable while Back restores the list's scroll offset.
+    var widgetMissing by rememberSaveable { mutableStateOf(false) }
     if (!tipDismissed) {
         // A widget can be placed or removed in the launcher while Home is paused.
         val context = LocalContext.current.applicationContext
