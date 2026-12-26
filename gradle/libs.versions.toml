@@ -5,6 +5,8 @@ composeCharts = "1.0.0"
 coreKtx = "1.19.1"
 coreSplashscreen = "1.2.0"
 jetUtils = "1.3.3"
+jetAdmobAds = "2.0.0-beta01"
+ump = "4.0.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 junitVersion = "1.3.0"
@@ -39,6 +41,8 @@ androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = 
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 compose-charts = { module = "io.github.ehsannarmani:compose-charts", version.ref = "composeCharts" }
 jet-utils = { module = "com.github.miroslavhybler:jet-utils", version.ref = "jetUtils" }
+jet-admob-ads = { module = "com.github.miroslavhybler:jet-admob-ads", version.ref = "jetAdmobAds" }
+google-ump = { module = "com.google.android.ump:user-messaging-platform", version.ref = "ump" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

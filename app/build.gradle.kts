@@ -1,3 +1,4 @@
+import com.android.build.api.variant.BuildConfigField
 import java.util.Properties
 
 plugins {
@@ -9,6 +10,10 @@ plugins {
 }
 
 val admobWebClientId = readLocalProperty(name = "ADMOB_WEB_CLIENT_ID").escapedBuildConfigString()
+val samplePublisher = "ca-app-pub-3940256099942544"
+val sampleAppId = "$samplePublisher~3347511713"
+val productionAppId = readLocalProperty("ADMOB_APP_ID").trim()
+val productionBannerId = readLocalProperty("ADMOB_HOME_BANNER_AD_UNIT_ID").trim()
 val developerKnowledgeApiKey = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_API_KEY").escapedBuildConfigString()
 val developerKnowledgeAndroidCert = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_ANDROID_CERT").escapedBuildConfigString()
 
@@ -49,8 +54,10 @@ android {
     buildTypes {
         debug {
             versionNameSuffix = "-debug"
+            manifestPlaceholders["adMobAppId"] = sampleAppId
         }
         release {
+            manifestPlaceholders["adMobAppId"] = productionAppId
             isShrinkResources = true
             optimization {
                 enable = true
@@ -82,16 +89,44 @@ android {
     }
 }
 
-// A public checkout must be able to build the sample and run tests without OAuth setup.
-// Only the packaged real app requires a configured web client.
-if (admobWebClientId.isBlank()) {
-    val verifyRealReleaseAuth = tasks.register("verifyRealReleaseAuth") {
+// Google's sample app and inline adaptive unit are used exclusively by realDebug.
+androidComponents {
+    onVariants(selector().withFlavor("dataSource" to "real")) { variant ->
+        val debug = variant.buildType == "debug"
+        val appId = if (debug) sampleAppId else productionAppId
+        val bannerId = if (debug) "$samplePublisher/9214589741" else productionBannerId
+        val fields = checkNotNull(variant.buildConfigFields)
+        fields.put("ADMOB_APP_ID", BuildConfigField("String", "\"${appId.escapedBuildConfigString()}\"", null))
+        fields.put(
+            "ADMOB_HOME_BANNER_AD_UNIT_ID",
+            BuildConfigField("String", "\"${bannerId.escapedBuildConfigString()}\"", null),
+        )
+    }
+}
+
+// Public checkouts can compile and test without a publisher account. Fail closed at packaging.
+val missingReleaseConfig = buildList {
+    if (admobWebClientId.isBlank()) add("ADMOB_WEB_CLIENT_ID")
+    if (!productionAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}")) || productionAppId.startsWith(samplePublisher)) {
+        add("ADMOB_APP_ID")
+    }
+    if (!productionBannerId.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) ||
+        productionBannerId.startsWith(samplePublisher) ||
+        productionBannerId.substringBefore('/') != productionAppId.substringBefore('~')
+    ) {
+        add("ADMOB_HOME_BANNER_AD_UNIT_ID")
+    }
+}
+if (missingReleaseConfig.isNotEmpty()) {
+    val message = "Set valid production values in local.properties before packaging realRelease: " +
+        missingReleaseConfig.joinToString()
+    val verifyRealReleaseConfig = tasks.register("verifyRealReleaseConfig") {
         doLast {
-            throw GradleException("Set ADMOB_WEB_CLIENT_ID in local.properties before packaging realRelease.")
+            throw GradleException(message)
         }
     }
     tasks.matching { it.name == "packageRealRelease" || it.name == "packageRealReleaseBundle" }
-        .configureEach { dependsOn(verifyRealReleaseAuth) }
+        .configureEach { dependsOn(verifyRealReleaseConfig) }
 }
 
 dependencies {
@@ -135,6 +170,8 @@ dependencies {
     "realImplementation"(libs.androidx.credentials.play.services.auth)
     "realImplementation"(libs.google.identity.googleid)
     "realImplementation"(libs.google.play.services.auth)
+    "realImplementation"(libs.jet.admob.ads)
+    "realImplementation"(libs.google.ump)
     "realImplementation"(libs.kotlinx.coroutines.play.services)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
