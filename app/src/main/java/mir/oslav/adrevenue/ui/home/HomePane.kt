@@ -32,9 +32,6 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
@@ -55,7 +52,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -166,7 +166,7 @@ fun HomePane(
 }
 
 @Composable
-private fun HomePaneImpl(
+internal fun HomePaneImpl(
     currentState: HomeUiState,
     listState: LazyListState,
     showWidgetTip: Boolean,
@@ -217,7 +217,31 @@ private fun HomePaneImpl(
         )
     } else null
 
-    Scaffold { padding ->
+    // The title gives way to the amount first. Move the controls only as their row reaches the bar.
+    var summaryHeight by remember { mutableIntStateOf(0) }
+    val stage by remember(listState) {
+        derivedStateOf {
+            val scroll = listState.firstVisibleItemScrollOffset
+            when {
+                listState.firstVisibleItemIndex > 0 -> HomeBarStage.EarningsAndActions
+                summaryHeight == 0 -> HomeBarStage.Title
+                scroll >= summaryHeight * .72f -> HomeBarStage.EarningsAndActions
+                scroll >= summaryHeight * .32f -> HomeBarStage.Earnings
+                else -> HomeBarStage.Title
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            HomeTopBar(
+                state = state,
+                stage = stage,
+                onDetails = { showInfo = true },
+                onRefresh = onRefresh,
+            )
+        },
+    ) { padding ->
         PullToRefreshBox(
             modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
             isRefreshing = state.isRefreshing && !waitingForPeriod,
@@ -246,26 +270,9 @@ private fun HomePaneImpl(
                     Column(
                         modifier = Modifier.fillMaxWidth().zIndex(1f).background(MaterialTheme.colorScheme.background),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Insights,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                modifier = Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
                         EarningsSummary(
-                            modifier = reportMotion,
+                            modifier = reportMotion.onSizeChanged { summaryHeight = it.height },
+                            actionsPinned = stage == HomeBarStage.EarningsAndActions,
                             state = state,
                             onPeriodSelected = onPeriodSelected,
                             onDetails = { showInfo = true },
@@ -538,6 +545,7 @@ private fun AppIdentifier(modifier: Modifier = Modifier, appId: String) {
 @Composable
 private fun EarningsSummary(
     modifier: Modifier = Modifier,
+    actionsPinned: Boolean,
     state: HomeUiState,
     onPeriodSelected: (HomePeriod) -> Unit,
     onRefresh: () -> Unit,
@@ -558,19 +566,14 @@ private fun EarningsSummary(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(
-                        if (!state.showingWidgetEstimate && state.report?.subtotal == true) {
-                            R.string.report_subtotal
-                        } else R.string.home_metric_estimated_earnings,
-                    ),
+                    text = state.earningsLabel(),
                     style = typography.titleSmall,
                 )
                 PeriodPicker(selection = state.selection, onSelect = onPeriodSelected)
             }
-            val total = state.totalMicros
-            if (total != null) {
+            if (state.totalMicros != null) {
                 Text(
-                    text = formatStatisticsMoney(micros = total, currencyCode = state.currencyCode),
+                    text = state.earningsAmount(),
                     modifier = Modifier.fillMaxWidth().testTag("home-amount"),
                     style = typography.displayMedium,
                     autoSize = TextAutoSize.StepBased(
@@ -582,13 +585,7 @@ private fun EarningsSummary(
                 )
             } else {
                 Text(
-                    text = stringResource(
-                        when {
-                            state.hasReport -> R.string.home_no_data
-                            state.isRefreshing -> R.string.home_waiting
-                            else -> R.string.home_not_loaded
-                        },
-                    ),
+                    text = state.earningsAmount(),
                     style = typography.headlineSmall,
                     modifier = Modifier.padding(vertical = 6.dp),
                 )
@@ -614,25 +611,11 @@ private fun EarningsSummary(
                     modifier = Modifier.weight(1f).testTag("home-freshness"),
                     style = typography.bodySmall,
                 )
-                IconButton(modifier = Modifier.testTag("home-info"), onClick = onDetails) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.home_information),
-                        tint = colors.onPrimary,
-                    )
-                }
-                IconButton(
-                    modifier = Modifier.testTag("home-refresh"),
-                    onClick = onRefresh,
-                    enabled = state.isOnline && !state.isRefreshing,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = stringResource(
-                            if (state.isRefreshing) R.string.home_refreshing else R.string.home_refresh,
-                        ),
-                        tint = colors.onPrimary.copy(alpha = if (state.isOnline && !state.isRefreshing) 1f else .55f),
-                    )
+                // Preserve the timestamp width and card height when the actions move.
+                Box(modifier = Modifier.size(width = 96.dp, height = 48.dp)) {
+                    if (!actionsPinned) {
+                        EarningsActions(state = state, compact = false, onDetails = onDetails, onRefresh = onRefresh)
+                    }
                 }
             }
         }
@@ -695,7 +678,7 @@ private fun PeriodPicker(
     }
 }
 
-private fun HomePeriod.label() = when (this) {
+internal fun HomePeriod.label() = when (this) {
     HomePeriod.Today -> R.string.statistics_range_today
     HomePeriod.Yesterday -> R.string.home_yesterday
     HomePeriod.SevenDays -> R.string.home_full_week

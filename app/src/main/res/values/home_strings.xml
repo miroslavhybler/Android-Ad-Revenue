@@ -1,5 +1,9 @@
 <resources>
     <string name="home_yesterday">Yesterday</string>
+    <string name="home_compact_period">%1$s · %2$s</string>
+    <string name="home_compact_estimate">Estimate</string>
+    <string name="home_compact_subtotal">Subtotal</string>
+    <string name="home_compact_offline">Offline</string>
     <string name="home_full_week">7 full days</string>
     <string name="home_through_yesterday">Through yesterday</string>
     <string name="home_month">Last 30 days</string>
