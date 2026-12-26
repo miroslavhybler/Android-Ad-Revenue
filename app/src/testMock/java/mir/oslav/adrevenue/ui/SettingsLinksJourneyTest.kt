@@ -106,7 +106,6 @@ class SettingsLinksJourneyTest {
         compose.onNodeWithText("Settings").performClick()
         await("settings-list")
         tag("account-sign-out").assertIsDisplayed()
-        tag("about-back").assertDoesNotExist()
 
         val body = compose.activity.getString(R.string.settings_body)
         tag("settings-list").performScrollToNode(hasText(body))
@@ -120,23 +119,18 @@ class SettingsLinksJourneyTest {
     }
 
     @Test
-    fun aboutOpensTheSummaryInSettingsAndReturnsToHome() {
+    fun homeLeavesAboutInSettingsAfterRecreation() {
         await("home-amount")
-        compose.onNodeWithText("About").performClick()
+        compose.onNodeWithText("About").assertDoesNotExist()
+        compose.onNodeWithText("Settings").performClick()
         await("settings-list")
-        checkAboutSummary()
-
         compose.activityRule.scenario.recreate()
         await("settings-list")
-        checkAboutSummary()
         checkSharedRows()
-        row("about-console").performClick()
-        assertLink("https://admob.google.com/")
-
         row("settings-local-cache").assertIsOn().performClick()
         tag("settings-cancel-cache-off").performClick()
         tag("settings-local-cache").assertIsOn()
-        tag("about-back").performClick()
+        compose.onNodeWithText("Home").performClick()
         await("home-amount")
         tag("home-amount").assertIsDisplayed()
     }

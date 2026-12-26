@@ -263,9 +263,6 @@ private fun HomePaneImpl(
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            TextButton(onClick = { onNavigate(Destination.Settings(openAbout = true)) }) {
-                                Text(text = stringResource(R.string.home_about))
-                            }
                         }
                         EarningsSummary(
                             modifier = reportMotion,
@@ -434,7 +431,7 @@ private fun HomePaneImpl(
             onDismiss = { showInfo = false },
             onSettings = {
                 showInfo = false
-                onNavigate(Destination.Settings())
+                onNavigate(Destination.Settings)
             },
         )
     }

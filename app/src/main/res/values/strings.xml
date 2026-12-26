@@ -24,7 +24,6 @@
     <string name="auth_account_accessibility">%1$s, currency %2$s, reporting time zone %3$s</string>
     <string name="auth_account_selected">Selected</string>
     <string name="auth_account_not_selected">Not selected</string>
-    <string name="home_about">About</string>
     <string name="home_sign_out">Sign out</string>
     <string name="home_updated">Updated %1$s</string>
     <string name="home_metric_estimated_earnings">Estimated earnings</string>

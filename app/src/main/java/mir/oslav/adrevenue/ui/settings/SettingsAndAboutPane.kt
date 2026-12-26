@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -21,25 +20,20 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,14 +81,12 @@ fun SettingsAndAboutPane(
     viewModel: SettingsViewModel,
     onSignOut: () -> Unit,
     onReconnect: () -> Unit,
-    onBack: (() -> Unit)? = null,
 ) {
     val account by viewModel.uiState.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
 
     SettingsAndAboutPaneImpl(
         account = account,
-        onBack = onBack,
         settings = LocalAppSettings.current,
         onAccountSelected = viewModel::selectAccount,
         onSignOut = onSignOut,
@@ -114,11 +106,9 @@ fun SettingsAndAboutPane(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsAndAboutPaneImpl(
     account: AccountUiState,
-    onBack: (() -> Unit)?,
     settings: AppSettings,
     onAccountSelected: (String) -> Unit,
     onSignOut: () -> Unit,
@@ -140,25 +130,7 @@ private fun SettingsAndAboutPaneImpl(
         )
     }
 
-    Scaffold(
-        containerColor = settingsBackground(),
-        topBar = {
-            if (onBack != null) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = settingsBackground()),
-                    title = { SettingsTitle() },
-                    navigationIcon = {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("about-back")) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back_home),
-                            )
-                        }
-                    },
-                )
-            }
-        },
-    ) { padding ->
+    Scaffold(containerColor = settingsBackground()) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             // Let sections share wide screens while allowing enlarged text to reflow.
             LazyVerticalGrid(
@@ -168,12 +140,7 @@ private fun SettingsAndAboutPaneImpl(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Put the requested section first, even when a tall window fits the whole grid.
-                if (onBack != null) {
-                    aboutSections()
-                } else {
-                    item(key = "title", span = { GridItemSpan(maxLineSpan) }) { SettingsTitle() }
-                }
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }) { SettingsTitle() }
                 item(key = "account") {
                     Column {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -204,7 +171,9 @@ private fun SettingsAndAboutPaneImpl(
                         )
                     }
                 }
-                if (onBack == null) aboutSections()
+                item(key = "about", span = { GridItemSpan(maxLineSpan) }) { AboutSummary() }
+                item(key = "links") { SettingsLinks() }
+                item(key = "legal") { LegalSettings() }
                 item(key = "disclaimer", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         text = stringResource(R.string.not_affiliated_with_google),
@@ -217,12 +186,6 @@ private fun SettingsAndAboutPaneImpl(
             }
         }
     }
-}
-
-private fun LazyGridScope.aboutSections() {
-    item(key = "about", span = { GridItemSpan(maxLineSpan) }) { AboutSummary() }
-    item(key = "links") { SettingsLinks() }
-    item(key = "legal") { LegalSettings() }
 }
 
 @Composable
@@ -483,20 +446,8 @@ internal fun SettingsConfirmation(
 @PreviewUI
 @Composable
 private fun SettingsAndAboutPanePreview() {
-    SettingsPreviewContent(onBack = null)
-}
-
-@PreviewUI
-@Composable
-private fun AboutShortcutPreview() {
-    SettingsPreviewContent(onBack = {})
-}
-
-@Composable
-private fun SettingsPreviewContent(onBack: (() -> Unit)?) {
     PreviewContainer {
         SettingsAndAboutPaneImpl(
-            onBack = onBack,
             account = AccountUiState(
                 snapshot = CachedAdMobSnapshot(
                     signedInUser = SignedInUser(id = "developer@example.com", displayName = "Developer"),
