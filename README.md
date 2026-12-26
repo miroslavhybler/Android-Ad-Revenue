@@ -72,6 +72,19 @@ The `realDebug` build uses Google sign-in and requests read-only AdMob access (`
 
 The real debug build works without a web client ID, but sign-in and packaging `realRelease` require one. Keep `local.properties` out of Git. The app does not need an OAuth client secret. Use sample data when sharing screenshots or bug reports.
 
+## Home banner and ad privacy
+
+The real app displays one inline adaptive banner below Home earnings using [jet-admob-ads](https://github.com/miroslavhybler/jet-admob-ads). It scrolls with the report. The Gallery examples remain simulations. Mock builds omit both the ads and consent SDKs. `realDebug` always uses [Google’s test IDs](https://developers.google.com/admob/android/next-gen/test-ads).
+
+For `realRelease`, add your AdMob app ID and banner ad unit ID to the same untracked `local.properties` file.
+
+```properties
+ADMOB_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+ADMOB_HOME_BANNER_AD_UNIT_ID=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
+```
+
+These IDs are packaged in the app. They are separate from the OAuth client used to read reports. Configure and publish the relevant messages in AdMob **Privacy & messaging** for this app. At launch, [Google UMP](https://developers.google.com/admob/android/next-gen/privacy) checks whether to present a message. The banner waits until UMP allows ad requests. When UMP requires a privacy entry point, users can revisit their choices under **Settings → General → Ad privacy options**.
+
 ## Development
 
 The app uses Kotlin, Jetpack Compose, Material 3, and Navigation 3. [Home](app/src/main/java/mir/oslav/adrevenue/ui/home) prioritizes earnings and the app list. [Statistics](app/src/main/java/mir/oslav/adrevenue/ui/stats) shares its charts and date controls with app detail.

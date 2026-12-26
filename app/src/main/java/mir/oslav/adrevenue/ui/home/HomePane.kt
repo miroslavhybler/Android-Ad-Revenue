@@ -90,6 +90,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ads.LocalAdPrivacy
+import mir.oslav.adrevenue.ads.rememberHomeBanner
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
@@ -204,6 +206,16 @@ private fun HomePaneImpl(
     val reportMotion = Modifier.animateReportChange(period = state.period)
     // At large text sizes, keep the app controls and Daily history ahead of the tip.
     val tipAfterApps = LocalDensity.current.fontScale > 1.25f
+    val horizontalPadding = 16.dp
+    val banner = if (LocalAdPrivacy.current.canRequestAds && currentState.shouldShowHome &&
+        currentState.isOnline && !currentState.signingOut && !currentState.reconnectRequired && state.hasReport
+    ) {
+        rememberHomeBanner(
+            listState = listState,
+            horizontalPadding = horizontalPadding,
+            interacting = pointerDown || listState.isScrollInProgress,
+        )
+    } else null
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -227,7 +239,7 @@ private fun HomePaneImpl(
                     }
                 },
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
             ) {
                 item(key = "home-header") {
                     // Rows changing rank can pass behind the header. Always keep warnings visible.
@@ -272,6 +284,7 @@ private fun HomePaneImpl(
                                 Text(text = stringResource(R.string.account_reconnect))
                             }
                         }
+                        banner?.invoke()
                         if (!tipAfterApps) WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
                         FlowRow(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
