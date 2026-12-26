@@ -37,6 +37,7 @@
     <string name="settings_legal">Legal</string>
     <string name="settings_coming_soon">Coming soon</string>
     <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_ad_privacy">Ad privacy options</string>
     <string name="settings_terms">Terms of use</string>
     <string name="settings_open_link">Open link</string>
     <string name="settings_choose_platform">Choose a platform</string>

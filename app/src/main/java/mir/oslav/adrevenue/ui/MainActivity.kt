@@ -35,6 +35,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ads.LocalAdPrivacy
+import mir.oslav.adrevenue.ads.rememberAdPrivacy
 import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
@@ -142,7 +144,10 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.BLACK) { dark },
                 )
             }
-            CompositionLocalProvider(LocalAppSettings provides settings) {
+            CompositionLocalProvider(
+                LocalAppSettings provides settings,
+                LocalAdPrivacy provides rememberAdPrivacy(activity = this@MainActivity),
+            ) {
                 AdRevenueTheme(darkTheme = dark, dynamicColor = settings.dynamicColors) {
                     MainScreen(
                         authViewModel = authViewModel,

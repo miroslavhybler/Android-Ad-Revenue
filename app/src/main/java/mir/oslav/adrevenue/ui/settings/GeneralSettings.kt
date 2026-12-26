@@ -1,6 +1,7 @@
 package mir.oslav.adrevenue.ui.settings
 
 import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
@@ -34,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ads.LocalAdPrivacy
 import mir.oslav.adrevenue.data.settings.AppMode
 import mir.oslav.adrevenue.data.settings.AppSettings
 
@@ -91,6 +96,23 @@ internal fun GeneralSettings(
                     if (enabled) onLocalCache(true) else confirmingRemoval = true
                 },
             )
+            val privacy = LocalAdPrivacy.current
+            privacy.openOptions?.let { openOptions ->
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("settings-ad-privacy")
+                        .clickable(enabled = !privacy.busy, role = Role.Button, onClick = openOptions)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ad_privacy),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                }
+            }
         }
     }
 }
