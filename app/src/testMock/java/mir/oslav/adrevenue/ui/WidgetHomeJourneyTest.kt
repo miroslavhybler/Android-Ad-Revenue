@@ -1,5 +1,7 @@
 package mir.oslav.adrevenue.ui
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
@@ -9,7 +11,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.Lifecycle
@@ -23,6 +27,7 @@ import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 import mir.oslav.adrevenue.di.MockEntryPoint
 import mir.oslav.adrevenue.ui.stats.formatStatisticsUpdatedAt
 import mir.oslav.adrevenue.widget.OpenToday
+import mir.oslav.adrevenue.widget.RevenueWidgetProvider
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,6 +104,38 @@ class WidgetHomeJourneyTest {
         }
         awaitHome("$8.34")
         assertToday("$8.34", scenario.now())
+    }
+
+    @Test
+    fun placingAWidgetWhileHomeIsPausedHidesTheTipOnResume() {
+        awaitHome("$8.34")
+        val tip = compose.onNodeWithText("See today’s earnings with a home screen widget.")
+        tip.assertIsDisplayed()
+        val context = compose.activity.application
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        shadowOf(AppWidgetManager.getInstance(context))
+            .bindAppWidgetId(1, ComponentName(context, RevenueWidgetProvider::class.java))
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitHome("$8.34")
+        tip.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Dismiss widget tip").assertDoesNotExist()
+    }
+
+    @Test
+    fun dismissingTheTipLeavesAppsAvailableAndPersistsAcrossLaunches() {
+        awaitHome("$8.34")
+        val dismiss = compose.onNodeWithContentDescription("Dismiss widget tip")
+        dismiss.assertIsDisplayed().performClick()
+        until {
+            compose.onAllNodes(hasText("See today’s earnings with a home screen widget."))
+                .fetchSemanticsNodes().isEmpty()
+        }
+        tag("home-app-ca-app-pub-mock~1").assertIsDisplayed()
+        compose.activityRule.scenario.close()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitHome("$8.34")
+            dismiss.assertDoesNotExist()
+        }
     }
 
     @Test

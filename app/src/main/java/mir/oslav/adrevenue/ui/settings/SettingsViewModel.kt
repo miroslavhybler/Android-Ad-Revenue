@@ -41,6 +41,7 @@ class SettingsViewModel @Inject constructor(
     fun setAppMode(mode: AppMode) = save { preferences.setAppMode(mode = mode) }
     fun setDynamicColors(enabled: Boolean) = save { preferences.setDynamicColors(enabled = enabled) }
     fun setLocalCache(enabled: Boolean) = save { preferences.setLocalCache(enabled = enabled) }
+    fun dismissWidgetTip() = save { preferences.dismissWidgetTip() }
 
     fun dismissSaveError() {
         _saveFailed.value = false
@@ -57,15 +58,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     private val operationState = MutableStateFlow(AccountOperationState())
-    private val needsAccess = combine(
-        authSession.accessToken,
-        authSession.reconnectRequired,
-    ) { token, required -> token.isNullOrBlank() || required }
 
     val uiState = combine(
         repository.snapshot,
         networkMonitor.isOnline.catch { emit(false) },
-        needsAccess,
+        authSession.reconnectRequired,
         authSession.authorizing,
         operationState,
     ) { snapshot, online, needsAccess, authorizing, operation ->
@@ -92,11 +89,16 @@ class SettingsViewModel @Inject constructor(
         if (!state.canSelectAccount || accountName == state.selectedAccountName) return
         if (repository.snapshot.value.signedInUser != user || operationState.value.selecting) return
         if (authSession.authorizing.value || authSession.reconnectRequired.value) return
-        val accessToken = authSession.accessToken.value?.takeIf { it.isNotBlank() } ?: return
 
         viewModelScope.launch {
             operationState.value = AccountOperationState(userId = user.id, selecting = true)
+            var accessToken: String? = null
             try {
+                accessToken = authSession.tokenForPublisherSelection(user.id)
+                if (accessToken == null || repository.snapshot.value.signedInUser != user) {
+                    operationState.value = AccountOperationState()
+                    return@launch
+                }
                 repository.selectAccount(
                     accountName = accountName,
                     accessToken = accessToken,
@@ -106,7 +108,7 @@ class SettingsViewModel @Inject constructor(
                 operationState.value = AccountOperationState()
                 throw cancelled
             } catch (error: Exception) {
-                val rejected = repository.snapshot.value.signedInUser == user &&
+                val rejected = accessToken != null && repository.snapshot.value.signedInUser == user &&
                     authSession.rejectIfUnauthorized(accessToken, error)
                 operationState.value = AccountOperationState(userId = user.id, failed = !rejected)
             }

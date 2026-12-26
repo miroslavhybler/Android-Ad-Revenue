@@ -105,6 +105,10 @@ class RevenueDeviceTest {
         compose.onNodeWithTag("stats-metrics").performScrollTo().tap()
         compose.waitForIdle()
         compose.onNodeWithTag("metric-plot").assertDoesNotExist()
+        // Keep the chart expanded for the history check. On tall phones the collapsed
+        // report can reach its last day before scrolling the one screen needed for Up.
+        compose.onNodeWithTag("stats-metrics").tap()
+        compose.onNodeWithTag("metric-plot").assertExists()
         list.performScrollToNode(hasTestTag("stats-chart"))
         compose.onNodeWithTag("stats-chart").performScrollTo().assertIsDisplayed()
         breakdown.assertIsSelected()
@@ -120,6 +124,7 @@ class RevenueDeviceTest {
         day.tap()
         impressions.assertDoesNotExist()
         list.performScrollToNode(hasText("Mar 4, 2026"))
+        compose.onNodeWithText("Mar 4, 2026").performScrollTo().assertIsDisplayed()
         awaitNode(hasTestTag("stats-top"))
         compose.onNodeWithTag("stats-period").assertIsDisplayed()
         compose.onNodeWithTag("stats-top").tap()

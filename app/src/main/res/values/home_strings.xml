@@ -15,6 +15,7 @@
     <string name="home_cached_time">Saved %1$s</string>
     <string name="report_delayed">AdMob data delayed · Checked %1$s</string>
     <string name="home_information">Report details</string>
+    <string name="home_report_scope">Estimated earnings from the AdMob Network. Revenue from third-party mediation sources is not included.</string>
     <string name="home_date_label">Report dates</string>
     <string name="home_close">Close</string>
     <string name="home_open_history">Daily history</string>
@@ -30,6 +31,8 @@
     </plurals>
     <string name="home_all_hidden">All apps are hidden on Home.</string>
     <string name="home_visibility_failed">Couldn’t save your selection. Try again.</string>
+    <string name="home_widget_tip">See today’s earnings with a home screen widget.</string>
+    <string name="home_widget_tip_dismiss">Dismiss widget tip</string>
     <string name="report_subtotal">Earnings subtotal</string>
     <string name="report_days">Partial report · %1$d of %2$d days reported</string>
     <string name="report_missing_earnings">Partial report · some earnings are unavailable.</string>

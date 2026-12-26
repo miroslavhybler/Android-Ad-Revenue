@@ -1,5 +1,8 @@
 package mir.oslav.adrevenue.ui
 
+import androidx.credentials.exceptions.NoCredentialException
+import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
+import mir.oslav.adrevenue.data.auth.MissingWebClientIdException
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
 
@@ -10,22 +13,19 @@ internal fun UiMessage?.forReport(report: CachedStatisticsReport?): UiMessage? =
     else -> null
 }
 
-data class UiMessage(
-    val kind: UiMessageKind,
-    val details: String? = null,
-) {
+data class UiMessage(val kind: UiMessageKind) {
     companion object {
         fun fromThrowable(
             throwable: Throwable,
             fallbackKind: UiMessageKind,
         ): UiMessage =
             UiMessage(
-                kind = if (throwable.message?.contains("ADMOB_WEB_CLIENT_ID") == true) {
-                    UiMessageKind.MissingWebClientId
-                } else {
-                    fallbackKind
+                kind = when (throwable) {
+                    is AdMobAccessRequiredException -> UiMessageKind.AuthorizationRequired
+                    is NoCredentialException -> UiMessageKind.NoGoogleCredential
+                    is MissingWebClientIdException -> UiMessageKind.MissingWebClientId
+                    else -> fallbackKind
                 },
-                details = throwable.message,
             )
     }
 }
@@ -38,6 +38,7 @@ enum class UiMessageKind {
     LoadAccountsFailed,
     MissingWebClientId,
     NoAdMobAccounts,
+    NoGoogleCredential,
     Offline,
     RefreshFailed,
     SelectAdMobAccount,

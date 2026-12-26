@@ -63,7 +63,7 @@ import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.openExternalLink
 
 @Composable
-internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolean = false) {
+internal fun SettingsLinks(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val handler = LocalUriHandler.current
     val resources = LocalResources.current
@@ -78,18 +78,16 @@ internal fun OtherSettings(modifier: Modifier = Modifier, includeConsole: Boolea
     }
 
     Column(modifier = modifier) {
-        SectionTitle(text = stringResource(if (includeConsole) R.string.settings_links else R.string.settings_other))
+        SectionTitle(text = stringResource(R.string.settings_links))
         Surface(shape = MaterialTheme.shapes.large, color = settingsCardColor()) {
             Column {
-                if (includeConsole) {
-                    LinkRow(
-                        modifier = Modifier.testTag("about-console"),
-                        label = R.string.settings_open_admob_console,
-                        icon = rememberVectorPainter(Icons.Outlined.Language),
-                        onClick = { open(R.string.settings_admob_console_url) },
-                    )
-                    LinkDivider()
-                }
+                LinkRow(
+                    modifier = Modifier.testTag("about-console"),
+                    label = R.string.settings_open_admob_console,
+                    icon = rememberVectorPainter(Icons.Outlined.Language),
+                    onClick = { open(R.string.settings_admob_console_url) },
+                )
+                LinkDivider()
                 LinkRow(
                     modifier = Modifier.testTag("settings-feedback"),
                     label = R.string.settings_feedback,
@@ -338,17 +336,9 @@ private fun LinkRow(
 
 @PreviewLightDark
 @Composable
-private fun OtherSettingsPreview() {
+private fun SettingsLinksPreview() {
     PreviewContainer {
-        OtherSettings(modifier = Modifier.padding(16.dp))
-    }
-}
-
-@PreviewLightDark
-@Composable
-private fun OtherSettingsWithConsolePreview() {
-    PreviewContainer {
-        OtherSettings(modifier = Modifier.padding(16.dp), includeConsole = true)
+        SettingsLinks(modifier = Modifier.padding(16.dp))
     }
 }
 

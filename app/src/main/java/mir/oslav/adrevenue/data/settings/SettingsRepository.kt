@@ -25,6 +25,7 @@ data class AppSettings(
     val appMode: AppMode = AppMode.System,
     val dynamicColors: Boolean = false,
     val localCache: Boolean = true,
+    val widgetTipDismissed: Boolean = false,
 )
 
 @Singleton
@@ -34,6 +35,7 @@ class SettingsRepository @Inject constructor(
 ) {
     private val modeKey = stringPreferencesKey("app_mode")
     private val dynamicColorsKey = booleanPreferencesKey("dynamic_colors")
+    private val widgetTipDismissedKey = booleanPreferencesKey("widget_tip_dismissed")
 
     val settings: Flow<AppSettings> = flow {
         var initialized = false
@@ -51,6 +53,7 @@ class SettingsRepository @Inject constructor(
                     appMode = AppMode.entries.firstOrNull { it.key == mode } ?: AppMode.System,
                     dynamicColors = preferences[dynamicColorsKey] ?: false,
                     localCache = preferences.localCacheEnabled,
+                    widgetTipDismissed = preferences[widgetTipDismissedKey] ?: false,
                 ),
             )
         }
@@ -65,4 +68,8 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun setLocalCache(enabled: Boolean) = repository.setLocalCache(enabled = enabled)
+
+    suspend fun dismissWidgetTip() {
+        dataStore.edit { it[widgetTipDismissedKey] = true }
+    }
 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import mir.oslav.adrevenue.core.PublisherClock
 import mir.oslav.adrevenue.core.normalizeAdMobReportTimeZone
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
+import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.isAdMobAuthorizationFailure
 import mir.oslav.adrevenue.data.cache.CacheConstants
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
@@ -27,6 +28,7 @@ import mir.oslav.adrevenue.data.cache.buildHomeReport
 import mir.oslav.adrevenue.data.cache.statisticsReport
 import mir.oslav.adrevenue.data.cache.widgetDayStart
 import mir.oslav.adrevenue.data.model.AdMobAccount
+import mir.oslav.adrevenue.data.model.AdMobApp
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.AdMobReportRow
 import mir.oslav.adrevenue.data.model.SignedInUser
@@ -36,6 +38,7 @@ class AdMobRepository @Inject constructor(
     private val backend: AdMobBackend,
     private val cache: PersistentAdMobCache,
     private val clock: PublisherClock,
+    private val authSession: AdMobAuthSession,
 ) {
     private val _snapshot = MutableStateFlow(backend.restoreSnapshot(CachedAdMobSnapshot()))
     val snapshot: StateFlow<CachedAdMobSnapshot> = _snapshot.asStateFlow()
@@ -90,7 +93,7 @@ class AdMobRepository @Inject constructor(
     suspend fun discoverAccounts(signedInUser: SignedInUser, accessToken: String) {
         val request = Any()
         writes.withLock { accountRequest = request }
-        val accounts = backend.listAccounts(accessToken = accessToken)
+        val accounts = authSession.readWithRenewal(signedInUser.id, accessToken, backend::listAccounts)
         writes.withLock {
             if (accountRequest !== request) return
             // Fetch only the chosen publisher's apps once the user confirms an account.
@@ -101,11 +104,14 @@ class AdMobRepository @Inject constructor(
 
     suspend fun selectAccount(accountName: String, accessToken: String) {
         val request = Any()
-        writes.withLock {
+        val user = writes.withLock {
             require(_snapshot.value.accounts.any { it.name == accountName }) { "Unknown AdMob account." }
             accountRequest = request
+            requireNotNull(_snapshot.value.signedInUser)
         }
-        val apps = backend.listApps(accessToken = accessToken, accountName = accountName)
+        val apps = authSession.readWithRenewal(user.id, accessToken) { token ->
+            backend.listApps(accessToken = token, accountName = accountName)
+        }
         writes.withLock {
             if (accountRequest !== request || _snapshot.value.accounts.none { it.name == accountName }) return
             val selected = _snapshot.value.copy(
@@ -149,6 +155,7 @@ class AdMobRepository @Inject constructor(
     /** A background refresh must never replace a paired Home / Statistics reading. */
     suspend fun refreshWidget(authClient: AdMobAuthClient) {
         ensureRestored()
+        val generation = authSession.generation
         val request = writes.withLock {
             val current = _snapshot.value
             val user = current.signedInUser ?: return
@@ -156,7 +163,8 @@ class AdMobRepository @Inject constructor(
             WidgetRequest(user, account, ++requestSequence).also { widgetRequest = it }
         }
         try {
-            val report = fetchWidget(request, authClient)
+            val result = fetchWidget(request, authClient)
+            val report = result?.first
             writes.withLock {
                 if (!request.isCurrent(reconnect = report == null)) return
                 val current = _snapshot.value
@@ -168,6 +176,7 @@ class AdMobRepository @Inject constructor(
                     ),
                 )
                 widgetOutcome = request.order
+                if (result != null) authSession.recoverFromWidget(generation, result.second)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -192,7 +201,7 @@ class AdMobRepository @Inject constructor(
         }
     }
 
-    private suspend fun fetchWidget(request: WidgetRequest, authClient: AdMobAuthClient): CachedWidgetReport? {
+    private suspend fun fetchWidget(request: WidgetRequest, authClient: AdMobAuthClient): Pair<CachedWidgetReport, String>? {
         val account = request.account
         val zone = normalizeAdMobReportTimeZone(account.reportingTimeZone)
         var rejected: String? = null
@@ -204,7 +213,7 @@ class AdMobRepository @Inject constructor(
             try {
                 val totals = fetchReport(token, account, zone, today..today, detail = false)
                 require(totals.rows.size <= 1) { "Unexpected rows in a single-day summary." }
-                return totals.widgetReport(account, today, refreshed)
+                return totals.widgetReport(account, today, refreshed) to token
             } catch (failure: Exception) {
                 if (failure is CancellationException || rejected != null || !failure.isAdMobAuthorizationFailure()) {
                     throw failure
@@ -285,6 +294,13 @@ class AdMobRepository @Inject constructor(
         return report
     }
 
+    private data class ReportRead(
+        val refreshed: Long,
+        val apps: List<AdMobApp>?,
+        val totals: AdMobNetworkReport,
+        val detail: AdMobNetworkReport,
+    )
+
     private suspend fun loadReports(
         accessToken: String,
         accountName: String,
@@ -294,35 +310,39 @@ class AdMobRepository @Inject constructor(
     ) {
         require(!period.isEmpty())
         val request = Any()
-        val (account, order) = writes.withLock {
+        val (account, user, order) = writes.withLock {
             val current = _snapshot.value
             val selected = requireNotNull(current.selectedAccount?.takeIf { it.name == accountName })
-            requireNotNull(current.signedInUser)
+            val user = requireNotNull(current.signedInUser)
             if (refreshDirectory) directoryRequest = request
             reportRequests[period] = request
-            selected to ++requestSequence
+            Triple(selected, user, ++requestSequence)
         }
         val zone = normalizeAdMobReportTimeZone(timeZoneId = account.reportingTimeZone)
 
         try {
-            if (refreshDirectory) {
-                val accounts = backend.listAccounts(accessToken = accessToken)
-                writes.withLock {
-                    if (directoryRequest !== request || reportRequests[period] !== request) return
-                    if (_snapshot.value.accounts != accounts) updateAccounts(account, accounts)
+            // Retry the whole pair so a refreshed summary never accompanies stale detail.
+            val (refreshed, apps, totals, detail) = authSession.readWithRenewal(user.id, accessToken) { token ->
+                if (refreshDirectory) {
+                    val accounts = backend.listAccounts(accessToken = token)
+                    writes.withLock {
+                        if (directoryRequest !== request || reportRequests[period] !== request) {
+                            return@readWithRenewal null
+                        }
+                        if (_snapshot.value.accounts != accounts) updateAccounts(account, accounts)
+                    }
                 }
-            }
-            // A slow directory request can finish after publisher midnight. Use
-            // the earliest possible report cutoff for freshness and completed days.
-            val refreshed = clock.now()
-            val (apps, totals, detail) = coroutineScope {
-                val directory = if (refreshDirectory) async {
-                    backend.listApps(accessToken = accessToken, accountName = accountName)
-                } else null
-                val summary = async { fetchReport(accessToken, account, zone, period, detail = false) }
-                val rows = fetchReport(accessToken, account, zone, period, detail = true)
-                Triple(directory?.await(), summary.await(), rows)
-            }
+                // Directory loading can cross publisher midnight. Timestamp the report reads themselves.
+                val refreshed = clock.now()
+                coroutineScope {
+                    val directory = if (refreshDirectory) async {
+                        backend.listApps(accessToken = token, accountName = accountName)
+                    } else null
+                    val summary = async { fetchReport(token, account, zone, period, detail = false) }
+                    val rows = fetchReport(token, account, zone, period, detail = true)
+                    ReportRead(refreshed, directory?.await(), summary.await(), rows)
+                }
+            } ?: return
             val cached = CachedStatisticsReport(
                 accountName = accountName,
                 startDateEpochMillis = period.first,

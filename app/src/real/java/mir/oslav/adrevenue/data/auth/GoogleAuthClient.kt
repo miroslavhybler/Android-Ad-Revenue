@@ -106,13 +106,8 @@ class GoogleAuthClient @Inject constructor(
         if (accountId.isBlank()) return null
         val result = try {
             authorize(Identity.getAuthorizationClient(appContext), accountId, rejectedToken)
-        } catch (failure: ApiException) {
-            when (failure.statusCode) {
-                CommonStatusCodes.SIGN_IN_REQUIRED,
-                CommonStatusCodes.INVALID_ACCOUNT,
-                CommonStatusCodes.RESOLUTION_REQUIRED -> return null
-                else -> throw failure
-            }
+        } catch (_: AdMobAccessRequiredException) {
+            return null
         }
         return if (result.hasResolution()) null else result.requireToken()
     }
@@ -132,7 +127,16 @@ class GoogleAuthClient @Inject constructor(
             .setRequestedScopes(listOf(Scope(AdMobApiConstants.ReadonlyScope)))
             .build()
 
-        return client.authorize(authorizationRequest).await()
+        return try {
+            client.authorize(authorizationRequest).await()
+        } catch (failure: ApiException) {
+            when (failure.statusCode) {
+                CommonStatusCodes.SIGN_IN_REQUIRED,
+                CommonStatusCodes.INVALID_ACCOUNT,
+                CommonStatusCodes.RESOLUTION_REQUIRED -> throw AdMobAccessRequiredException(failure)
+                else -> throw failure
+            }
+        }
     }
 
     override fun readAuthorizationResult(data: Intent): String =
@@ -154,7 +158,3 @@ class GoogleAuthClient @Inject constructor(
         )
     }
 }
-
-class MissingWebClientIdException : IllegalStateException(
-    "Missing ADMOB_WEB_CLIENT_ID. Add it to local.properties before signing in.",
-)

@@ -82,6 +82,18 @@ android {
     }
 }
 
+// A public checkout must be able to build the sample and run tests without OAuth setup.
+// Only the packaged real app requires a configured web client.
+if (admobWebClientId.isBlank()) {
+    val verifyRealReleaseAuth = tasks.register("verifyRealReleaseAuth") {
+        doLast {
+            throw GradleException("Set ADMOB_WEB_CLIENT_ID in local.properties before packaging realRelease.")
+        }
+    }
+    tasks.matching { it.name == "packageRealRelease" || it.name == "packageRealReleaseBundle" }
+        .configureEach { dependsOn(verifyRealReleaseAuth) }
+}
+
 dependencies {
     implementation(files("libs/jet-article-core-debug.aar"))
     implementation(files("libs/jet-article-ui-debug.aar"))

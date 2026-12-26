@@ -1,4 +1,5 @@
 <resources>
+    <string name="settings_title">Settings &amp; about</string>
     <string name="settings_general">General</string>
     <string name="settings_app_mode">App mode</string>
     <string name="settings_mode_system">System</string>
@@ -17,7 +18,6 @@
     <string name="settings_body">An open-source app for tracking your AdMob earnings and ad performance.</string>
     <string name="settings_back_home">Back to Home</string>
     <string name="settings_version">Version %1$s</string>
-    <string name="settings_other">Other</string>
     <string name="settings_links">Links</string>
     <string name="settings_open_admob_console">AdMob console</string>
     <string name="settings_feedback">Feedback/Issue</string>

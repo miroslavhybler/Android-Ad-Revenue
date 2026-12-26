@@ -127,13 +127,9 @@ class HomeViewModel @Inject constructor(
             report = result,
         )
     }.combine(authSession.reconnectRequired) { state, reconnect ->
-        state.copy(
-            reconnectRequired = reconnect,
-            message = when {
-                reconnect -> UiMessage(UiMessageKind.AuthorizationRequired)
-                state.message?.kind == UiMessageKind.AuthorizationFailed -> null
-                else -> state.message
-            },
+        if (!reconnect) state else state.copy(
+            reconnectRequired = true,
+            message = UiMessage(UiMessageKind.AuthorizationRequired),
         )
     }.runningReduce { previous, current ->
         // Only carry the reading order across a pending request, never amounts or dates.
@@ -195,14 +191,25 @@ class HomeViewModel @Inject constructor(
         return summary.refreshedAtEpochMillis > paired.refreshedAtEpochMillis
     }
 
+    val signedInAccountId: String? get() = repository.snapshot.value.signedInUser?.id
+
     fun authorizationStartedForRefresh() {
         refreshJob?.cancel()
         operationState.value = HomeOperationState(refreshingPeriod = uiState.value.period)
     }
 
+    fun authorizationCanceled() {
+        // An uncached period must leave the pending transition and offer a retry.
+        operationState.value = HomeOperationState(
+            message = if (uiState.value.hasReport) null else UiMessage(UiMessageKind.RefreshFailed),
+        )
+    }
+
     fun authorizationFailed(throwable: Throwable) {
         operationState.value = HomeOperationState(
-            message = UiMessage.fromThrowable(throwable, UiMessageKind.AuthorizationFailed),
+            // This happens before the report request, so even a healthy cache must show it.
+            message = if (authSession.reconnectRequired.value) null
+                else UiMessage.fromThrowable(throwable, UiMessageKind.AuthorizationFailed),
         )
     }
 

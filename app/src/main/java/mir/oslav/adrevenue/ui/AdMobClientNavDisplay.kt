@@ -10,10 +10,19 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.recalculateWindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
@@ -21,17 +30,21 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRailDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -80,7 +94,6 @@ import mir.oslav.adrevenue.ui.search.SearchDetailPlaceholder
 import mir.oslav.adrevenue.ui.search.SearchDocumentDetailPane
 import mir.oslav.adrevenue.ui.search.SearchPane
 import mir.oslav.adrevenue.ui.settings.SettingsAndAboutPane
-import mir.oslav.adrevenue.ui.settings.SettingsPane
 import mir.oslav.adrevenue.ui.settings.SettingsViewModel
 import mir.oslav.adrevenue.ui.stats.StatisticsEntry
 import mir.oslav.adrevenue.ui.stats.StatisticsPeriod
@@ -199,44 +212,99 @@ fun MainScreen(
     } else if (inAuthFlow) {
         content()
     } else {
+        val info = currentWindowAdaptiveInfoV2()
+        val window = LocalWindowInfo.current.containerDpSize
+        val navigation = when {
+            !showPrimaryNavigation -> NavigationSuiteType.None
+            window.width > window.height && !info.windowPosture.isTabletop -> NavigationSuiteType.NavigationRail
+            else -> NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(info)
+        }
         // Keep the same NavDisplay and its list state when a detail takes over the screen.
-        NavigationSuiteScaffold(
-            layoutType = if (showPrimaryNavigation) {
-                NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2())
-            } else NavigationSuiteType.None,
-            navigationSuiteItems = {
-                mainNavigationItems.forEach { navigationItem ->
-                    item(
-                        selected = currentDestination == navigationItem.destination,
-                        onClick = { backStack.navigate(destination = navigationItem.destination) },
-                        icon = {
-                            Icon(
-                                imageVector = navigationItem.icon,
-                                contentDescription = null,
-                            )
-                        },
-                        label = {
-                            val density = LocalDensity.current
-                            val label = if (navigationItem.destination == Destination.Statistics &&
-                                density.fontScale > 1.5f
-                            ) R.string.navigation_statistics_short else navigationItem.labelResource
-                            // Five fixed-width tabs must still fit when the system doubles text size.
-                            val labelSize = LocalTextStyle.current.fontSize
-                            Text(
-                                text = stringResource(id = label),
-                                maxLines = 1,
-                                autoSize = TextAutoSize.StepBased(
-                                    minFontSize = with(density) { 9.sp.toDp().coerceAtMost(10.dp).toSp() },
-                                    maxFontSize = with(density) { labelSize.toDp().coerceAtMost(14.dp).toSp() },
-                                ),
-                            )
-                        },
-                    )
-                }
-            },
-            content = content,
-        )
+        Surface(color = NavigationSuiteScaffoldDefaults.containerColor) {
+            NavigationSuiteScaffoldLayout(
+                navigationSuiteType = navigation,
+                navigationSuite = {
+                    if (showPrimaryNavigation) {
+                        PrimaryNavigation(
+                            type = navigation,
+                            current = currentDestination,
+                            onNavigate = backStack::navigate,
+                        )
+                    }
+                },
+                content = {
+                    // The layout already subtracts the bar or rail. Only the part of the
+                    // keyboard and system bars overlapping this viewport needs padding.
+                    Box(Modifier.fillMaxSize().recalculateWindowInsets()) { content() }
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun PrimaryNavigation(
+    modifier: Modifier = Modifier,
+    type: NavigationSuiteType,
+    current: Destination?,
+    onNavigate: (Destination) -> Unit,
+) {
+    val rail = type == NavigationSuiteType.NavigationRail
+    // Measure against the full rail even when the keyboard covers its lower tabs.
+    val insets = if (rail) NavigationRailDefaults.windowInsets else WindowInsets(0)
+    BoxWithConstraints(modifier.windowInsetsPadding(insets)) {
+        // Material's rail has 4 dp gaps and end padding. Allow for the scaled label
+        // below each icon, then use icon-only tabs when the labels no longer fit.
+        val count = mainNavigationItems.size
+        val available = (maxHeight - 4.dp * (count + 1)) / count
+        val lineHeight = MaterialTheme.typography.labelMedium.lineHeight
+        val compact = rail && available < 40.dp + with(LocalDensity.current) { lineHeight.toDp() }
+        // When the window itself is too short, keep full-sized, scrollable targets.
+        val size = if (compact && available >= 48.dp) Modifier.height(available.coerceAtMost(56.dp)) else Modifier
+        val scroll = rememberScrollState()
+        val selected = remember { BringIntoViewRequester() }
+        LaunchedEffect(current, scroll.maxValue) {
+            if (rail && scroll.maxValue > 0) selected.bringIntoView()
+        }
+        NavigationSuite(
+            layoutType = type,
+            modifier = if (rail) Modifier.verticalScroll(scroll) else Modifier,
+        ) {
+            mainNavigationItems.forEach { tab ->
+                item(
+                    modifier = if (rail && current == tab.destination) size.bringIntoViewRequester(selected) else size,
+                    selected = current == tab.destination,
+                    onClick = { onNavigate(tab.destination) },
+                    icon = {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = if (compact) stringResource(tab.labelResource) else null,
+                        )
+                    },
+                    label = if (compact) null else ({ NavigationLabel(item = tab) }),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationLabel(modifier: Modifier = Modifier, item: MainNavigationItem) {
+    val density = LocalDensity.current
+    val label = if (item.destination == Destination.Statistics && density.fontScale > 1.5f) {
+        R.string.navigation_statistics_short
+    } else item.labelResource
+    // Five fixed-width tabs must still fit when the system doubles text size.
+    val labelSize = LocalTextStyle.current.fontSize
+    Text(
+        modifier = modifier,
+        text = stringResource(id = label),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = with(density) { 9.sp.toDp().coerceAtMost(10.dp).toSp() },
+            maxFontSize = with(density) { labelSize.toDp().coerceAtMost(14.dp).toSp() },
+        ),
+    )
 }
 
 private fun NavBackStack<NavKey>.replaceWith(destination: Destination) {
@@ -250,8 +318,13 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         Destination.Auth,
         Destination.Home,
         Destination.Statistics,
-        Destination.Search,
-        Destination.Settings -> replaceWith(destination = destination)
+        Destination.Search -> replaceWith(destination = destination)
+
+        is Destination.Settings -> {
+            // Opening About from Home is a drill-down. The Settings tab is a root.
+            if (!destination.openAbout) replaceWith(destination)
+            else if (lastOrNull() == Destination.Home) add(destination)
+        }
 
         Destination.Gallery -> {
             if (lastOrNull() == Destination.Auth) add(element = destination)
@@ -269,8 +342,7 @@ private fun NavBackStack<NavKey>.navigate(destination: Destination) {
         is Destination.GalleryExample,
         is Destination.AppDetail,
         is Destination.Month,
-        is Destination.History,
-        Destination.SettingsAndAbout -> {
+        is Destination.History -> {
             removeAll(predicate = { it == destination })
             add(element = destination)
         }
@@ -311,7 +383,7 @@ private val mainNavigationItems = listOf(
         icon = Icons.Outlined.Search,
     ),
     MainNavigationItem(
-        destination = Destination.Settings,
+        destination = Destination.Settings(),
         labelResource = R.string.navigation_settings,
         icon = Icons.Outlined.Settings,
     ),
@@ -350,7 +422,6 @@ private fun AdMobClientNavDisplay(
             fadeIn(tween(180)) togetherWith fadeOut(tween(180))
         }
     }
-    val mainPane = remember { ListDetailSceneStrategy.listPane() + tabTransition }
     val searchPane = remember {
         ListDetailSceneStrategy.listPane(
             sceneKey = Destination.Search,
@@ -448,9 +519,7 @@ private fun AdMobClientNavDisplay(
                     viewModel = statsViewModel,
                 )
             }
-            entry<Destination.Auth>(
-                metadata = ListDetailSceneStrategy.listPane(),
-            ) {
+            entry<Destination.Auth> {
                 AuthPane(
                     onReauthorize = onReauthorize,
                     onNavigate = onNavigate,
@@ -460,14 +529,13 @@ private fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.Home>(
-                metadata = mainPane,
-            ) {
+            entry<Destination.Home>(metadata = tabTransition) {
                 Box(viewport.modifier(backStack)) {
                     HomePane(
                         listState = homeList,
                         onNavigate = onNavigate,
                         onRefreshClick = onRefreshClick,
+                        onDismissWidgetTip = settingsViewModel::dismissWidgetTip,
                         viewModel = homeViewModel,
                     )
                 }
@@ -543,19 +611,14 @@ private fun AdMobClientNavDisplay(
                 )
             }
 
-            entry<Destination.Settings>(metadata = tabTransition) {
-                SettingsPane(
+            entry<Destination.Settings>(
+                metadata = { if (it.openAbout) emptyMap() else tabTransition },
+            ) { destination ->
+                SettingsAndAboutPane(
                     viewModel = settingsViewModel,
                     onSignOut = onSignOut,
                     onReconnect = { onRefreshClick(true) },
-                )
-            }
-
-            entry<Destination.SettingsAndAbout>(
-                metadata = ListDetailSceneStrategy.detailPane(),
-            ) {
-                SettingsAndAboutPane(
-                    onBackClick = { backFrom(Destination.SettingsAndAbout) },
+                    onBack = if (destination.openAbout) ({ backFrom(destination) }) else null,
                 )
             }
         },
@@ -673,9 +736,5 @@ sealed interface Destination : NavKey {
 
     @Keep
     @Serializable
-    data object Settings : Destination
-
-    @Keep
-    @Serializable
-    data object SettingsAndAbout : Destination
+    data class Settings(val openAbout: Boolean = false) : Destination
 }

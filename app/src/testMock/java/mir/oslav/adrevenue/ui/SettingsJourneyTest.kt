@@ -67,6 +67,9 @@ class SettingsJourneyTest {
     fun modeAndDynamicColorsSurviveRecreationAndANewActivity() {
         await(hasTestTag("home-amount"))
         tag("home-info").performClick()
+        compose.onNodeWithText(
+            "Estimated earnings from the AdMob Network. Revenue from third-party mediation sources is not included.",
+        ).assertIsDisplayed()
         compose.onNode(hasText("Settings") and hasAnyAncestor(isDialog())).performClick()
         await(hasTestTag("settings-list"))
         setting("mode-System").assertIsSelected()

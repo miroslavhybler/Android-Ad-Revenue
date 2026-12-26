@@ -42,6 +42,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import java.text.NumberFormat
@@ -253,9 +256,20 @@ internal fun ContributionRow(
     val type = MaterialTheme.typography
     val amount = contribution.estimatedEarningsMicros?.let { formatStatisticsMoney(it, currencyCode) }
     val value = when {
-        amount == null -> stringResource(R.string.home_not_loaded)
-        contribution.partial -> stringResource(R.string.day_subtotal, amount)
-        else -> amount
+        amount == null -> AnnotatedString(stringResource(R.string.home_not_loaded))
+        contribution.partial -> {
+            val subtotal = stringResource(R.string.day_subtotal, amount)
+            buildAnnotatedString {
+                append(subtotal)
+                val start = subtotal.indexOf(amount)
+                val caption = type.bodySmall.toSpanStyle().copy(color = colors.onSurfaceVariant)
+                if (start > 0) addStyle(style = caption, start = 0, end = start)
+                if (start >= 0 && start + amount.length < length) {
+                    addStyle(style = caption, start = start + amount.length, end = length)
+                }
+            }
+        }
+        else -> AnnotatedString(amount)
     }
     Row(
         modifier = modifier
@@ -301,55 +315,52 @@ internal fun ContributionRow(
             }
         }
         Column(modifier = Modifier.weight(1f).padding(vertical = 5.dp)) {
-            FlowRow(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = label, modifier = Modifier.padding(end = 6.dp), style = type.bodyMedium)
-                Text(text = value, style = type.labelLarge)
+                // Duplicate names may have a distinguishing ID at the end.
+                Text(
+                    text = label,
+                    modifier = Modifier.weight(1f),
+                    style = type.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                if (share != null) {
+                    Text(text = share, style = type.bodySmall, color = colors.onSurfaceVariant)
+                }
+                if (onAppClick != null && appId != null) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        modifier = Modifier.size(18.dp),
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             }
-            if (share != null || contribution.showChange) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (share == null) Arrangement.End else Arrangement.SpaceBetween,
-                ) {
-                    if (share != null) {
+            Text(text = value, style = type.labelLarge)
+            if (contribution.showChange) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = contribution.changeMicros?.let { signedMoney(it, currencyCode) }
+                            ?: stringResource(R.string.stats_no_prior),
+                        style = type.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    if (contribution.leading) {
                         Text(
-                            text = share,
-                            modifier = Modifier.padding(end = 6.dp),
-                            style = type.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    if (contribution.showChange) {
-                        Text(
-                            text = contribution.changeMicros?.let { signedMoney(it, currencyCode) }
-                                ?: stringResource(R.string.stats_no_prior),
-                            style = type.bodySmall,
-                            color = colors.onSurfaceVariant,
+                            text = stringResource(
+                                if (checkNotNull(contribution.changeMicros) > 0) R.string.stats_largest_gain
+                                else R.string.stats_largest_loss,
+                            ),
+                            style = type.labelMedium,
+                            color = colors.primary,
                         )
                     }
                 }
             }
-            if (contribution.leading) {
-                Text(
-                    text = stringResource(
-                        if (checkNotNull(contribution.changeMicros) > 0) R.string.stats_largest_gain
-                        else R.string.stats_largest_loss,
-                    ),
-                    style = type.labelMedium,
-                    color = colors.primary,
-                )
-            }
-        }
-        if (onAppClick != null && appId != null) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                modifier = Modifier.size(18.dp),
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-            )
         }
     }
 }

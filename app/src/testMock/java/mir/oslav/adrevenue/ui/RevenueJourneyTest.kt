@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -390,6 +391,33 @@ class RevenueJourneyTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w998dp-h448dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideHomeUsesTheWholeViewportAndKeepsItsPeriodAndPositionAfterDetail() {
+        val home = awaitHome()
+        val list = compose.onNodeWithTag("home-list")
+        val viewport = list.getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        check(viewport.right == root.right) { "Home leaves an empty detail pane: $viewport in $root" }
+
+        selectPeriod(HomePeriod.Yesterday)
+        until { home.uiState.value.run { selection == HomePeriod.Yesterday && hasReport && !isRefreshing } }
+        val selectedPeriod = home.uiState.value.period
+        val id = "ca-app-pub-mock~5"
+        list.performScrollToNode(hasTestTag("home-app-$id"))
+        val top = app(5).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot().top
+        app(5).performClick()
+        val stats = compose.runOnIdle { ViewModelProvider(compose.activity)[StatsViewModel::class.java] }
+        until { stats.uiState.value.run { appId == id && period == selectedPeriod && trend != null && !isLoading } }
+        list.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+        check(awaitHome().uiState.value.period == selectedPeriod)
+        check(list.getUnclippedBoundsInRoot() == viewport)
+        val restoredTop = app(5).assertIsDisplayed().getUnclippedBoundsInRoot().top
+        check(restoredTop == top) { "Row moved from $top to $restoredTop on return to $viewport" }
+    }
+
+    @Test
     fun completedWeekSurvivesDetailRefreshBackRecreationAndHistory() {
         val home = awaitHome()
         // Local midnights on March 4 and March 10 span the Los Angeles DST change.
@@ -529,6 +557,7 @@ class RevenueJourneyTest {
             backend = MockAdMobBackend(entry.scenario()),
             cache = entry.cache(),
             clock = entry.scenario(),
+            authSession = entry.authSession(),
         )
         runBlocking { coldRepository.restore() }
         check(coldRepository.snapshot.value.statisticsReports == saved.statisticsReports)

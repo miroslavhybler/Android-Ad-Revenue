@@ -1,7 +1,9 @@
 package mir.oslav.adrevenue.data
 
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.MockAuthClient
 import mir.oslav.adrevenue.data.network.AdMobApiException
@@ -16,6 +18,52 @@ class AuthSessionTest {
     private val scenario = MockScenario()
     private val client = MockAuthClient(scenario)
     private val session = AdMobAuthSession(client)
+
+    @Test
+    fun lateTokenRenewalCannotResumeAClosedSession() = runBlocking {
+        val original = requireNotNull(session.accessToken.value)
+        val account = requireNotNull(scenario.signedInUser).id
+        val seen = mutableListOf<String>()
+        session.readWithRenewal(account, original) { token ->
+            seen += token
+            if (token == original) throw AdMobApiException(401, "", "", "")
+            session.clear()
+        }
+        assertEquals(2, seen.size)
+        assertNotEquals(original, seen.last())
+        assertNull(session.accessToken.value)
+        assertFalse(session.reconnectRequired.value)
+    }
+
+    @Test
+    fun providerCancellingSilentRenewalIsRetryable() = runBlocking {
+        val interrupted = AdMobAuthSession(object : AdMobAuthClient by client {
+            override suspend fun silentAccessToken(accountId: String, rejectedToken: String?): String? =
+                throw CancellationException()
+        })
+        val original = requireNotNull(interrupted.accessToken.value)
+        val account = requireNotNull(scenario.signedInUser).id
+        val failure = runCatching {
+            interrupted.readWithRenewal<Unit>(account, original) { throw AdMobApiException(401, "", "", "") }
+        }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals(original, interrupted.accessToken.value)
+        assertFalse(interrupted.reconnectRequired.value)
+    }
+
+    @Test
+    fun publisherSelectionAcquiresAccessForTheRestoredAccountOnly() = runBlocking {
+        session.clear()
+        val account = requireNotNull(scenario.signedInUser).id
+        assertNull(session.tokenForPublisherSelection("other@example.com"))
+        assertTrue(session.reconnectRequired.value)
+        session.clear()
+        val token = requireNotNull(session.tokenForPublisherSelection(account))
+        assertEquals(token, session.accessToken.value)
+        assertFalse(session.authorizing.value)
+        assertFalse(session.reconnectRequired.value)
+        assertEquals(0, scenario.authorizationAttempts)
+    }
 
     @Test
     fun silentRenewalLeavesForegroundConsentAndTokenAlone() = runBlocking {

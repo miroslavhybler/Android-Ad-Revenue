@@ -1,14 +1,18 @@
 package mir.oslav.adrevenue.ui.search
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
@@ -19,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -210,18 +216,32 @@ private fun SearchProblem.messageId(): Int = when (this) {
 
 @Composable
 internal fun SearchDetailPlaceholder() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val systemInsets = ScaffoldDefaults.contentWindowInsets
+    BoxWithConstraints(
+        // Only the list pane needs to make space for the keyboard.
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(systemInsets),
+        contentAlignment = Alignment.Center,
+    ) {
+        val keyboard = WindowInsets.ime.exclude(systemInsets)
+        val paneHeight = constraints.maxHeight
         Column(
-            modifier = Modifier.padding(all = 24.dp),
+            modifier = Modifier.padding(horizontal = 24.dp).graphicsLayer {
+                // Fade in place just before the keyboard would cut through the centered hint.
+                val gap = (paneHeight - size.height) / 2f
+                val overlap = keyboard.getBottom(this)
+                alpha = if (overlap == 0) 1f else ((gap - overlap) / 24.dp.toPx()).coerceIn(0f, 1f)
+            },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(space = 16.dp),
         ) {
-            Icon(
-                modifier = Modifier.size(size = 48.dp),
-                imageVector = Icons.Outlined.AutoStories,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            if (this@BoxWithConstraints.maxHeight >= 180.dp) {
+                Icon(
+                    modifier = Modifier.size(size = 48.dp),
+                    imageVector = Icons.Outlined.AutoStories,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 text = stringResource(id = R.string.search_detail_placeholder),
                 style = MaterialTheme.typography.titleMedium,

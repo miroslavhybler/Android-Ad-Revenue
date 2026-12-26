@@ -5,7 +5,7 @@
     <string name="app_name">Ad Revenue</string>
     <string name="auth_step_indicator">Step %1$d of 2</string>
     <string name="auth_title">Connect to AdMob</string>
-    <string name="auth_subtitle">See today’s earnings and track ad performance across your apps.</string>
+    <string name="auth_subtitle">See today’s earnings and ad performance with read-only access to AdMob.</string>
     <string name="auth_sign_in">Sign in with Google</string>
     <string name="auth_signing_in">Signing in…</string>
     <string name="auth_loading_cache">Loading saved data…</string>
@@ -78,17 +78,17 @@
     <string name="account_no_account">No AdMob account selected</string>
     <string name="account_not_available">Not available</string>
     <string name="message_account_selection_needs_authorization">Continue to reconnect to AdMob and open this publisher.</string>
-    <string name="message_authorization_failed">AdMob authorization failed.</string>
+    <string name="message_authorization_failed">Couldn’t connect to AdMob. Check your connection and try again.</string>
     <string name="message_authorization_required">AdMob authorization is required before refreshing.</string>
     <string name="message_cache_restore_failed">Saved data could not be loaded.</string>
     <string name="message_load_accounts_failed">AdMob accounts could not be loaded.</string>
-    <string name="message_missing_web_client_id">Missing Google web client id. Add ADMOB_WEB_CLIENT_ID to local.properties.</string>
+    <string name="message_missing_web_client_id">Google sign-in is unavailable in this version. Check for an app update.</string>
     <string name="message_no_admob_accounts">No AdMob accounts were returned for this Google account.</string>
+    <string name="message_no_google_credential">No Google account is available for sign-in. Choose another account or add one in device settings, then try again.</string>
     <string name="message_offline">You are offline.</string>
     <string name="message_refresh_failed">AdMob data could not be refreshed.</string>
     <string name="message_select_admob_account">Choose an AdMob account to continue.</string>
     <string name="message_signed_out">Signed out.</string>
-    <string name="message_sign_in_failed">Google sign-in failed.</string>
-    <string name="message_details">Details: %1$s</string>
+    <string name="message_sign_in_failed">Couldn’t sign in with Google. Try again or choose another account.</string>
     <string name="not_affiliated_with_google">Not affiliated with Google</string>
 </resources>

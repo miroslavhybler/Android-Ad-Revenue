@@ -90,7 +90,7 @@ class StatisticsNavigationTest {
 
     private fun openStatistics() {
         awaitHome()
-        compose.onNodeWithText("Statistics").performClick()
+        compose.onNode(primaryDestination("Statistics")).assertIsDisplayed().performClick()
         until { !state.isLoading && state.comparison != null }
     }
 
