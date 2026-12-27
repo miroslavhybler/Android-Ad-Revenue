@@ -23,13 +23,15 @@
     <string name="search_loading">Searching Google documentation…</string>
     <string name="search_offline">You’re offline. Check your connection to search Google documentation.</string>
     <string name="search_timeout">Google documentation took too long to respond.</string>
-    <string name="search_busy">Too many searches. Wait a moment and try again.</string>
+    <string name="search_busy">Google documentation is busy. Try searching again.</string>
+    <string name="search_retry_at">Google documentation is busy. Try again after %1$s.</string>
     <string name="search_access_denied">This app can’t access live documentation. You can still search the built-in guides.</string>
     <string name="search_rejected">Google couldn’t accept this search. Try another term or browse the built-in guides.</string>
     <string name="search_unavailable">Google documentation is temporarily unavailable.</string>
     <string name="search_invalid">We couldn’t read the results from Google.</string>
     <string name="search_retry">Retry</string>
     <string name="search_empty">No matches found</string>
+    <string name="search_empty_google">No matches in Google documentation.</string>
     <string name="search_empty_guides">No matching guides</string>
     <string name="search_suggest">Try a shorter term like “eCPM” or “mediation”.</string>
     <string name="search_clear_and_browse">Browse all guides</string>

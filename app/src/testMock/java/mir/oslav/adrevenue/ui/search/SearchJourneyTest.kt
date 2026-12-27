@@ -74,6 +74,17 @@ class SearchJourneyTest {
     }
 
     @Test
+    fun emptyOnlineResultsAreReportedAlongsideLocalMatches() {
+        showSearch(DocumentationResponse())
+        field.performTextInput("banner")
+        val status = compose.onNodeWithText(compose.activity.getString(R.string.search_empty_google))
+        status.assertDoesNotExist()
+        field.performImeAction()
+        status.assertIsDisplayed()
+        compose.onNodeWithText(guide.title).assertIsDisplayed()
+    }
+
+    @Test
     fun keyboardSearchKeepsInstantGuideMatchesAvailableAfterFailureAndRetry() {
         val page = guide.copy(title = "Adaptive banners", isGuide = false)
         showSearch(

@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -149,6 +150,33 @@ class SearchViewModelTest {
         assertEquals(listOf("formats", "formats"), calls)
         assertEquals(listOf(page), model.state.value.results)
         assertFalse(model.state.value.canRetry)
+    }
+
+    @Test
+    fun rateLimitEnablesManualRetryOnlyAfterTheDelayAndNeverAutomaticallyResubmits() = runTest {
+        var calls = 0
+        val model = SearchViewModel(
+            client = {
+                calls++
+                if (calls == 1) DocumentationResponse(problem = SearchProblem.Busy, retryAfterSeconds = 12)
+                else DocumentationResponse(results = listOf(page))
+            },
+            guides = listOf(guide),
+        )
+        model.search("formats")
+        model.submit()
+        runCurrent()
+        assertEquals(listOf(guide), model.state.value.guides)
+        assertFalse(model.state.value.canRetry)
+        model.submit()
+        advanceTimeBy(12_000)
+        runCurrent()
+        assertTrue(model.state.value.canRetry)
+        assertEquals(1, calls)
+        model.submit()
+        advanceUntilIdle()
+        assertEquals(listOf(page), model.state.value.results)
+        assertEquals(2, calls)
     }
 
     @Test

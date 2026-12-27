@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import mir.oslav.adrevenue.data.search.invalidateSearches
 
 private val localCacheKey = booleanPreferencesKey("local_cache")
 internal val Preferences.localCacheEnabled: Boolean get() = this[localCacheKey] ?: true
@@ -68,12 +69,11 @@ class PersistentAdMobCache(
     suspend fun write(snapshot: CachedAdMobSnapshot, localCache: Boolean? = null) = withContext(Dispatchers.IO) {
         dataStore.edit { preferences ->
             // Commit the policy and the corresponding payload together, even when offline.
-            if (localCache != null) {
-                preferences[localCacheKey] = localCache
-                if (snapshot.signedInUser == null) {
-                    preferences.remove(snapshotPreferenceKey)
-                    return@edit
-                }
+            if (localCache != null) preferences[localCacheKey] = localCache
+            preferences.invalidateSearches(userId = snapshot.signedInUser?.id)
+            if (localCache != null && snapshot.signedInUser == null) {
+                preferences.remove(snapshotPreferenceKey)
+                return@edit
             }
             val saved = if (preferences.localCacheEnabled) snapshot else snapshot.sessionOnly()
             preferences[snapshotPreferenceKey] = json.encodeToString(saved)
@@ -90,6 +90,7 @@ class PersistentAdMobCache(
         }
         dataStore.edit { preferences ->
             preferences.remove(snapshotPreferenceKey)
+            preferences.invalidateSearches(userId = null)
         }
         allowReads()
     }
