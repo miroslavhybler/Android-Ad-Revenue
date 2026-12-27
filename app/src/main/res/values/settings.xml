@@ -20,6 +20,7 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_links">Links</string>
     <string name="settings_open_admob_console">AdMob console</string>
+    <string name="settings_website">Ad Revenue website</string>
     <string name="settings_feedback">Feedback/Issue</string>
     <string name="settings_feedback_email" translatable="false">miroslav.hybler.development@gmail.com</string>
     <string name="settings_feedback_subject" translatable="false">Ad Revenue Feedback/Issue</string>
@@ -35,7 +36,6 @@
     <string name="settings_x_handle" translatable="false">\@Mir_oslavCZ</string>
     <string name="settings_x_profile">%1$s on X</string>
     <string name="settings_legal">Legal</string>
-    <string name="settings_coming_soon">Coming soon</string>
     <string name="settings_privacy">Privacy policy</string>
     <string name="settings_terms">Terms of use</string>
     <string name="settings_open_link">Open link</string>
@@ -43,6 +43,9 @@
     <string name="settings_link_unavailable">Couldn’t open link</string>
 
     <string name="settings_admob_console_url" translatable="false">https://admob.google.com/</string>
+    <string name="website_url" translatable="false">https://ad-revenue-android.lovable.app/</string>
+    <string name="privacy_policy_url" translatable="false">https://ad-revenue-android.lovable.app/privacy-policy.html</string>
+    <string name="terms_of_use_url" translatable="false">https://ad-revenue-android.lovable.app/terms-of-use.html</string>
     <string name="settings_rate_url" translatable="false">https://play.google.com/store/apps/details?id=mir.oslav.adrevenue</string>
     <string name="settings_github_url" translatable="false">https://github.com/miroslavhybler/Android-Ad-Revenue</string>
     <string name="settings_facebook_url" translatable="false">https://www.facebook.com/profile.php?id=61597411659535</string>

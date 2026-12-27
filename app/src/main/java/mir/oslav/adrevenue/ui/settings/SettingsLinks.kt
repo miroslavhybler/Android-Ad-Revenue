@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -24,6 +23,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -44,38 +44,26 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ui.ExternalLinks
 import mir.oslav.adrevenue.ui.PreviewContainer
-import mir.oslav.adrevenue.ui.openExternalLink
+import mir.oslav.adrevenue.ui.UnavailableLinkDialog
 
 @Composable
-internal fun SettingsLinks(modifier: Modifier = Modifier) {
+internal fun SettingsLinks(modifier: Modifier = Modifier) = ExternalLinks { open ->
     val context = LocalContext.current
-    val handler = LocalUriHandler.current
-    val resources = LocalResources.current
     var choosingProfile by rememberSaveable { mutableStateOf(false) }
     var emailUnavailable by rememberSaveable { mutableStateOf(false) }
-    var unavailableUrl by rememberSaveable { mutableStateOf<String?>(null) }
-
-    fun open(@StringRes destination: Int) {
-        choosingProfile = false
-        val url = resources.getString(destination)
-        if (!handler.openExternalLink(url)) unavailableUrl = url
-    }
 
     Column(modifier = modifier) {
         SectionTitle(text = stringResource(R.string.settings_links))
@@ -104,6 +92,13 @@ internal fun SettingsLinks(modifier: Modifier = Modifier) {
                 )
                 LinkDivider()
                 LinkRow(
+                    modifier = Modifier.testTag("settings-website"),
+                    label = R.string.settings_website,
+                    icon = rememberVectorPainter(Icons.Outlined.Public),
+                    onClick = { open(R.string.website_url) },
+                )
+                LinkDivider()
+                LinkRow(
                     modifier = Modifier.testTag("settings-github"),
                     label = R.string.settings_github,
                     icon = painterResource(R.drawable.ic_logo_github),
@@ -122,7 +117,13 @@ internal fun SettingsLinks(modifier: Modifier = Modifier) {
     }
 
     if (choosingProfile) {
-        SocialPicker(onDismiss = { choosingProfile = false }, onOpen = ::open)
+        SocialPicker(
+            onDismiss = { choosingProfile = false },
+            onOpen = { destination ->
+                choosingProfile = false
+                open(destination)
+            },
+        )
     }
     if (emailUnavailable) {
         UnavailableLinkDialog(
@@ -133,13 +134,6 @@ internal fun SettingsLinks(modifier: Modifier = Modifier) {
                 stringResource(R.string.settings_feedback_subject),
             ),
             onDismiss = { emailUnavailable = false },
-        )
-    }
-    unavailableUrl?.let { url ->
-        UnavailableLinkDialog(
-            title = R.string.settings_link_unavailable,
-            details = url,
-            onDismiss = { unavailableUrl = null },
         )
     }
 }
@@ -165,28 +159,6 @@ private fun Context.openFeedbackChooser(): Boolean {
     } catch (_: SecurityException) {
         false
     }
-}
-
-@Composable
-private fun UnavailableLinkDialog(
-    modifier: Modifier = Modifier,
-    @StringRes title: Int,
-    details: String,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        modifier = modifier,
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(title)) },
-        text = {
-            SelectionContainer {
-                Text(text = details, modifier = Modifier.verticalScroll(rememberScrollState()))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(text = stringResource(android.R.string.ok)) }
-        },
-    )
 }
 
 @Composable
@@ -238,34 +210,23 @@ private fun SocialPicker(
 }
 
 @Composable
-internal fun LegalSettings(modifier: Modifier = Modifier) {
+internal fun LegalSettings(modifier: Modifier = Modifier) = ExternalLinks { open ->
     Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionTitle(text = stringResource(R.string.settings_legal))
-            Text(
-                text = stringResource(R.string.settings_coming_soon),
-                modifier = Modifier.padding(end = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        SectionTitle(text = stringResource(R.string.settings_legal))
         Surface(shape = MaterialTheme.shapes.large, color = settingsCardColor()) {
             Column {
-                // TODO: Enable each link when its document is published.
                 LinkRow(
                     modifier = Modifier.testTag("settings-privacy"),
                     label = R.string.settings_privacy,
                     icon = rememberVectorPainter(Icons.Outlined.PrivacyTip),
+                    onClick = { open(R.string.privacy_policy_url) },
                 )
                 LinkDivider()
                 LinkRow(
                     modifier = Modifier.testTag("settings-terms"),
                     label = R.string.settings_terms,
                     icon = rememberVectorPainter(Icons.Outlined.Description),
+                    onClick = { open(R.string.terms_of_use_url) },
                 )
             }
         }
@@ -286,27 +247,18 @@ private fun LinkRow(
     horizontalPadding: Dp = 16.dp,
     opensPicker: Boolean = false,
     @StringRes actionLabel: Int = if (opensPicker) R.string.settings_choose_platform else R.string.settings_open_link,
-    onClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val action = if (onClick == null) {
-        val status = stringResource(R.string.settings_coming_soon)
-        Modifier.semantics(mergeDescendants = true) {
-            disabled()
-            stateDescription = status
-        }
-    } else {
-        Modifier.clickable(
-            role = Role.Button,
-            onClickLabel = stringResource(actionLabel),
-            onClick = onClick,
-        )
-    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(action)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(actionLabel),
+                onClick = onClick,
+            )
             .padding(horizontal = horizontalPadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -315,22 +267,20 @@ private fun LinkRow(
             painter = icon,
             contentDescription = null,
             modifier = Modifier.size(24.dp),
-            tint = if (onClick == null) colors.onSurfaceVariant else iconTint,
+            tint = iconTint,
         )
         Text(
             text = stringResource(label),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
-            color = if (onClick == null) colors.onSurfaceVariant else colors.onSurface,
+            color = colors.onSurface,
         )
-        if (onClick != null) {
-            Icon(
-                imageVector = if (opensPicker) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.OpenInNew,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = colors.onSurfaceVariant,
-            )
-        }
+        Icon(
+            imageVector = if (opensPicker) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.OpenInNew,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = colors.onSurfaceVariant,
+        )
     }
 }
 
