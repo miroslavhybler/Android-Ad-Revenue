@@ -90,5 +90,5 @@
     <string name="message_select_admob_account">Choose an AdMob account to continue.</string>
     <string name="message_signed_out">Signed out.</string>
     <string name="message_sign_in_failed">Couldn’t sign in with Google. Try again or choose another account.</string>
-    <string name="not_affiliated_with_google">Not affiliated with Google</string>
+    <string name="not_affiliated_with_google">Ad Revenue is an independent app and is not affiliated with Google.</string>
 </resources>
