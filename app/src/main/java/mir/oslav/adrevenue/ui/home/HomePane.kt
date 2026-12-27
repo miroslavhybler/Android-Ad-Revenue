@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -52,9 +50,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -217,38 +212,15 @@ internal fun HomePaneImpl(
         )
     } else null
 
-    // The title gives way to the amount first. Move the controls only as their row reaches the bar.
-    var summaryHeight by remember { mutableIntStateOf(0) }
-    val stage by remember(listState) {
-        derivedStateOf {
-            val scroll = listState.firstVisibleItemScrollOffset
-            when {
-                listState.firstVisibleItemIndex > 0 -> HomeBarStage.EarningsAndActions
-                summaryHeight == 0 -> HomeBarStage.Title
-                scroll >= summaryHeight * .72f -> HomeBarStage.EarningsAndActions
-                scroll >= summaryHeight * .32f -> HomeBarStage.Earnings
-                else -> HomeBarStage.Title
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            HomeTopBar(
-                state = state,
-                stage = stage,
-                onDetails = { showInfo = true },
-                onRefresh = onRefresh,
-            )
-        },
-    ) { padding ->
+    val toolbarHeight = 56.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    Scaffold { padding ->
         PullToRefreshBox(
             modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
             isRefreshing = state.isRefreshing && !waitingForPeriod,
             onRefresh = { if (state.isOnline && !state.isRefreshing) onRefresh() },
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("home-list").pointerInput(Unit) {
+            HomeList(
+                modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         pointerDown = true
@@ -263,21 +235,26 @@ internal fun HomePaneImpl(
                     }
                 },
                 state = listState,
-                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
+                toolbarHeight = toolbarHeight,
+                topBar = {
+                    HomeTopBar(
+                        state = state,
+                        listState = listState,
+                        toolbarHeight = toolbarHeight,
+                        horizontalPadding = horizontalPadding,
+                        reportMotion = reportMotion,
+                        onPeriodSelected = onPeriodSelected,
+                        onDetails = { showInfo = true },
+                        onRefresh = onRefresh,
+                    )
+                },
             ) {
                 item(key = "home-header") {
                     // Rows changing rank can pass behind the header. Always keep warnings visible.
                     Column(
-                        modifier = Modifier.fillMaxWidth().zIndex(1f).background(MaterialTheme.colorScheme.background),
+                        modifier = Modifier.fillMaxWidth().zIndex(1f).background(MaterialTheme.colorScheme.background)
+                            .padding(horizontal = horizontalPadding),
                     ) {
-                        EarningsSummary(
-                            modifier = reportMotion.onSizeChanged { summaryHeight = it.height },
-                            actionsPinned = stage == HomeBarStage.EarningsAndActions,
-                            state = state,
-                            onPeriodSelected = onPeriodSelected,
-                            onDetails = { showInfo = true },
-                            onRefresh = onRefresh,
-                        )
                         HomeStatus(state = state)
                         if (state.reconnectRequired) {
                             TextButton(
@@ -369,7 +346,7 @@ internal fun HomePaneImpl(
                             fadeInSpec = null,
                             placementSpec = tween(durationMillis = 180),
                             fadeOutSpec = null,
-                        ).background(MaterialTheme.colorScheme.background),
+                        ).background(MaterialTheme.colorScheme.background).padding(horizontal = horizontalPadding),
                     ) {
                         RevenueRow(
                             modifier = reportMotion,
@@ -397,7 +374,11 @@ internal fun HomePaneImpl(
                     }
                 }
                 item(key = "home-footer") {
-                    if (tipAfterApps) WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
+                    if (tipAfterApps) {
+                        Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+                            WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
+                        }
+                    }
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
                         contentAlignment = Alignment.Center,
@@ -543,87 +524,7 @@ private fun AppIdentifier(modifier: Modifier = Modifier, appId: String) {
 }
 
 @Composable
-private fun EarningsSummary(
-    modifier: Modifier = Modifier,
-    actionsPinned: Boolean,
-    state: HomeUiState,
-    onPeriodSelected: (HomePeriod) -> Unit,
-    onRefresh: () -> Unit,
-    onDetails: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.primary,
-        contentColor = colors.onPrimary,
-    ) {
-        Column(modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 8.dp)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = state.earningsLabel(),
-                    style = typography.titleSmall,
-                )
-                PeriodPicker(selection = state.selection, onSelect = onPeriodSelected)
-            }
-            if (state.totalMicros != null) {
-                Text(
-                    text = state.earningsAmount(),
-                    modifier = Modifier.fillMaxWidth().testTag("home-amount"),
-                    style = typography.displayMedium,
-                    autoSize = TextAutoSize.StepBased(
-                        minFontSize = typography.bodySmall.fontSize,
-                        maxFontSize = typography.displayMedium.fontSize,
-                    ),
-                    maxLines = 1,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            } else {
-                Text(
-                    text = state.earningsAmount(),
-                    style = typography.headlineSmall,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val timestamp = state.refreshedAtEpochMillis
-                val freshness = if (timestamp == null) {
-                    state.currencyCode
-                } else {
-                    val updated = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
-                    stringResource(
-                        when {
-                            state.dataDelayed -> R.string.report_delayed
-                            LocalAppSettings.current.localCache && (!state.isOnline || state.message != null) ->
-                                R.string.home_cached_time
-                            else -> R.string.home_updated
-                        },
-                        updated,
-                    )
-                }
-                Text(
-                    text = freshness,
-                    modifier = Modifier.weight(1f).testTag("home-freshness"),
-                    style = typography.bodySmall,
-                )
-                // Preserve the timestamp width and card height when the actions move.
-                Box(modifier = Modifier.size(width = 96.dp, height = 48.dp)) {
-                    if (!actionsPinned) {
-                        EarningsActions(state = state, compact = false, onDetails = onDetails, onRefresh = onRefresh)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PeriodPicker(
+internal fun PeriodPicker(
     modifier: Modifier = Modifier,
     selection: HomePeriod,
     onSelect: (HomePeriod) -> Unit,
