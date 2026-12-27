@@ -1,90 +1,150 @@
-# Ad Revenue
+<p align="center">
+  <img src="docs/ad-revenue.png" width="88" alt="">
+</p>
 
-Ad Revenue is a native Android app for Google AdMob publishers. Check today's estimated earnings, see which apps contributed, and investigate changes over time.
+<h1 align="center">Ad Revenue</h1>
 
-The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1/getting-started). You can also [try it with sample data](#run-with-sample-data) without a Google account.
+<p align="center">
+  Check today’s AdMob earnings, see which apps contributed, and find out what changed.
+</p>
 
-## Explore your earnings
+<p align="center">
+  <a href="https://ad-revenue-android.lovable.app/">Website</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="https://ad-revenue-android.lovable.app/privacy-policy.html">Privacy policy</a> ·
+  <a href="https://ad-revenue-android.lovable.app/terms-of-use.html">Terms of use</a>
+</p>
 
-| Screen | What you can do |
+<p align="center">
+  <img src="docs/screenshots/phone-home.png" width="31%" alt="Home showing today’s earnings and five apps ranked by revenue">
+  <img src="docs/screenshots/phone-trends.png" width="31%" alt="Four metric trends and daily earnings for the last seven complete days">
+  <img src="docs/screenshots/phone-gallery.png" width="31%" alt="Gallery with six ad placement previews and a guide to Firebase">
+</p>
+
+Ad Revenue is an independent, open-source Android app for publishers and app developers. It uses read-only access to show **estimated earnings from the AdMob Network**. Revenue from third-party mediation sources is excluded. The screenshots use [sample data](#run-with-sample-data).
+
+## Explore the app
+
+- **Home** opens on Today. Switch to Yesterday, 7 full days, or Last 30 days. Apps with missing amounts appear last. Hiding an app only changes the list on this device. The total still includes it.
+- **Statistics** shows earnings over time, each app’s share, and contributions by ad format. Set a revenue target to compare against completed periods with reliable data.
+- **App detail** keeps the selected dates when you open an app. Break down earnings by ad unit or format and inspect individual days.
+- **Gallery and guides** are available before sign-in. Preview ad placements, copy Kotlin examples, search the built-in AdMob guides, or see [what linking AdMob to Firebase adds](app/src/main/res/raw/admob_firebase.md).
+- **Settings** lets you switch publishers, reconnect, sign out, and manage saved reports. Choose the system, light, or dark theme, with optional dynamic colors on Android 12 and later.
+
+### Why did earnings fall while impressions rose?
+
+If impressions grow by 10% and earnings per thousand impressions (eCPM) drop by 20%, earnings fall by 12%. **Compare metrics** plots earnings, requests, impressions, and eCPM as percentage changes from the same starting date, so you can spot changes like this.
+
+<p align="center">
+  <img src="docs/screenshots/tablet-statistics.jpeg" width="100%" alt="Tablet showing weekly earnings and app contributions side by side, with the four metric trends below">
+</p>
+
+Tap a legend entry to highlight one line. Tap a date to see the actual values. Trends need at least two comparable days, or two complete months in the year view.
+
+For **Last 30 days**, **Month**, and **Quarter** reports longer than a week, pinch either chart or use the zoom buttons. Drag sideways to move through time. Both charts follow the same dates. Zooming preserves the report totals and comparison baseline. Double-tap or choose **Reset** to return to the full period.
+
+### Dates, missing data, and local storage
+
+- Reports follow the publisher’s time zone. **7 full days** ends yesterday. **Last 30 days** includes today, so the latest figures may change.
+- Missing dates leave gaps. A reported zero remains visible. If the account estimate and app amounts disagree, the app flags the difference.
+- Reports are saved on this device by default. Check the update time when offline. Turning off **Settings → Local cache** removes saved reports and app lists for all publishers. Loaded reports remain in memory for the session. Your sign-in, targets, and hidden apps are preserved.
+
+### Check earnings on your home screen
+
+Add **Ad Revenue** from the Android widget picker. A small widget shows the publisher date, today’s estimate, and the last check time. Resize it to see impressions, requests, eCPM, clicks, match rate, and click-through rate as space allows. Tap the amount to open Today.
+
+The widget requests an hourly check when connected. [Android can defer background work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work#schedule_periodic_work), and [AdMob reporting can lag](https://support.google.com/admob/answer/13291097). Use the refresh button where available.
+
+| Widget status | Meaning |
 | --- | --- |
-| **Home** | See today's earnings first. Switch to Yesterday, 7 full days, or the last 30 days. Apps are ranked by earnings, with missing amounts last. |
-| **Statistics** | Start with the last seven complete days. Browse calendar periods, set a revenue target, and see how much each app or ad format contributed. |
-| **App detail** | Open an app for the same dates. Break down its earnings by ad unit or format and inspect individual days. |
-| **Gallery** | Preview ad placements, copy Kotlin examples, and learn [what linking AdMob to Firebase adds](app/src/main/res/raw/admob_firebase.md). |
-| **Settings** | Switch publishers, reconnect to AdMob, or sign out. Choose System, Light, or Dark mode, use dynamic colors on Android 12+, and manage offline reports. |
+| Checked | Last successful fetch in the publisher’s time zone. |
+| Delayed | AdMob reported a delay. |
+| Stale | A check failed or the saved result was at least two hours old at the last widget update. |
+| Reconnect | Open the app to restore access. |
 
-**How can earnings fall when impressions rise?** If impressions rise by 10% but earnings per thousand impressions (eCPM) fall by 20%, total earnings fall by 12%.
+All widgets show the selected publisher’s earnings on your home screen. Home uses a newer widget estimate while refreshing individual app amounts. Sign out to clear the figures or remove the last widget to stop background checks.
 
-In Statistics and app detail, **Compare metrics** shows earnings, ad requests, impressions and eCPM together as percentage changes from a common starting date. Select a date to see the original values. Tap a metric in the legend to highlight its line and tap it again to restore the full view. Trends need at least two comparable days, or two complete months in the year view.
+## Build from source
 
-For **Last 30 days**, **Month**, and **Quarter** reports longer than a week, pinch either chart or use the zoom buttons. Drag sideways to move through the dates. Tap a bar or a point to select the same date in both charts. Double-tap or choose **Reset** to show the full period again. Zoom keeps the report totals and the comparison starting date unchanged.
+The fastest way to try the app is `mockDebug`. It needs no Google account, OAuth client, or API key. Both debug variants can be installed on the same device.
 
-## How to read reports
+| Variant | Application ID | What you can try |
+| --- | --- | --- |
+| `mockDebug` | `mir.oslav.adrevenue.mock` | Dashboard, charts, and widget with sample data. |
+| `realDebug` | `mir.oslav.adrevenue` | Gallery and guides immediately. Personal reports after OAuth setup. |
 
-- Dates follow the publisher's reporting time zone. **7 full days** ends yesterday. **Last 30 days** includes today, so the latest day can still change.
-- Hiding an app on Home only changes the list on this device. The total still includes every app.
-- A reported zero is different from a missing value. Missing dates leave gaps. If the account estimate and app amounts disagree, the app flags the difference and keeps available readings visible.
-- A saved revenue target is a reference. The app only reports how far earnings are above or below it for reliable, completed periods.
-- Reports are saved on this device by default. Check the update time when viewing them offline or after a failed refresh. Turning off **Settings → Local cache** removes saved reports and app lists for all publishers. Loaded reports remain available during the current session. Your sign-in, revenue targets, and hidden apps are preserved.
+### Get the source and set up Android
 
-## Check earnings on your home screen
+These instructions follow the `development` branch.
 
-Open the Android widget picker and add **Ad Revenue**. Resize it in either direction. A small widget shows the publisher date, estimated earnings and check time. Larger sizes add impressions, requests, eCPM, clicks, match rate and click-through rate (CTR) as space allows. Tap the amount to open **Today**. Use the refresh button where available to check again.
+```sh
+git clone --branch development https://github.com/miroslavhybler/Android-Ad-Revenue.git
+cd Android-Ad-Revenue
+```
 
-All copies follow the publisher selected in the app. Placing a widget makes that publisher’s earnings visible on your home screen. Sign out to clear the figures, or remove the last widget to stop background checks.
+1. Install **Android SDK Platform 37.1** (`platforms;android-37.1`). To run the app, use a device or emulator with **Android 7.0 (API 24)** or later.
+2. Use the included Gradle wrapper. The [Gradle daemon](gradle/gradle-daemon-jvm.properties) requests **JDK 25**. The first build needs internet access to download dependencies.
+3. Open the project in Android Studio and let it sync. For command-line builds, set `ANDROID_HOME` to your SDK directory or specify `sdk.dir` in the root `local.properties`.
 
-When the widget has a newer estimate for **Today**, Home shows it immediately while refreshing the app list. Older app earnings show their own update time until the full report arrives.
+Run the commands below from the repository root. On Windows, use `gradlew.bat` in place of `./gradlew`.
 
-The widget requests an hourly check when connected. [Android can defer background work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work#schedule_periodic_work), and [AdMob reporting can lag](https://support.google.com/admob/answer/13291097). **Checked** shows when the app last fetched the report in the publisher’s time zone. **Delayed** means AdMob reported a delay. **Stale** means a check failed or the saved result was at least two hours old when the widget last updated. Check the date after midnight. If access expires, tap **Reconnect** to continue in the app.
+### Run with sample data
 
-## Run with sample data
-
-The `mockDebug` build opens with sample accounts, apps, and reports. It skips Google sign-in and installs alongside the real variant. Its widget uses the same fixed sample date and time as the app, so a refresh can show identical values.
-
-The [build](app/build.gradle.kts) uses Android SDK Platform 37.1 and supports Android 7.0 (API 24) or later. The [Gradle daemon](gradle/gradle-daemon-jvm.properties) requests JDK 25.
-
-Select `mockDebug` in Android Studio's **Build Variants** panel, or build from the repository root with the Gradle wrapper.
+Select **mockDebug** in Android Studio’s **Build Variants** panel and run the app. You can also build the APK from the terminal without a connected device.
 
 ```sh
 ./gradlew :app:assembleMockDebug
 ```
 
-With an emulator running or a device connected, install the app and open **Ad Revenue Mock**.
+The APK is at `app/build/outputs/apk/mock/debug/app-mock-debug.apk`. With a device or emulator connected, the following command builds and installs the app in one step.
 
 ```sh
 ./gradlew :app:installMockDebug
 ```
 
-## Connect your own AdMob account
+Open **Ad Revenue Mock**. The sample reports and widget use a fixed date and time, so refreshing can show the same values. Use this variant for screenshots and bug reports.
 
-The `realDebug` build uses Google sign-in and requests read-only AdMob access (`admob.readonly`). Use a Google account that has access to an AdMob publisher.
+### Connect your own AdMob account
 
-1. Enable the AdMob API and configure [OAuth consent](https://developers.google.com/admob/api/v1/auth) in your Google Cloud project.
-2. Register an Android OAuth client for `mir.oslav.adrevenue` and the [SHA-1 fingerprint of your signing certificate](https://developers.google.com/android/guides/client-auth). Run `./gradlew :app:signingReport` to find the fingerprint for your build.
-3. Create a Web application OAuth client in the same project. Add its [web client ID](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation) to `local.properties` in the repository root.
+The real app requests the `admob.readonly` scope. Use a device or emulator with Google Play services and a Google account with access to an AdMob publisher.
+
+1. Enable the AdMob API and configure [OAuth consent](https://developers.google.com/admob/api/v1/auth) in a Google Cloud project. If the consent screen is in testing, add your account as a test user.
+2. Run `./gradlew :app:signingReport`. Register an Android OAuth client for `mir.oslav.adrevenue` and the [SHA-1 fingerprint](https://developers.google.com/android/guides/client-auth) of the certificate used for this build.
+3. Create a **Web application** OAuth client in the same project. Add its [web client ID](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation) to the root `local.properties`. Keep any existing `sdk.dir` entry.
 
    ```properties
    ADMOB_WEB_CLIENT_ID=YOUR_WEB_CLIENT_ID
    ```
 
-4. Select `realDebug` in Android Studio or run `./gradlew :app:installRealDebug`. Open the app and sign in.
+4. Select **realDebug** in Android Studio or run `./gradlew :app:installRealDebug`. Open **Ad Revenue** and sign in.
 
-The real debug build works without a web client ID, but sign-in and packaging `realRelease` require one. Keep `local.properties` out of Git. The app does not need an OAuth client secret. Use sample data when sharing screenshots or bug reports.
+The web client ID is required for sign-in and for packaging `realRelease`. The app does not use a client secret. Release signing is separate and requires your own signing configuration and matching Android OAuth registration.
 
-## Development
+### Optional live documentation search
 
-The app uses Kotlin, Jetpack Compose, Material 3, and Navigation 3. [Home](app/src/main/java/mir/oslav/adrevenue/ui/home) prioritizes earnings and the app list. [Statistics](app/src/main/java/mir/oslav/adrevenue/ui/stats) shares its charts and date controls with app detail.
+The built-in guides work without configuration. For live results from Google’s AdMob documentation, enable the [Developer Knowledge API](https://developers.google.com/knowledge/api) and add a development key to `local.properties`. Rebuild the app after changing these values.
 
-ViewModels expose screen state. [AdMobRepository](app/src/main/java/mir/oslav/adrevenue/data/AdMobRepository.kt) coordinates report requests and the local DataStore cache. Hilt provides either the [real AdMob backend](app/src/real/java/mir/oslav/adrevenue/data) or the [mock backend](app/src/mock/java/mir/oslav/adrevenue/data).
+```properties
+DEVELOPER_KNOWLEDGE_API_KEY=YOUR_DEVELOPMENT_KEY
+```
 
-Run the unit tests for both variants, including the mock UI tests that run on the JVM.
+The client sends the variant’s application ID in `X-Android-Package`. If you set `DEVELOPER_KNOWLEDGE_ANDROID_CERT`, its value is sent as the `X-Android-Cert` header.
+
+Keep `local.properties` out of Git. The [build script](app/build.gradle.kts) embeds the search key in **both variants** through `BuildConfig`. Anyone with the APK can extract it. Omit the key from shared builds and follow [Google’s API key guidance](https://docs.cloud.google.com/docs/authentication/api-keys-best-practices).
+
+### Code and tests
+
+The app uses Kotlin, Jetpack Compose, Material 3, and Navigation 3. ViewModels expose screen state. [Home](app/src/main/java/mir/oslav/adrevenue/ui/home) shows the publisher summary and app list. [Statistics](app/src/main/java/mir/oslav/adrevenue/ui/stats) shares charts and date controls with app detail.
+
+[AdMobRepository](app/src/main/java/mir/oslav/adrevenue/data/AdMobRepository.kt) coordinates reports and the local DataStore cache. Hilt provides the [real](app/src/real/java/mir/oslav/adrevenue/data) or [mock](app/src/mock/java/mir/oslav/adrevenue/data) backend for the selected build variant.
+
+Run the JVM tests for both variants, including mock UI tests.
 
 ```sh
 ./gradlew :app:testMockDebugUnitTest :app:testRealDebugUnitTest
 ```
 
-Run the mock app's end-to-end UI test on a connected emulator or test device.
+Run the mock UI tests on a connected emulator or test device.
 
 ```sh
 ./gradlew :app:connectedMockDebugAndroidTest
@@ -93,3 +153,5 @@ Run the mock app's end-to-end UI test on a connected emulator or test device.
 ## License
 
 [Apache License 2.0](LICENSE)
+
+Ad Revenue is an independent project and is not affiliated with Google.
