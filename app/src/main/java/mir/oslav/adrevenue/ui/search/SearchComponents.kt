@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.search.DocumentationSearchResult
 import mir.oslav.adrevenue.data.search.MAX_QUERY_LENGTH
@@ -156,7 +158,13 @@ internal fun SearchFeedback(
         state.queryLength > MAX_QUERY_LENGTH -> pluralStringResource(
             R.plurals.search_maximum, MAX_QUERY_LENGTH, MAX_QUERY_LENGTH,
         )
+        state.retryAt != null -> stringResource(
+            R.string.search_retry_at,
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(state.retryAt)),
+        )
         state.problem != null -> stringResource(id = state.problem.messageId())
+        state.hasSubmitted && !state.isLoading && state.results.isEmpty() && state.guides.isNotEmpty() ->
+            stringResource(R.string.search_empty_google)
         else -> null
     }
     Column(
@@ -204,7 +212,6 @@ internal fun SearchFeedback(
 }
 
 private fun SearchProblem.messageId(): Int = when (this) {
-    SearchProblem.NotConfigured -> R.string.search_not_configured
     SearchProblem.Offline -> R.string.search_offline
     SearchProblem.Timeout -> R.string.search_timeout
     SearchProblem.Busy -> R.string.search_busy

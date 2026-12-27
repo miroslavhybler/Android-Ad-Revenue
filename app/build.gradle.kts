@@ -14,8 +14,6 @@ val samplePublisher = "ca-app-pub-3940256099942544"
 val sampleAppId = "$samplePublisher~3347511713"
 val productionAppId = readLocalProperty("ADMOB_APP_ID").trim()
 val productionBannerId = readLocalProperty("ADMOB_HOME_BANNER_AD_UNIT_ID").trim()
-val developerKnowledgeApiKey = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_API_KEY").escapedBuildConfigString()
-val developerKnowledgeAndroidCert = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_ANDROID_CERT").escapedBuildConfigString()
 
 fun readLocalProperty(name: String): String {
     val localPropertiesFile = rootProject.file("local.properties")
@@ -47,8 +45,6 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "DEVELOPER_KNOWLEDGE_API_KEY", "\"$developerKnowledgeApiKey\"")
-        buildConfigField("String", "DEVELOPER_KNOWLEDGE_ANDROID_CERT", "\"$developerKnowledgeAndroidCert\"")
     }
 
     buildTypes {

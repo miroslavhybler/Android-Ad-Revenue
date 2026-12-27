@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -54,10 +56,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.search.DocumentationSearchResult
-import mir.oslav.adrevenue.data.search.SearchProblem
 import mir.oslav.adrevenue.ui.Destination
 import mir.oslav.adrevenue.ui.PreviewContainer
 import mir.oslav.adrevenue.ui.PreviewUI
@@ -71,6 +74,7 @@ fun SearchPane(
     viewModel: SearchViewModel = hiltViewModel(key = if (onBack == null) null else "public-guides"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(event = Lifecycle.Event.ON_RESUME) { viewModel.resumeRetryTimer() }
     SearchPaneImpl(
         state = state,
         listState = listState,
@@ -105,6 +109,7 @@ private fun SearchPaneImpl(
     onHistoryItemRemoved: (DocumentationSearchResult) -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val open: (DocumentationSearchResult) -> Unit = { result ->
         focus.clearFocus()
         onResultClicked(result)
@@ -114,7 +119,9 @@ private fun SearchPaneImpl(
         onQueryChanged("")
     }
     val submit = {
-        focus.clearFocus()
+        // Clearing focus in keyboard navigation mode can refocus the field and reopen the IME.
+        keyboard?.hide()
+        if (state.canSubmit || state.canRetry) listState.requestScrollToItem(index = 0)
         onSubmit()
     }
     Scaffold(
@@ -131,7 +138,6 @@ private fun SearchPaneImpl(
                 SearchHeader(
                     compact = compactHeader,
                     query = state.query,
-                    guidesOnly = state.problem == SearchProblem.NotConfigured,
                     onBack = onBack,
                     onQueryChanged = onQueryChanged,
                     onSubmit = submit,
@@ -142,6 +148,16 @@ private fun SearchPaneImpl(
                     verticalArrangement = Arrangement.spacedBy(space = 4.dp),
                     contentPadding = PaddingValues(bottom = 20.dp),
                 ) {
+                    if (state.canSubmit) {
+                        item(key = "submit") {
+                            FilledTonalButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = submit,
+                            ) {
+                                Text(text = stringResource(R.string.search_submit))
+                            }
+                        }
+                    }
                     if (state.queryLength > 0 && !state.isSearching) {
                         item(key = "length") {
                             SearchFeedback(state = state, onRetry = submit, onBrowse = browse)
@@ -160,8 +176,8 @@ private fun SearchPaneImpl(
                             )
                         }
                     }
-                    // Reserve the first matches for instant answers while Google is still loading.
-                    val limited = state.isSearching && state.problem != SearchProblem.NotConfigured
+                    // Keep the response or retry action within reach beneath the first two guides.
+                    val limited = state.hasSubmitted
                     val topGuides = if (limited) state.guides.take(n = 2) else state.guides
                     if (topGuides.isNotEmpty()) {
                         item(key = if (state.isSearching) "matches" else "guides") {
@@ -177,14 +193,18 @@ private fun SearchPaneImpl(
                             )
                         }
                     }
-                    if (state.isSearching) {
+                    if (state.hasSubmitted) {
                         item(key = "feedback") {
                             SearchFeedback(state = state, onRetry = submit, onBrowse = browse)
                         }
                     }
                     if (state.results.isNotEmpty()) {
                         item(key = "google") {
-                            SectionTitle(text = stringResource(id = R.string.search_google_results))
+                            SectionTitle(
+                                text = stringResource(
+                                    if (state.fromCache) R.string.search_saved_results else R.string.search_google_results,
+                                ),
+                            )
                         }
                         items(items = state.results, key = { "google-${it.url}" }) { result ->
                             SearchResultItem(
@@ -217,12 +237,11 @@ private fun SearchHeader(
     modifier: Modifier = Modifier,
     compact: Boolean,
     query: String,
-    guidesOnly: Boolean,
     onBack: (() -> Unit)?,
     onQueryChanged: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val hint = stringResource(id = if (guidesOnly) R.string.search_offline_hint else R.string.search_hint)
+    val hint = stringResource(id = R.string.search_hint)
     val colors = MaterialTheme.colorScheme
     val backButton: @Composable () -> Unit = {
         if (onBack != null) {

@@ -39,7 +39,6 @@ class DeveloperKnowledgeClientTest {
         val url = checkNotNull(request).url
         assertEquals("show rate & eCPM", url.queryParameter("query"))
         assertEquals("uri = \"https://developers.google.com/admob/*\"", url.queryParameter("filter"))
-        assertNull(url.queryParameter("key"))
         assertNull(response.problem)
         assertEquals(listOf("Banner", "Ads"), response.results.map { it.title })
         assertEquals("# Heading\n\n- **Item**\n- Next", response.results.first().snippet)
@@ -47,11 +46,63 @@ class DeveloperKnowledgeClientTest {
     }
 
     @Test
-    fun missingKeyDoesNotAttemptNetworkOrReportNoMatches() {
-        var contacted = false
-        val response = search(key = " ", inspect = { contacted = true })
-        assertFalse(contacted)
-        assertEquals(SearchProblem.NotConfigured, response.problem)
+    fun sendsOnlyPublicSearchParametersWithoutCredentialsOrAppIdentity() {
+        var sent: Request? = null
+        val response = search(inspect = { sent = it })
+        val request = checkNotNull(sent)
+        assertEquals("GET", request.method)
+        assertTrue(request.url.isHttps)
+        assertEquals("developerknowledge.googleapis.com", request.url.host)
+        assertEquals("/v1/documents:searchDocumentChunks", request.url.encodedPath)
+        assertEquals(setOf("query", "filter", "pageSize"), request.url.queryParameterNames)
+        for (header in listOf("Authorization", "X-Goog-Api-Key", "X-Android-Package", "X-Android-Cert")) {
+            assertNull(header, request.header(header))
+        }
+        assertEquals(DocumentationResponse(), response)
+    }
+
+    @Test
+    fun readsRetryInfoAmongOtherGoogleErrorDetailsAndRoundsUpFractionalSeconds() {
+        for ((delay, expected) in mapOf("60s" to 60L, "12.000s" to 12L, "0.001s" to 1L, "1.5s" to 2L)) {
+            val response = search(
+                status = 429,
+                jsonBody = """
+                    {"error":{"code":429,"details":[
+                      {"@type":"type.googleapis.com/google.rpc.ErrorInfo","retryDelay":"999s"},
+                      {"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"$delay"}
+                    ]}}
+                """.trimIndent(),
+            )
+            assertEquals(DocumentationResponse(problem = SearchProblem.Busy, retryAfterSeconds = expected), response)
+        }
+    }
+
+    @Test
+    fun preservesRateLimitWhenRetryDetailsAreMissingOrMalformed() {
+        for (body in listOf(
+            "{",
+            """{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","retryDelay":"3s"}]}}""",
+            """{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"-2s"}]}}""",
+        )) {
+            assertEquals(DocumentationResponse(problem = SearchProblem.Busy), search(status = 429, jsonBody = body))
+        }
+        val headers = listOf("Retry-After" to "42")
+        assertEquals(42L, search(status = 429, responseHeaders = headers, jsonBody = "{").retryAfterSeconds)
+        assertNull(search(status = 500, responseHeaders = headers).retryAfterSeconds)
+    }
+
+    @Test
+    fun respectsFreshnessAndRevalidationDirectivesOnSuccessfulResponses() {
+        assertNull(search().cacheMaxAgeSeconds)
+        for (directive in listOf("no-store", "No-Cache", "must-revalidate", "max-age=0", "max-age=invalid")) {
+            val response = search(responseHeaders = listOf("Cache-Control" to directive))
+            assertEquals(directive, 0L, response.cacheMaxAgeSeconds)
+        }
+        val fresh = listOf("Cache-Control" to "private, Max-Age=\"60\", must-revalidate")
+        assertEquals(55L, search(responseHeaders = fresh + ("Age" to "5")).cacheMaxAgeSeconds)
+        assertEquals(0L, search(responseHeaders = fresh + ("Age" to "61")).cacheMaxAgeSeconds)
+        assertEquals(0L, search(responseHeaders = fresh + ("Cache-Control" to "no-store")).cacheMaxAgeSeconds)
+        assertNull(search(responseHeaders = fresh, status = 429).cacheMaxAgeSeconds)
     }
 
     @Test
@@ -104,9 +155,9 @@ class DeveloperKnowledgeClientTest {
     // OkHttp's application interceptor returns before the transport opens a socket.
     private fun search(
         query: String = "test ads",
-        key: String = "fixture",
         status: Int = 200,
         jsonBody: String = "{}",
+        responseHeaders: List<Pair<String, String>> = emptyList(),
         inspect: (Request) -> Unit = {},
     ): DocumentationResponse = runBlocking {
         HttpClient(engineFactory = OkHttp) {
@@ -121,12 +172,13 @@ class DeveloperKnowledgeClientTest {
                         .code(status)
                         .message("Test response")
                         .header("Content-Type", "application/json")
+                        .apply { responseHeaders.forEach { (name, value) -> addHeader(name, value) } }
                         .body(jsonBody.toResponseBody())
                         .build()
                 }
             }
         }.use { client ->
-            DeveloperKnowledgeClient(client = client, apiKey = key).search(query = query)
+            DeveloperKnowledgeClient(client = client).search(query = query)
         }
     }
 }

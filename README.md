@@ -47,7 +47,13 @@ For **Last 30 days**, **Month**, and **Quarter** reports longer than a week, pin
 
 - Reports follow the publisher’s time zone. **7 full days** ends yesterday. **Last 30 days** includes today, so the latest figures may change.
 - Missing dates leave gaps. A reported zero remains visible. If the account estimate and app amounts disagree, the app flags the difference.
-- Reports are saved on this device by default. Check the update time when offline. Turning off **Settings → Local cache** removes saved reports and app lists for all publishers. Loaded reports remain in memory for the session. Your sign-in, targets, and hidden apps are preserved.
+- Reports are saved on this device by default. Check the update time when offline. Turning off **Settings → Local cache** removes saved reports, app lists, and documentation search results. Open reports and results remain visible for the session. Your sign-in, targets, and hidden apps are preserved.
+
+### Search AdMob documentation
+
+Typing filters the built-in guides on your device. Tap **Search Google documentation** or use the keyboard’s Search action to look up documentation. If there’s no reusable result, the app sends your query directly to Google’s [Developer Knowledge API](https://developers.google.com/knowledge/api) without credentials. Keep private details out of queries. If Google [limits requests](https://developers.google.com/knowledge/quota), you can still browse the built-in guides and saved results.
+
+With **Local cache** enabled, the app saves up to 12 recent successful searches for the signed-in user. It matches repeat queries using a hash of the trimmed, lowercased text. Results can be reused for up to 24 hours, subject to Google’s caching instructions. Signing out or disabling the cache clears saved results. Guest searches stay out of device storage.
 
 ### Check earnings on your home screen
 
@@ -124,7 +130,7 @@ The web client ID is required for sign-in and for packaging `realRelease`. The a
 
 The real app displays one inline adaptive banner below Home earnings using [jet-admob-ads](https://github.com/miroslavhybler/jet-admob-ads). It scrolls with the report. The Gallery examples remain simulations. Mock builds omit both the ads and consent SDKs. `realDebug` always uses [Google’s test IDs](https://developers.google.com/admob/android/next-gen/test-ads).
 
-For `realRelease`, add your AdMob app ID and banner ad unit ID to the same untracked `local.properties` file.
+For `realRelease`, add your production AdMob app ID and banner ad unit ID to the same untracked `local.properties` file. The [build script](app/build.gradle.kts) checks that the two IDs belong to the same publisher and rejects Google's sample IDs.
 
 ```properties
 ADMOB_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
@@ -133,17 +139,7 @@ ADMOB_HOME_BANNER_AD_UNIT_ID=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
 
 These IDs are packaged in the app. They are separate from the OAuth client used to read reports. Configure and publish the relevant messages in AdMob **Privacy & messaging** for this app. At launch, [Google UMP](https://developers.google.com/admob/android/next-gen/privacy) checks whether to present a message. The banner waits until UMP allows ad requests. When UMP requires a privacy entry point, users can revisit their choices under **Settings → General → Ad privacy options**.
 
-### Optional live documentation search
-
-The built-in guides work without configuration. For live results from Google’s AdMob documentation, enable the [Developer Knowledge API](https://developers.google.com/knowledge/api) and add a development key to `local.properties`. Rebuild the app after changing these values.
-
-```properties
-DEVELOPER_KNOWLEDGE_API_KEY=YOUR_DEVELOPMENT_KEY
-```
-
-The client sends the variant’s application ID in `X-Android-Package`. If you set `DEVELOPER_KNOWLEDGE_ANDROID_CERT`, its value is sent as the `X-Android-Cert` header.
-
-Keep `local.properties` out of Git. The [build script](app/build.gradle.kts) embeds the search key in **both variants** through `BuildConfig`. Anyone with the APK can extract it. Omit the key from shared builds and follow [Google’s API key guidance](https://docs.cloud.google.com/docs/authentication/api-keys-best-practices).
+Keep `local.properties` out of Git. Neither build variant needs a Developer Knowledge API key or certificate for documentation search.
 
 ### Code and tests
 

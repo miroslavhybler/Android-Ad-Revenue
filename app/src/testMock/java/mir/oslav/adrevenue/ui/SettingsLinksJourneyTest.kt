@@ -104,6 +104,8 @@ class SettingsLinksJourneyTest {
         compose.onNodeWithText("Settings").performClick()
         await("settings-list")
         tag("account-sign-out").assertIsDisplayed()
+        row("settings-local-cache").assertIsOn()
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_cache_enabled)).assertIsDisplayed()
 
         row("about-console").performClick()
         assertLink("https://admob.google.com/")
@@ -153,6 +155,7 @@ class SettingsLinksJourneyTest {
         assertLink("https://admob.google.com/")
 
         row("settings-local-cache").assertIsOn().performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_cache_off_message)).assertIsDisplayed()
         tag("settings-cancel-cache-off").performClick()
         tag("settings-local-cache").assertIsOn()
         compose.onNode(primaryDestination("Home")).performClick()
