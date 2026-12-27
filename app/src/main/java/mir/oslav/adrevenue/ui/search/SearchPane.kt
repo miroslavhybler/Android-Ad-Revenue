@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -108,6 +109,7 @@ private fun SearchPaneImpl(
     onHistoryItemRemoved: (DocumentationSearchResult) -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val open: (DocumentationSearchResult) -> Unit = { result ->
         focus.clearFocus()
         onResultClicked(result)
@@ -117,7 +119,8 @@ private fun SearchPaneImpl(
         onQueryChanged("")
     }
     val submit = {
-        focus.clearFocus()
+        // Clearing focus in keyboard navigation mode can refocus the field and reopen the IME.
+        keyboard?.hide()
         if (state.canSubmit || state.canRetry) listState.requestScrollToItem(index = 0)
         onSubmit()
     }
