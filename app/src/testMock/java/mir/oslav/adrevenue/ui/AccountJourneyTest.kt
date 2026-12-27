@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -108,6 +109,24 @@ class AccountJourneyTest {
         check(controls.authSession().accessToken.value == null)
         check(home.uiState.value.snapshot == CachedAdMobSnapshot())
         check(saved() == CachedAdMobSnapshot())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun tallPhonePlacesSignInBelowCenterWithBrandingAndLegalLinksInView() {
+        awaitHome()
+        openAccount()
+        confirmSignOut()
+
+        val height = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        val name = compose.onNodeWithText(compose.activity.getString(R.string.app_name))
+        val notice = compose.onNodeWithText(compose.activity.getString(R.string.not_affiliated_with_google))
+        val button = tag("auth-sign-in").fetchSemanticsNode().boundsInRoot
+        check(name.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top < height * .12f)
+        check(button.center.y / height in .5f..0.65f)
+        compose.onNodeWithText("Privacy policy").assertIsDisplayed()
+        compose.onNodeWithText("Terms of use").assertIsDisplayed()
+        check(notice.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.bottom > height * .88f)
     }
 
     @Test

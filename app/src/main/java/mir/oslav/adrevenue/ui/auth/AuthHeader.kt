@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.R
 
@@ -59,7 +60,12 @@ internal fun rememberEarningsEntrance(visible: Boolean): State<Float> {
 }
 
 @Composable
-internal fun AuthHeader(modifier: Modifier = Modifier, step: AuthStep, artworkProgress: State<Float>?) {
+internal fun AuthHeader(
+    modifier: Modifier = Modifier,
+    step: AuthStep,
+    artworkProgress: State<Float>?,
+    artworkHeight: Dp = 78.dp,
+) {
     val colors = MaterialTheme.colorScheme
     val showArtwork = artworkProgress != null
     Surface(
@@ -98,7 +104,9 @@ internal fun AuthHeader(modifier: Modifier = Modifier, step: AuthStep, artworkPr
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-            if (artworkProgress != null) EarningsIllustration(progress = artworkProgress)
+            if (artworkProgress != null) {
+                EarningsIllustration(modifier = Modifier.height(artworkHeight), progress = artworkProgress)
+            }
         }
     }
 }
@@ -106,7 +114,7 @@ internal fun AuthHeader(modifier: Modifier = Modifier, step: AuthStep, artworkPr
 @Composable
 private fun EarningsIllustration(modifier: Modifier = Modifier, progress: State<Float>) {
     val colors = MaterialTheme.colorScheme
-    Spacer(modifier = modifier.fillMaxWidth().height(78.dp).drawWithCache {
+    Spacer(modifier = modifier.fillMaxWidth().drawWithCache {
         if (size.isEmpty()) return@drawWithCache onDrawBehind {}
         val w = size.width
         val h = size.height

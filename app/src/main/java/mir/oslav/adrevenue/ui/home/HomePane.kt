@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -32,9 +30,6 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
@@ -90,6 +85,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.ads.LocalAdPrivacy
+import mir.oslav.adrevenue.ads.rememberHomeBanner
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.AdMobApp
@@ -164,7 +161,7 @@ fun HomePane(
 }
 
 @Composable
-private fun HomePaneImpl(
+internal fun HomePaneImpl(
     currentState: HomeUiState,
     listState: LazyListState,
     showWidgetTip: Boolean,
@@ -204,15 +201,26 @@ private fun HomePaneImpl(
     val reportMotion = Modifier.animateReportChange(period = state.period)
     // At large text sizes, keep the app controls and Daily history ahead of the tip.
     val tipAfterApps = LocalDensity.current.fontScale > 1.25f
+    val horizontalPadding = 16.dp
+    val banner = if (LocalAdPrivacy.current.canRequestAds && currentState.shouldShowHome &&
+        currentState.isOnline && !currentState.signingOut && !currentState.reconnectRequired && state.hasReport
+    ) {
+        rememberHomeBanner(
+            listState = listState,
+            horizontalPadding = horizontalPadding,
+            interacting = pointerDown || listState.isScrollInProgress,
+        )
+    } else null
 
+    val toolbarHeight = 56.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     Scaffold { padding ->
         PullToRefreshBox(
             modifier = Modifier.fillMaxSize().padding(paddingValues = padding),
             isRefreshing = state.isRefreshing && !waitingForPeriod,
             onRefresh = { if (state.isOnline && !state.isRefreshing) onRefresh() },
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("home-list").pointerInput(Unit) {
+            HomeList(
+                modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         pointerDown = true
@@ -227,41 +235,26 @@ private fun HomePaneImpl(
                     }
                 },
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                toolbarHeight = toolbarHeight,
+                topBar = {
+                    HomeTopBar(
+                        state = state,
+                        listState = listState,
+                        toolbarHeight = toolbarHeight,
+                        horizontalPadding = horizontalPadding,
+                        reportMotion = reportMotion,
+                        onPeriodSelected = onPeriodSelected,
+                        onDetails = { showInfo = true },
+                        onRefresh = onRefresh,
+                    )
+                },
             ) {
                 item(key = "home-header") {
                     // Rows changing rank can pass behind the header. Always keep warnings visible.
                     Column(
-                        modifier = Modifier.fillMaxWidth().zIndex(1f).background(MaterialTheme.colorScheme.background),
+                        modifier = Modifier.fillMaxWidth().zIndex(1f).background(MaterialTheme.colorScheme.background)
+                            .padding(horizontal = horizontalPadding),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Insights,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                modifier = Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            TextButton(onClick = { onNavigate(Destination.Settings(openAbout = true)) }) {
-                                Text(text = stringResource(R.string.home_about))
-                            }
-                        }
-                        EarningsSummary(
-                            modifier = reportMotion,
-                            state = state,
-                            onPeriodSelected = onPeriodSelected,
-                            onDetails = { showInfo = true },
-                            onRefresh = onRefresh,
-                        )
                         HomeStatus(state = state)
                         if (state.reconnectRequired) {
                             TextButton(
@@ -272,6 +265,7 @@ private fun HomePaneImpl(
                                 Text(text = stringResource(R.string.account_reconnect))
                             }
                         }
+                        banner?.invoke()
                         if (!tipAfterApps) WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
                         FlowRow(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -352,7 +346,7 @@ private fun HomePaneImpl(
                             fadeInSpec = null,
                             placementSpec = tween(durationMillis = 180),
                             fadeOutSpec = null,
-                        ).background(MaterialTheme.colorScheme.background),
+                        ).background(MaterialTheme.colorScheme.background).padding(horizontal = horizontalPadding),
                     ) {
                         RevenueRow(
                             modifier = reportMotion,
@@ -381,7 +375,9 @@ private fun HomePaneImpl(
                 }
                 if (tipAfterApps) {
                     item(key = "home-footer") {
-                        WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
+                        Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+                            WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
+                        }
                     }
                 }
             }
@@ -413,7 +409,7 @@ private fun HomePaneImpl(
             onDismiss = { showInfo = false },
             onSettings = {
                 showInfo = false
-                onNavigate(Destination.Settings())
+                onNavigate(Destination.Settings)
             },
         )
     }
@@ -518,111 +514,7 @@ private fun AppIdentifier(modifier: Modifier = Modifier, appId: String) {
 }
 
 @Composable
-private fun EarningsSummary(
-    modifier: Modifier = Modifier,
-    state: HomeUiState,
-    onPeriodSelected: (HomePeriod) -> Unit,
-    onRefresh: () -> Unit,
-    onDetails: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.primary,
-        contentColor = colors.onPrimary,
-    ) {
-        Column(modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 8.dp)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(
-                        if (!state.showingWidgetEstimate && state.report?.subtotal == true) {
-                            R.string.report_subtotal
-                        } else R.string.home_metric_estimated_earnings,
-                    ),
-                    style = typography.titleSmall,
-                )
-                PeriodPicker(selection = state.selection, onSelect = onPeriodSelected)
-            }
-            val total = state.totalMicros
-            if (total != null) {
-                Text(
-                    text = formatStatisticsMoney(micros = total, currencyCode = state.currencyCode),
-                    modifier = Modifier.fillMaxWidth().testTag("home-amount"),
-                    style = typography.displayMedium,
-                    autoSize = TextAutoSize.StepBased(
-                        minFontSize = typography.bodySmall.fontSize,
-                        maxFontSize = typography.displayMedium.fontSize,
-                    ),
-                    maxLines = 1,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            } else {
-                Text(
-                    text = stringResource(
-                        when {
-                            state.hasReport -> R.string.home_no_data
-                            state.isRefreshing -> R.string.home_waiting
-                            else -> R.string.home_not_loaded
-                        },
-                    ),
-                    style = typography.headlineSmall,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val timestamp = state.refreshedAtEpochMillis
-                val freshness = if (timestamp == null) {
-                    state.currencyCode
-                } else {
-                    val updated = formatStatisticsUpdatedAt(timestamp, state.period.reportingTimeZone)
-                    stringResource(
-                        when {
-                            state.dataDelayed -> R.string.report_delayed
-                            LocalAppSettings.current.localCache && (!state.isOnline || state.message != null) ->
-                                R.string.home_cached_time
-                            else -> R.string.home_updated
-                        },
-                        updated,
-                    )
-                }
-                Text(
-                    text = freshness,
-                    modifier = Modifier.weight(1f).testTag("home-freshness"),
-                    style = typography.bodySmall,
-                )
-                IconButton(modifier = Modifier.testTag("home-info"), onClick = onDetails) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.home_information),
-                        tint = colors.onPrimary,
-                    )
-                }
-                IconButton(
-                    modifier = Modifier.testTag("home-refresh"),
-                    onClick = onRefresh,
-                    enabled = state.isOnline && !state.isRefreshing,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = stringResource(
-                            if (state.isRefreshing) R.string.home_refreshing else R.string.home_refresh,
-                        ),
-                        tint = colors.onPrimary.copy(alpha = if (state.isOnline && !state.isRefreshing) 1f else .55f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PeriodPicker(
+internal fun PeriodPicker(
     modifier: Modifier = Modifier,
     selection: HomePeriod,
     onSelect: (HomePeriod) -> Unit,
@@ -677,7 +569,7 @@ private fun PeriodPicker(
     }
 }
 
-private fun HomePeriod.label() = when (this) {
+internal fun HomePeriod.label() = when (this) {
     HomePeriod.Today -> R.string.statistics_range_today
     HomePeriod.Yesterday -> R.string.home_yesterday
     HomePeriod.SevenDays -> R.string.home_full_week

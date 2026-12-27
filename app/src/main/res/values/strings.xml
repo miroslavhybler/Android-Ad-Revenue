@@ -3,6 +3,7 @@
     <string name="statistics_group_ad_units">Ad units</string>
     <string name="navigate_back">Back</string>
     <string name="app_name">Ad Revenue</string>
+    <string name="home_title">@string/app_name</string>
     <string name="auth_step_indicator">Step %1$d of 2</string>
     <string name="auth_title">Connect to AdMob</string>
     <string name="auth_subtitle">See today’s earnings and ad performance with read-only access to AdMob.</string>
@@ -24,7 +25,6 @@
     <string name="auth_account_accessibility">%1$s, currency %2$s, reporting time zone %3$s</string>
     <string name="auth_account_selected">Selected</string>
     <string name="auth_account_not_selected">Not selected</string>
-    <string name="home_about">About</string>
     <string name="home_sign_out">Sign out</string>
     <string name="home_updated">Updated %1$s</string>
     <string name="home_metric_estimated_earnings">Estimated earnings</string>

@@ -1,0 +1,3 @@
+<resources>
+    <string name="settings_ad_privacy_error">Couldn’t open ad privacy options. Try again.</string>
+</resources>
