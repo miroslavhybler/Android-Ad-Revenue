@@ -12,6 +12,7 @@ The app reads [AdMob Network reports](https://developers.google.com/admob/api/v1
 | **Statistics** | Start with the last seven complete days. Browse calendar periods, set a revenue target, and see how much each app or ad format contributed. |
 | **App detail** | Open an app for the same dates. Break down its earnings by ad unit or format and inspect individual days. |
 | **Gallery** | Preview ad placements, copy Kotlin examples, and learn [what linking AdMob to Firebase adds](app/src/main/res/raw/admob_firebase.md). |
+| **Search** | Filter built-in guides as you type. Submit a query to search Google’s AdMob documentation, even before signing in. |
 | **Settings** | Switch publishers, reconnect to AdMob, or sign out. Choose System, Light, or Dark mode, use dynamic colors on Android 12+, and manage offline reports. |
 
 **How can earnings fall when impressions rise?** If impressions rise by 10% but earnings per thousand impressions (eCPM) fall by 20%, total earnings fall by 12%.
@@ -27,6 +28,12 @@ For **Last 30 days**, **Month**, and **Quarter** reports longer than a week, pin
 - A reported zero is different from a missing value. Missing dates leave gaps. If the account estimate and app amounts disagree, the app flags the difference and keeps available readings visible.
 - A saved revenue target is a reference. The app only reports how far earnings are above or below it for reliable, completed periods.
 - Reports are saved on this device by default. Check the update time when viewing them offline or after a failed refresh. Turning off **Settings → Local cache** removes saved reports and app lists for all publishers. Loaded reports remain available during the current session. Your sign-in, revenue targets, and hidden apps are preserved.
+
+## Search AdMob documentation
+
+Tap **Search Google documentation** or use the keyboard’s Search action. The app checks for saved results first. If it needs an online answer, it sends the query directly to the [Developer Knowledge API](https://developers.google.com/knowledge/api) without credentials. Keep private details out of queries. If Google [limits requests](https://developers.google.com/knowledge/quota), you can keep browsing the built-in guides and saved results.
+
+With **Settings → General → Local cache** on, the app saves up to 12 recent successful searches for the signed-in user. It matches repeated queries using a hash of the trimmed, lowercased text. Saved results can be reused for up to 24 hours, subject to Google’s caching instructions. Turn off Local cache or sign out to delete them. Guest searches stay out of device storage.
 
 ## Check earnings on your home screen
 

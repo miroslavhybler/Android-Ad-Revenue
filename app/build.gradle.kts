@@ -9,8 +9,6 @@ plugins {
 }
 
 val admobWebClientId = readLocalProperty(name = "ADMOB_WEB_CLIENT_ID").escapedBuildConfigString()
-val developerKnowledgeApiKey = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_API_KEY").escapedBuildConfigString()
-val developerKnowledgeAndroidCert = readLocalProperty(name = "DEVELOPER_KNOWLEDGE_ANDROID_CERT").escapedBuildConfigString()
 
 fun readLocalProperty(name: String): String {
     val localPropertiesFile = rootProject.file("local.properties")
@@ -42,8 +40,6 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "DEVELOPER_KNOWLEDGE_API_KEY", "\"$developerKnowledgeApiKey\"")
-        buildConfigField("String", "DEVELOPER_KNOWLEDGE_ANDROID_CERT", "\"$developerKnowledgeAndroidCert\"")
     }
 
     buildTypes {
