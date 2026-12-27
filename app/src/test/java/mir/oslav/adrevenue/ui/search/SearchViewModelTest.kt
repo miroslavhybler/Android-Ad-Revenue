@@ -43,22 +43,24 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun matchesGuidesImmediatelyWithoutMakingUnconfiguredRequests() = runTest {
+    fun typingOnlyMatchesLocalGuidesEvenAfterLongPauses() = runTest {
         val model = SearchViewModel(
-            client = { error("Live search should be disabled") },
+            client = { error("Typing must never send a query") },
             guides = listOf(guide),
-            liveSearchEnabled = false,
         )
         model.search(query = "formats")
+        advanceUntilIdle()
         assertEquals(listOf(guide), model.state.value.guides)
         assertFalse(model.state.value.isLoading)
+        assertTrue(model.state.value.canSubmit)
         model.search(query = "unknown")
-        model.submit()
         advanceUntilIdle()
         assertTrue(model.state.value.guides.isEmpty())
-        assertEquals(SearchProblem.NotConfigured, model.state.value.problem)
+        assertTrue(model.state.value.canSubmit)
         assertFalse(model.state.value.canRetry)
         model.search(query = "")
+        model.submit()
+        advanceUntilIdle()
         assertEquals(listOf(guide), model.state.value.guides)
     }
 
@@ -74,15 +76,22 @@ class SearchViewModelTest {
         )
         model.search(query = "ban")
         model.search(query = " banner ")
+        model.submit()
+        advanceUntilIdle()
+        assertEquals(listOf(page), model.state.value.results)
+        model.search(query = "banner")
+        model.submit()
         advanceUntilIdle()
         assertEquals(listOf(page), model.state.value.results)
         model.search(query = "mediation")
         assertTrue(model.state.value.results.isEmpty())
-        assertTrue(model.state.value.isLoading)
+        assertTrue(model.state.value.canSubmit)
         model.search(query = "me")
+        model.submit()
         advanceUntilIdle()
         assertFalse(model.state.value.isLoading)
         model.search(query = "x".repeat(n = MAX_QUERY_LENGTH + 1))
+        model.submit()
         advanceUntilIdle()
         assertEquals(listOf("banner"), calls)
     }
@@ -102,6 +111,7 @@ class SearchViewModelTest {
         model.submit()
         runCurrent()
         model.search(query = "new")
+        model.submit()
         runCurrent()
         assertTrue(model.state.value.isLoading)
         assertTrue(model.state.value.results.isEmpty())
@@ -117,7 +127,7 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun submitSkipsDebounceAndRetryRetainsInputWithoutDuplicateRequests() = runTest {
+    fun retryRetainsInputWithoutDuplicateRequests() = runTest {
         val calls = mutableListOf<String>()
         val model = SearchViewModel(
             client = {
@@ -152,6 +162,7 @@ class SearchViewModelTest {
             guides = listOf(guide),
         )
         model.search(query = "formats")
+        model.submit()
         advanceUntilIdle()
         assertFalse(model.state.value.canRetry)
         assertEquals(listOf(guide), model.state.value.guides)
@@ -203,10 +214,9 @@ class SearchViewModelTest {
         val model = SearchViewModel(
             userIds = users,
             guides = listOf(guide),
-            liveSearchEnabled = false,
-            client = { error("Live search should be disabled") },
+            client = { error("No submitted queries") },
         )
-        val initial = SearchUiState(guides = listOf(guide), problem = SearchProblem.NotConfigured)
+        val initial = SearchUiState(guides = listOf(guide))
         runCurrent()
         model.addHistory(guide)
         users.value = "first"

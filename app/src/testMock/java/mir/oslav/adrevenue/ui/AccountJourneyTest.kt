@@ -310,7 +310,6 @@ class AccountJourneyTest {
         compose.onNodeWithContentDescription("Back to AdMob guides").performClick()
         val recents = compose.onNodeWithText("Recently viewed")
         recents.assertIsDisplayed()
-        // Below the live search threshold, even if a developer API key is configured.
         compose.onNode(hasSetTextAction()).performTextInput("ab")
         compose.onNodeWithContentDescription("Clear search").assertIsDisplayed()
         openAccount()

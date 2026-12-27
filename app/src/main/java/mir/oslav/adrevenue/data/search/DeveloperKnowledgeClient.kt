@@ -10,8 +10,9 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
-import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import io.ktor.serialization.ContentConvertException
 import io.ktor.serialization.kotlinx.json.json
@@ -25,21 +26,31 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.JsonElement
-import mir.oslav.adrevenue.BuildConfig
 import mir.oslav.adrevenue.core.AdMobApiConstants
 import mir.oslav.adrevenue.core.AppJson
 
 internal const val MAX_QUERY_LENGTH = 500
 private const val SEARCH_URL = "https://developerknowledge.googleapis.com/v1/documents:searchDocumentChunks"
 private const val ADMOB_FILTER = "uri = \"https://developers.google.com/admob/*\""
+private const val RETRY_INFO_TYPE = "type.googleapis.com/google.rpc.RetryInfo"
+private val retryDelayPattern = Regex("""([0-9]{1,12})(?:\.([0-9]{1,9}))?s""")
 
 @Serializable
 private data class SearchChunksResponse(
     val results: List<Chunk> = emptyList(),
-    val error: JsonElement? = null,
+    val error: SearchError? = null,
+)
+
+@Serializable
+private data class SearchError(val details: List<ErrorDetail> = emptyList())
+
+@Serializable
+private data class ErrorDetail(
+    @SerialName("@type") val type: String = "",
+    val retryDelay: String? = null,
 )
 
 @Serializable
@@ -72,16 +83,18 @@ fun interface DocumentationSearch {
 data class DocumentationResponse(
     val results: List<DocumentationSearchResult> = emptyList(),
     val problem: SearchProblem? = null,
+    val retryAfterSeconds: Long? = null,
+    val cacheMaxAgeSeconds: Long? = null,
+    val fromCache: Boolean = false,
 )
 
 enum class SearchProblem {
-    NotConfigured, Offline, Timeout, Busy, AccessDenied, Rejected, Unavailable, InvalidResponse,
+    Offline, Timeout, Busy, AccessDenied, Rejected, Unavailable, InvalidResponse,
 }
 
 @Singleton
 class DeveloperKnowledgeClient internal constructor(
     private val client: HttpClient,
-    private val apiKey: String,
 ) : DocumentationSearch {
     @Inject
     constructor() : this(
@@ -94,21 +107,14 @@ class DeveloperKnowledgeClient internal constructor(
                 socketTimeoutMillis = AdMobApiConstants.ReadTimeoutMillis
             }
         },
-        apiKey = BuildConfig.DEVELOPER_KNOWLEDGE_API_KEY,
     )
 
     override suspend fun search(query: String): DocumentationResponse {
-        if (apiKey.isBlank()) return DocumentationResponse(problem = SearchProblem.NotConfigured)
         return try {
             val response = client.get(urlString = SEARCH_URL) {
                 parameter(key = "query", value = query.trim().take(n = MAX_QUERY_LENGTH))
                 parameter(key = "filter", value = ADMOB_FILTER)
                 parameter(key = "pageSize", value = 30)
-                header("x-goog-api-key", apiKey)
-                header("X-Android-Package", BuildConfig.APPLICATION_ID)
-                if (BuildConfig.DEVELOPER_KNOWLEDGE_ANDROID_CERT.isNotBlank()) {
-                    header("X-Android-Cert", BuildConfig.DEVELOPER_KNOWLEDGE_ANDROID_CERT)
-                }
             }
             // A Google error envelope can otherwise decode as a successful empty results list.
             if (!response.status.isSuccess()) {
@@ -119,9 +125,14 @@ class DeveloperKnowledgeClient internal constructor(
                     429 -> SearchProblem.Busy
                     else -> SearchProblem.Unavailable
                 }
-                DocumentationResponse(problem = problem)
+                DocumentationResponse(
+                    problem = problem,
+                    retryAfterSeconds = if (problem == SearchProblem.Busy) response.retryAfterSeconds() else null,
+                )
             } else {
-                response.body<SearchChunksResponse>().toDocumentationResponse()
+                response.body<SearchChunksResponse>().toDocumentationResponse(
+                    cacheMaxAgeSeconds = response.cacheMaxAgeSeconds(),
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -140,7 +151,45 @@ class DeveloperKnowledgeClient internal constructor(
     }
 }
 
-private fun SearchChunksResponse.toDocumentationResponse(): DocumentationResponse {
+private suspend fun HttpResponse.retryAfterSeconds(): Long? {
+    headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.let { return it }
+    val details = try {
+        body<SearchChunksResponse>().error?.details
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A missing or malformed hint must not turn a known 429 into a decoding error.
+        currentCoroutineContext().ensureActive()
+        return null
+    }
+    val delay = details?.firstOrNull { it.type == RETRY_INFO_TYPE }?.retryDelay ?: return null
+    val (seconds, fraction) = retryDelayPattern.matchEntire(delay)?.destructured ?: return null
+    // Protobuf durations can include nanoseconds. Never retry early by truncating them.
+    val rounded = seconds.toLong() + if (fraction.any { it != '0' }) 1 else 0
+    return rounded.takeIf { it > 0 }
+}
+
+private fun HttpResponse.cacheMaxAgeSeconds(): Long? {
+    var maxAge: Long? = null
+    var mustRevalidate = false
+    for (directive in headers.getAll(HttpHeaders.CacheControl).orEmpty().flatMap { it.split(',') }) {
+        when (directive.substringBefore('=').trim().lowercase()) {
+            "no-cache", "no-store" -> return 0
+            "must-revalidate" -> mustRevalidate = true
+            "max-age" -> {
+                if (maxAge != null) return 0
+                maxAge = directive.substringAfter('=').trim().removeSurrounding("\"")
+                    .toLongOrNull()?.takeIf { it >= 0 } ?: return 0
+            }
+        }
+    }
+    // Without an explicit lifetime, don't guess when the server requires revalidation.
+    if (maxAge == null) return if (mustRevalidate || headers[HttpHeaders.Expires] != null) 0 else null
+    val age = headers[HttpHeaders.Age]?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
+    return (maxAge - age).coerceAtLeast(0)
+}
+
+private fun SearchChunksResponse.toDocumentationResponse(cacheMaxAgeSeconds: Long?): DocumentationResponse {
     if (error != null) return DocumentationResponse(problem = SearchProblem.InvalidResponse)
     val pages = results.sortedByDescending { it.relevanceScore ?: 0.0 }
         .asSequence()
@@ -158,7 +207,7 @@ private fun SearchChunksResponse.toDocumentationResponse(): DocumentationRespons
         .distinctBy { it.url }
         .take(n = 12)
         .toList()
-    return DocumentationResponse(results = pages)
+    return DocumentationResponse(results = pages, cacheMaxAgeSeconds = cacheMaxAgeSeconds)
 }
 
 internal fun String.isAdMobUrl(): Boolean {

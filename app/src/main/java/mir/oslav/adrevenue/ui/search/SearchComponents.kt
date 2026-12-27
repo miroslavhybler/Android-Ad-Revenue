@@ -204,7 +204,6 @@ internal fun SearchFeedback(
 }
 
 private fun SearchProblem.messageId(): Int = when (this) {
-    SearchProblem.NotConfigured -> R.string.search_not_configured
     SearchProblem.Offline -> R.string.search_offline
     SearchProblem.Timeout -> R.string.search_timeout
     SearchProblem.Busy -> R.string.search_busy
