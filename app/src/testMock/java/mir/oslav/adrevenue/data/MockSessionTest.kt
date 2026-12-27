@@ -13,6 +13,7 @@ import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
 import mir.oslav.adrevenue.data.auth.MockAuthClient
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
+import mir.oslav.adrevenue.data.network.PlayStoreIconResolver
 import mir.oslav.adrevenue.di.MockEntryPoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,11 +22,34 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class MockSessionTest {
+    @Test
+    fun presentationAppsUseDistinctLocalIconsAndRestoreCurrentDrawableIds() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val resolver = PlayStoreIconResolver()
+        val backend = MockAdMobBackend(scenario = MockScenario())
+        val snapshot = backend.restoreSnapshot(CachedAdMobSnapshot())
+        val studio = MockAdMobFixtures.apps(publisher = MockAdMobFixtures.secondAccount, count = 2)
+        val apps = snapshot.apps + studio
+        val urls = apps.associate { app ->
+            val url = requireNotNull(resolver.resolve(packageName = requireNotNull(app.appStoreId)))
+            assertTrue(url.startsWith("android.resource://${context.packageName}/"))
+            requireNotNull(context.getDrawable(url.substringAfterLast('/').toInt()))
+            app.appId to url
+        }
+        assertEquals(apps.size, urls.values.toSet().size)
+        assertNull(resolver.resolve(packageName = "com.example.unknown"))
+
+        val first = snapshot.apps.first().appId
+        val cached = snapshot.copy(appIconUrls = mapOf(first to "android.resource://${context.packageName}/1"))
+        assertEquals(urls.getValue(first), backend.restoreSnapshot(cached).appIconUrls[first])
+    }
+
     private fun march11(zone: String) = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply {
         clear()
         set(2026, Calendar.MARCH, 11)

@@ -246,14 +246,11 @@ private fun HomePaneImpl(
                                 modifier = Modifier.size(28.dp),
                             )
                             Text(
-                                text = stringResource(R.string.app_name),
+                                text = stringResource(R.string.home_title),
                                 modifier = Modifier.weight(1f).semantics { heading() },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            TextButton(onClick = { onNavigate(Destination.Settings(openAbout = true)) }) {
-                                Text(text = stringResource(R.string.home_about))
-                            }
                         }
                         EarningsSummary(
                             modifier = reportMotion,

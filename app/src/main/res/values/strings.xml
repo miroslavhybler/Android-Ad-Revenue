@@ -3,6 +3,7 @@
     <string name="statistics_group_ad_units">Ad units</string>
     <string name="navigate_back">Back</string>
     <string name="app_name">Ad Revenue</string>
+    <string name="home_title">@string/app_name</string>
     <string name="auth_step_indicator">Step %1$d of 2</string>
     <string name="auth_title">Connect to AdMob</string>
     <string name="auth_subtitle">See today’s earnings and ad performance with read-only access to AdMob.</string>
