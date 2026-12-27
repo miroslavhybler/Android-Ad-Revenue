@@ -221,7 +221,7 @@ internal fun HomeTopBar(
                     modifier = Modifier.size(28.dp),
                 )
                 Text(
-                    text = stringResource(R.string.app_name),
+                    text = stringResource(R.string.home_title),
                     modifier = Modifier.semantics { heading() },
                     style = typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,

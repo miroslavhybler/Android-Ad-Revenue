@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -17,14 +18,18 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import dagger.hilt.android.EntryPointAccessors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.network.AdMobApiException
 import mir.oslav.adrevenue.di.MockEntryPoint
@@ -104,6 +109,43 @@ class AccountJourneyTest {
         check(controls.authSession().accessToken.value == null)
         check(home.uiState.value.snapshot == CachedAdMobSnapshot())
         check(saved() == CachedAdMobSnapshot())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun tallPhonePlacesSignInBelowCenterWithBrandingAndLegalLinksInView() {
+        awaitHome()
+        openAccount()
+        confirmSignOut()
+
+        val height = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        val name = compose.onNodeWithText(compose.activity.getString(R.string.app_name))
+        val notice = compose.onNodeWithText(compose.activity.getString(R.string.not_affiliated_with_google))
+        val button = tag("auth-sign-in").fetchSemanticsNode().boundsInRoot
+        check(name.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top < height * .12f)
+        check(button.center.y / height in .5f..0.65f)
+        compose.onNodeWithText("Privacy policy").assertIsDisplayed()
+        compose.onNodeWithText("Terms of use").assertIsDisplayed()
+        check(notice.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.bottom > height * .88f)
+    }
+
+    @Test
+    @Config(fontScale = 1.5f)
+    fun independenceNoticeAppearsInSettingsAndAtSignInButNotOnHome() {
+        awaitHome()
+        val notice = compose.activity.getString(R.string.not_affiliated_with_google)
+        // With larger text, the widget tip shares the old disclaimer's position below the apps.
+        val tip = compose.activity.getString(R.string.home_widget_tip)
+        tag("home-list").performScrollToNode(hasText(tip))
+        compose.onNodeWithText(tip).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(notice).assertDoesNotExist()
+
+        openAccount()
+        tag("settings-list").performScrollToNode(hasText(notice))
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        tag("settings-list").performScrollToIndex(0)
+        confirmSignOut()
+        compose.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
     }
 
     @Test

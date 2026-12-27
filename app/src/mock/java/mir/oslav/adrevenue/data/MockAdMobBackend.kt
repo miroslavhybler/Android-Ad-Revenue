@@ -7,6 +7,7 @@ import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
 import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.SignedInUser
 import mir.oslav.adrevenue.data.network.AdMobApiException
+import mir.oslav.adrevenue.data.network.mockAppIconUrl
 
 /** Deterministic, network-free backend for screenshots and tests. */
 class MockAdMobBackend @Inject constructor(
@@ -26,11 +27,20 @@ class MockAdMobBackend @Inject constructor(
         if (saved.signedInUser != null && saved.selectedAccountName == null) return saved.copy(accounts = available)
         val selected = available.find { it.name == saved.selectedAccountName } ?: available.first()
         val samePublisher = selected == saved.selectedAccount
+        val apps = MockAdMobFixtures.apps(publisher = selected, count = scenario.appCount)
         return saved.copy(
             signedInUser = user,
             accounts = available,
             selectedAccountName = selected.name,
-            apps = MockAdMobFixtures.apps(publisher = selected, count = scenario.appCount),
+            apps = apps,
+            // Android can reassign drawable IDs between builds. Rebuild cached URIs on restore.
+            appIconUrls = buildMap {
+                for (app in apps) {
+                    if (app.appId !in saved.appIconUrls) continue
+                    val url = app.appStoreId?.let(::mockAppIconUrl) ?: continue
+                    put(app.appId, url)
+                }
+            },
             report = saved.report.takeIf { samePublisher },
             refreshedAtEpochMillis = saved.refreshedAtEpochMillis.takeIf { samePublisher },
         )

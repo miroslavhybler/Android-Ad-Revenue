@@ -373,21 +373,11 @@ internal fun HomePaneImpl(
                         )
                     }
                 }
-                item(key = "home-footer") {
-                    if (tipAfterApps) {
+                if (tipAfterApps) {
+                    item(key = "home-footer") {
                         Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                             WidgetTip(visible = showWidgetTip, onDismiss = onDismissWidgetTip)
                         }
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.not_affiliated_with_google),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

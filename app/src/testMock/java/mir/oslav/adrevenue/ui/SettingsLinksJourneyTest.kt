@@ -5,21 +5,19 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Looper
 import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import mir.oslav.adrevenue.BuildConfig
 import mir.oslav.adrevenue.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -101,44 +99,65 @@ class SettingsLinksJourneyTest {
     }
 
     @Test
-    fun settingsStartsAtTheAccountAndIncludesTheAppSummaryAndConsole() {
+    fun settingsStartsAtTheAccountAndOpensTheWebsiteConsoleAndLegalDocuments() {
         await("home-amount")
         compose.onNodeWithText("Settings").performClick()
         await("settings-list")
         tag("account-sign-out").assertIsDisplayed()
 
-        val body = compose.activity.getString(R.string.settings_body)
-        tag("settings-list").performScrollToNode(hasText(body))
-        compose.onNodeWithText(body).performScrollTo()
-        checkAboutSummary()
+        row("about-console").performClick()
+        assertLink("https://admob.google.com/")
+        row("settings-website").performClick()
+        assertLink("https://ad-revenue-android.lovable.app/")
+        row("settings-privacy").performClick()
+        assertLink("https://ad-revenue-android.lovable.app/privacy-policy.html")
+        row("settings-terms").performClick()
+        assertLink("https://ad-revenue-android.lovable.app/terms-of-use.html")
         val disclaimer = compose.activity.getString(R.string.not_affiliated_with_google)
         tag("settings-list").performScrollToNode(hasText(disclaimer))
         compose.onNodeWithText(disclaimer).assertIsDisplayed()
-        row("about-console").performClick()
-        assertLink("https://admob.google.com/")
     }
 
     @Test
-    fun homeLeavesAboutInSettingsAfterRecreation() {
+    @Config(qualifiers = "en-rUS-w520dp-h248dp-land-mdpi", fontScale = 1.5f)
+    fun bothDocumentsAreReachableBeforeSignInInCompactLandscape() {
+        await("home-amount")
+        val settings = compose.onNode(primaryDestination("Settings"))
+        if (!settings.isDisplayed()) settings.performScrollTo()
+        settings.assertIsDisplayed().performClick()
+        await("settings-list")
+        row("account-sign-out").performClick()
+        tag("account-confirm-sign-out").performClick()
+        await("auth-sign-in")
+
+        compose.onNodeWithText("Privacy policy").performScrollTo().assertIsDisplayed().performClick()
+        assertLink("https://ad-revenue-android.lovable.app/privacy-policy.html")
+        compose.onNodeWithText("Terms of use").performScrollTo().assertIsDisplayed().performClick()
+        assertLink("https://ad-revenue-android.lovable.app/terms-of-use.html")
+        tag("auth-sign-in").performScrollTo().assertIsEnabled()
+        tag("home-amount").assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsLinksSurviveRecreationAndReturnToHome() {
         await("home-amount")
         compose.onNodeWithText("About").assertDoesNotExist()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNode(primaryDestination("Settings")).performClick()
         await("settings-list")
+        row("about-console").assertIsDisplayed()
+
         compose.activityRule.scenario.recreate()
         await("settings-list")
         checkSharedRows()
+        row("about-console").performClick()
+        assertLink("https://admob.google.com/")
+
         row("settings-local-cache").assertIsOn().performClick()
         tag("settings-cancel-cache-off").performClick()
         tag("settings-local-cache").assertIsOn()
-        compose.onNodeWithText("Home").performClick()
+        compose.onNode(primaryDestination("Home")).performClick()
         await("home-amount")
         tag("home-amount").assertIsDisplayed()
-    }
-
-    private fun checkAboutSummary() {
-        val version = compose.activity.getString(R.string.settings_version, BuildConfig.VERSION_NAME)
-        compose.onNodeWithText(version).assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.settings_body)).assertIsDisplayed()
     }
 
     private fun checkSharedRows() {
@@ -146,8 +165,9 @@ class SettingsLinksJourneyTest {
         row("settings-rate").assertIsEnabled()
         row("settings-github").assertIsEnabled()
         row("settings-social").assertIsEnabled().assertTextEquals("Follow the developer")
-        row("settings-privacy").assertIsNotEnabled().assertHasNoClickAction()
-        row("settings-terms").assertIsNotEnabled().assertHasNoClickAction()
+        row("settings-website").assertIsEnabled()
+        row("settings-privacy").assertIsEnabled().assertTextEquals("Privacy policy")
+        row("settings-terms").assertIsEnabled().assertTextEquals("Terms of use")
     }
 
     private fun assertLink(url: String) {

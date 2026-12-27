@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import mir.oslav.adrevenue.BuildConfig
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.model.AdMobAccount
@@ -100,7 +98,13 @@ fun SettingsAndAboutPane(
             onDismissRequest = viewModel::dismissSaveError,
             text = { Text(text = stringResource(R.string.settings_save_failed)) },
             confirmButton = {
-                TextButton(onClick = viewModel::dismissSaveError) { Text(text = stringResource(android.R.string.ok)) }
+                TextButton(onClick = viewModel::dismissSaveError) {
+                    Text(
+                        text = stringResource(
+                            android.R.string.ok
+                        )
+                    )
+                }
             },
         )
     }
@@ -134,16 +138,31 @@ private fun SettingsAndAboutPaneImpl(
         Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             // Let sections share wide screens while allowing enlarged text to reflow.
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 340.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
-                modifier = Modifier.widthIn(max = 1000.dp).fillMaxSize().testTag("settings-list"),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+                columns = GridCells.Adaptive(
+                    minSize = 340.dp * LocalDensity.current.fontScale.coerceAtLeast(
+                        1f
+                    )
+                ),
+                modifier = Modifier
+                    .widthIn(max = 1000.dp)
+                    .fillMaxSize()
+                    .testTag("settings-list"),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = 24.dp
+                ),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }) { SettingsTitle() }
                 item(key = "account") {
                     Column {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             SectionTitle(
                                 modifier = Modifier.weight(1f),
                                 text = stringResource(R.string.account_google_account),
@@ -157,7 +176,11 @@ private fun SettingsAndAboutPaneImpl(
                                 }
                             }
                         }
-                        AccountCard(state = account, onReconnect = onReconnect, onAccountSelected = onAccountSelected)
+                        AccountCard(
+                            state = account,
+                            onReconnect = onReconnect,
+                            onAccountSelected = onAccountSelected
+                        )
                     }
                 }
                 item(key = "general") {
@@ -171,13 +194,14 @@ private fun SettingsAndAboutPaneImpl(
                         )
                     }
                 }
-                item(key = "about", span = { GridItemSpan(maxLineSpan) }) { AboutSummary() }
                 item(key = "links") { SettingsLinks() }
                 item(key = "legal") { LegalSettings() }
                 item(key = "disclaimer", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         text = stringResource(R.string.not_affiliated_with_google),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -199,49 +223,11 @@ private fun SettingsTitle(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AboutSummary(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.primaryContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-                    Icon(
-                        imageVector = Icons.Outlined.Insights,
-                        contentDescription = null,
-                        modifier = Modifier.padding(12.dp).size(28.dp),
-                    )
-                }
-                Column {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            Text(text = stringResource(R.string.settings_body), style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-@Composable
 internal fun SectionTitle(modifier: Modifier = Modifier, text: String) {
     Text(
-        modifier = modifier.padding(start = 4.dp, top = 14.dp, bottom = 14.dp).semantics { heading() },
+        modifier = modifier
+            .padding(start = 4.dp, top = 14.dp, bottom = 14.dp)
+            .semantics { heading() },
         text = text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
@@ -258,10 +244,16 @@ private fun AccountCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val user = state.signedInUser
-    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = settingsCardColor()) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = settingsCardColor()
+    ) {
         Column {
             Row(
-                modifier = Modifier.padding(16.dp).semantics(mergeDescendants = true) {},
+                modifier = Modifier
+                    .padding(16.dp)
+                    .semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -274,17 +266,24 @@ private fun AccountCard(
                 }
                 Column {
                     Text(
-                        text = user?.displayName ?: user?.id ?: stringResource(R.string.account_not_available),
+                        text = user?.displayName ?: user?.id
+                        ?: stringResource(R.string.account_not_available),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     if (user?.displayName != null) {
-                        Text(text = user.id, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        Text(
+                            text = user.id,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
                     }
                 }
             }
             if (state.showReconnect) {
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
@@ -315,7 +314,9 @@ private fun AccountCard(
                 PublisherChoices(state = state, onAccountSelected = onAccountSelected)
             } else {
                 Row(
-                    modifier = Modifier.padding(16.dp).semantics(mergeDescendants = true) {},
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .semantics(mergeDescendants = true) {},
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -343,14 +344,20 @@ private fun PublisherChoices(
     state: AccountUiState,
     onAccountSelected: (String) -> Unit,
 ) {
-    Column(modifier = modifier.selectableGroup().padding(vertical = 8.dp)) {
+    Column(modifier = modifier
+        .selectableGroup()
+        .padding(vertical = 8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(R.string.account_switch_publisher),
-                modifier = Modifier.weight(1f).semantics { heading() },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
             )
             if (state.isSelectingAccount) {
@@ -366,7 +373,9 @@ private fun PublisherChoices(
         if (status != null) {
             Text(
                 text = stringResource(status),
-                modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -374,12 +383,15 @@ private fun PublisherChoices(
         state.accounts.forEach { account ->
             val selected = account.name == state.selectedAccountName
             Row(
-                modifier = Modifier.fillMaxWidth().selectable(
-                    selected = selected,
-                    enabled = state.canSelectAccount,
-                    role = Role.RadioButton,
-                    onClick = { onAccountSelected(account.name) },
-                ).padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(
+                        selected = selected,
+                        enabled = state.canSelectAccount,
+                        role = Role.RadioButton,
+                        onClick = { onAccountSelected(account.name) },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -398,12 +410,19 @@ private fun PublisherChoices(
 @Composable
 private fun PublisherInfo(modifier: Modifier = Modifier, account: AdMobAccount) {
     val description = stringResource(
-        R.string.auth_account_accessibility, account.publisherId, account.currencyCode, account.reportingTimeZone,
+        R.string.auth_account_accessibility,
+        account.publisherId,
+        account.currencyCode,
+        account.reportingTimeZone,
     )
     Column(modifier = modifier.semantics { contentDescription = description }) {
         Text(text = account.publisherId, style = MaterialTheme.typography.titleMedium)
         Text(
-            text = stringResource(R.string.account_metadata, account.currencyCode, account.reportingTimeZone),
+            text = stringResource(
+                R.string.account_metadata,
+                account.currencyCode,
+                account.reportingTimeZone
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -450,8 +469,18 @@ private fun SettingsAndAboutPanePreview() {
         SettingsAndAboutPaneImpl(
             account = AccountUiState(
                 snapshot = CachedAdMobSnapshot(
-                    signedInUser = SignedInUser(id = "developer@example.com", displayName = "Developer"),
-                    accounts = listOf(AdMobAccount("accounts/demo", "pub-demo", "America/Los_Angeles", "USD")),
+                    signedInUser = SignedInUser(
+                        id = "developer@example.com",
+                        displayName = "Developer"
+                    ),
+                    accounts = listOf(
+                        AdMobAccount(
+                            "accounts/demo",
+                            "pub-demo",
+                            "America/Los_Angeles",
+                            "USD"
+                        )
+                    ),
                     selectedAccountName = "accounts/demo",
                 ),
                 isOnline = true,
