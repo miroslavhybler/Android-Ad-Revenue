@@ -1,0 +1,19 @@
+<resources>
+    <string name="metric_earnings">Earnings</string>
+    <string name="metric_requests">Ad requests</string>
+    <string name="metric_ecpm">eCPM</string>
+    <string name="metric_reference">Change since %1$s</string>
+    <string name="metric_highlight">Highlight line</string>
+    <string name="metric_clear_highlight">Clear highlight</string>
+    <string name="metric_plot_daily">Percentage changes by day. Use the chart day controls to read each date.</string>
+    <string name="metric_plot_monthly">Percentage changes by month. Use the chart month controls to read each month.</string>
+    <string name="metric_prev_day">Previous chart day</string>
+    <string name="metric_next_day">Next chart day</string>
+    <string name="metric_prev_month">Previous chart month</string>
+    <string name="metric_next_month">Next chart month</string>
+    <string name="metric_unavailable">Metric availability</string>
+    <string name="metric_unavailable_detail">%1$s · Comparison requires a shared positive starting value and another reported value on a later date.</string>
+    <string name="metric_not_reported">%1$s · No reported values for these dates.</string>
+    <string name="metric_negative_less_than">Negative, less than %1$s in magnitude</string>
+    <string name="metric_before_reference">Before reference</string>
+</resources>

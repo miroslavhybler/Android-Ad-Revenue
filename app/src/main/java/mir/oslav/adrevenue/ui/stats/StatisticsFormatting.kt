@@ -52,8 +52,14 @@ internal fun formatStatisticsChartAmount(value: Double): String =
         maximumFractionDigits = 2
     }.format(value)
 
-internal fun formatStatisticsUpdatedAt(epochMillis: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-        .format(Date(epochMillis))
+internal fun formatStatisticsUpdatedAt(epochMillis: Long, reportingTimeZone: String): String {
+    val zone = adMobReportTimeZone(reportingTimeZone)
+    val time = Date(epochMillis)
+    val formatted = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+        timeZone = zone
+    }.format(time)
+    val abbreviation = SimpleDateFormat("z", Locale.getDefault()).apply { timeZone = zone }.format(time)
+    return "$formatted $abbreviation"
+}
 
 internal const val MICROS_PER_CURRENCY_UNIT = 1_000_000.0

@@ -1,0 +1,8 @@
+<resources>
+    <string name="year_open_month">Open month</string>
+    <string name="year_gap">Gaps mark months without earnings data</string>
+    <string name="year_no_complete_month">Open a month to see the available daily earnings.</string>
+    <string name="year_incomplete">%1$s · Incomplete</string>
+    <string name="year_average">Average per complete month %1$s</string>
+    <string name="year_goal">Average monthly goal %1$s · Full year %2$s</string>
+</resources>

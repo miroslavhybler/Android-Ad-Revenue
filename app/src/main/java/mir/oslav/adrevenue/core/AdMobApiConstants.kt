@@ -11,6 +11,7 @@ object AdMobApiConstants {
     val StatisticsReportDimensions = listOf("DATE", "APP", "FORMAT", "AD_UNIT")
     val NetworkReportMetrics = listOf(
         "ESTIMATED_EARNINGS",
+        "AD_REQUESTS",
         "IMPRESSIONS",
         "CLICKS",
         "MATCH_RATE",

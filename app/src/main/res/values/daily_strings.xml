@@ -1,0 +1,10 @@
+<resources>
+    <string name="day_expand">Show daily metrics</string>
+    <string name="day_collapse">Hide daily metrics</string>
+    <string name="day_expanded">Expanded</string>
+    <string name="day_collapsed">Collapsed</string>
+    <string name="day_unreported">Unreported</string>
+    <string name="day_missing_metric">Unavailable</string>
+    <string name="day_subtotal">%1$s subtotal</string>
+    <string name="day_metric">%1$s · %2$s</string>
+</resources>

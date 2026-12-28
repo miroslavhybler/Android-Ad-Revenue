@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/ic_splash">
+
+    <!-- The back card lands first, then dips with the front card at 670 ms. -->
+    <target android:name="back_card">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="840">
+                <aapt:attr name="android:interpolator">
+                    <pathInterpolator android:pathData="M0,0 C0.24,0 0.38,0.98 0.58,0.98 C0.72,0.98 0.74,1.045 0.8,1.045 C0.9,1.045 0.91,1 1,1" />
+                </aapt:attr>
+                <propertyValuesHolder android:propertyName="translateX" android:valueFrom="-38" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="translateY" android:valueFrom="-288" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="rotation" android:valueFrom="12" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="scaleX" android:valueFrom="0.74" android:valueTo="1" />
+                <propertyValuesHolder android:propertyName="scaleY" android:valueFrom="0.74" android:valueTo="1" />
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+
+    <!-- Start the AD face almost level and tip it into the stack as it lands. -->
+    <target android:name="ad_card">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="840">
+                <aapt:attr name="android:interpolator">
+                    <pathInterpolator android:pathData="M0,0 L0.19,0 C0.39,0 0.59,1.023 0.8,1.023 C0.9,1.023 0.91,1 1,1" />
+                </aapt:attr>
+                <propertyValuesHolder android:propertyName="translateX" android:valueFrom="46" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="translateY" android:valueFrom="-565" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="rotation" android:valueFrom="9" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="scaleX" android:valueFrom="0.68" android:valueTo="1" />
+                <propertyValuesHolder android:propertyName="scaleY" android:valueFrom="0.68" android:valueTo="1" />
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+
+    <!-- Hold the accents at zero from the first frame so the cards can land intact. -->
+    <target android:name="coin">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="920">
+                <aapt:attr name="android:interpolator">
+                    <pathInterpolator android:pathData="M0,0 L0.635,0 C0.705,0 0.75,1.045 0.875,1.045 C0.93,1.045 0.94,1 1,1" />
+                </aapt:attr>
+                <propertyValuesHolder android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" />
+                <propertyValuesHolder android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" />
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+
+    <target android:name="star">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="960">
+                <aapt:attr name="android:interpolator">
+                    <pathInterpolator android:pathData="M0,0 L0.705,0 C0.765,0 0.79,1.14 0.9,1.14 C0.95,1.14 0.96,1 1,1" />
+                </aapt:attr>
+                <propertyValuesHolder android:propertyName="rotation" android:valueFrom="-42" android:valueTo="0" />
+                <propertyValuesHolder android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" />
+                <propertyValuesHolder android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" />
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+</animated-vector>

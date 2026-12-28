@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1200"
+    android:viewportHeight="1200">
+    <group android:translateX="506" android:translateY="358" android:rotation="-11">
+        <path
+            android:fillColor="@color/splash_gold"
+            android:fillType="evenOdd"
+            android:pathData="@string/icon_badge_path" />
+    </group>
+</vector>

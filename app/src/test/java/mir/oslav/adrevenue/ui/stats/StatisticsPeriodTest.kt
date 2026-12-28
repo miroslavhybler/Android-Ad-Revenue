@@ -4,7 +4,11 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 import mir.oslav.adrevenue.core.AdMobApiConstants
+import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedRevenueTarget
+import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
+import mir.oslav.adrevenue.data.model.AdMobAccount
+import mir.oslav.adrevenue.data.model.AdMobNetworkReport
 import mir.oslav.adrevenue.data.model.AdMobReportRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -299,28 +303,18 @@ class StatisticsPeriodTest {
             periodOffset = 0,
             anchorEpochMillis = reportDate(2026, Calendar.AUGUST, 25),
         )
-        val chartPeriod = expandStatisticsPeriodForChart(
-            timeRange = StatisticsTimeRange.Week,
-            period = reportPeriod,
-        )
-        val bars = buildStatisticsChartBars(
+        val report = AdMobNetworkReport(
+            currencyCode = "USD",
+            dateRangeLabel = "",
+            matchingRowCount = 2,
             rows = listOf(
                 reportRow(day = 24, revenueMicros = 1_000_000L),
                 reportRow(day = 25, revenueMicros = 3_000_000L),
             ),
-            timeRange = StatisticsTimeRange.Week,
-            period = chartPeriod,
         )
-
-        assertEquals(7, bars.size)
-        assertEquals(
-            2.0,
-            calculateStatisticsTrendAmount(
-                bars = bars,
-                dataEndDateEpochMillis = reportPeriod.endDateEpochMillis,
-            ),
-            0.0,
-        )
+        val trend = revenueTrend(reportPeriod, report)
+        assertEquals(2, trend.days.size)
+        assertEquals(2_000_000.0, requireNotNull(trend.averageMicros), 0.0)
     }
 
     @Test
@@ -481,78 +475,29 @@ class StatisticsPeriodTest {
     }
 
     @Test
-    fun loadingNewPeriod_retainsPreviousChartForTheSameAccount() {
-        val previousPeriod = StatisticsPeriod(
-            startDateEpochMillis = reportDate(2026, Calendar.AUGUST, 24),
-            endDateEpochMillis = reportDate(2026, Calendar.AUGUST, 30),
+    fun onlyExactPublisherDatesAndCurrencyCanPopulateAChart() {
+        val date = reportDate(2026, Calendar.AUGUST, 24)
+        val period = StatisticsPeriod(date, date)
+        val account = AdMobAccount("accounts/demo", "demo", period.reportingTimeZone, "USD")
+        val cached = CachedStatisticsReport(
+            accountName = account.name,
+            startDateEpochMillis = date,
+            endDateEpochMillis = date,
+            report = AdMobNetworkReport("USD", "", 1, listOf(reportRow(24, 1_000_000L))),
+            refreshedAtEpochMillis = date,
+            includesAdUnits = true,
         )
-        val previous = StatsUiState(
-            period = previousPeriod,
-            accountName = "accounts/pub-1",
-            chartBars = listOf(
-                StatisticsChartBar(
-                    startDateEpochMillis = previousPeriod.startDateEpochMillis,
-                    endDateEpochMillis = previousPeriod.startDateEpochMillis,
-                    estimatedEarningsMicros = 1_000_000L,
-                ),
-            ),
-            chartTimeRange = StatisticsTimeRange.Week,
-            chartPeriod = previousPeriod,
-            chartDataEndDateEpochMillis = previousPeriod.endDateEpochMillis,
-            chartCurrencyCode = "USD",
+        val snapshot = CachedAdMobSnapshot(
+            accounts = listOf(account),
+            selectedAccountName = account.name,
+            statisticsReports = listOf(cached),
         )
-        val current = StatsUiState(
-            period = StatisticsPeriod(
-                startDateEpochMillis = reportDate(2026, Calendar.JULY, 1),
-                endDateEpochMillis = reportDate(2026, Calendar.JULY, 31),
-            ),
-            timeRange = StatisticsTimeRange.Month,
-            accountName = "accounts/pub-1",
-            isLoading = true,
-        )
-
-        val retained = current.retainChartWhileLoading(previous = previous)
-
-        assertTrue(retained.hasVisibleChart)
-        assertTrue(retained.isShowingPreviousChart)
-        assertEquals(previous.chartBars, retained.chartBars)
-        assertEquals(StatisticsTimeRange.Week, retained.chartTimeRange)
-        assertEquals(
-            previous.chartDataEndDateEpochMillis,
-            retained.chartDataEndDateEpochMillis,
-        )
-    }
-
-    @Test
-    fun finishedRefresh_doesNotRetainPreviousChart() {
-        val period = StatisticsPeriod(
-            startDateEpochMillis = reportDate(2026, Calendar.AUGUST, 24),
-            endDateEpochMillis = reportDate(2026, Calendar.AUGUST, 30),
-        )
-        val previous = StatsUiState(
-            period = period,
-            accountName = "accounts/pub-1",
-            chartBars = listOf(
-                StatisticsChartBar(
-                    startDateEpochMillis = period.startDateEpochMillis,
-                    endDateEpochMillis = period.startDateEpochMillis,
-                    estimatedEarningsMicros = 1_000_000L,
-                ),
-            ),
-            chartTimeRange = StatisticsTimeRange.Week,
-            chartPeriod = period,
-            chartDataEndDateEpochMillis = period.endDateEpochMillis,
-        )
-        val current = StatsUiState(
-            period = period,
-            accountName = "accounts/pub-1",
-            isLoading = false,
-        )
-
-        val retained = current.retainChartWhileLoading(previous = previous)
-
-        assertFalse(retained.hasVisibleChart)
-        assertFalse(retained.isShowingPreviousChart)
+        assertEquals(cached, snapshot.findStatisticsReport(period))
+        assertEquals(null, snapshot.findStatisticsReport(period.copy(startDateEpochMillis = date - 1)))
+        assertEquals(null, snapshot.findStatisticsReport(period.copy(reportingTimeZone = "Asia/Tokyo")))
+        assertEquals(null, snapshot.copy(selectedAccountName = "other").findStatisticsReport(period))
+        val changed = snapshot.copy(accounts = listOf(account.copy(currencyCode = "EUR")))
+        assertEquals(null, changed.findStatisticsReport(period))
     }
 
     private fun reportRow(

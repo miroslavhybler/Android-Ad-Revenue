@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center"
+    android:orientation="vertical">
+    <TextView
+        android:id="@+id/widget_date"
+        style="@style/WidgetText"
+        android:gravity="center" />
+    <TextView
+        android:id="@+id/widget_amount"
+        style="@style/WidgetText.Amount"
+        android:gravity="center" />
+    <TextView
+        android:id="@+id/widget_status"
+        style="@style/WidgetText"
+        android:gravity="center" />
+</LinearLayout>

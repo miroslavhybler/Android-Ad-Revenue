@@ -1,23 +1,31 @@
 package mir.oslav.adrevenue.ui
 
+import androidx.credentials.exceptions.NoCredentialException
+import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
+import mir.oslav.adrevenue.data.auth.MissingWebClientIdException
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
+import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
 
-data class UiMessage(
-    val kind: UiMessageKind,
-    val details: String? = null,
-) {
+// A cached pair owns the outcome of its latest refresh across screens and recreation.
+internal fun UiMessage?.forReport(report: CachedStatisticsReport?): UiMessage? = when {
+    report == null || (this != null && kind != UiMessageKind.RefreshFailed) -> this
+    report.refreshFailed -> UiMessage(UiMessageKind.RefreshFailed)
+    else -> null
+}
+
+data class UiMessage(val kind: UiMessageKind) {
     companion object {
         fun fromThrowable(
             throwable: Throwable,
             fallbackKind: UiMessageKind,
         ): UiMessage =
             UiMessage(
-                kind = if (throwable.message?.contains("ADMOB_WEB_CLIENT_ID") == true) {
-                    UiMessageKind.MissingWebClientId
-                } else {
-                    fallbackKind
+                kind = when (throwable) {
+                    is AdMobAccessRequiredException -> UiMessageKind.AuthorizationRequired
+                    is NoCredentialException -> UiMessageKind.NoGoogleCredential
+                    is MissingWebClientIdException -> UiMessageKind.MissingWebClientId
+                    else -> fallbackKind
                 },
-                details = throwable.message,
             )
     }
 }
@@ -30,6 +38,7 @@ enum class UiMessageKind {
     LoadAccountsFailed,
     MissingWebClientId,
     NoAdMobAccounts,
+    NoGoogleCredential,
     Offline,
     RefreshFailed,
     SelectAdMobAccount,

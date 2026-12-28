@@ -1,0 +1,37 @@
+<resources>
+    <string name="stats_past_day">Day</string>
+    <string name="stats_past_month">30 days</string>
+    <string name="stats_unknown">Earnings unavailable</string>
+    <string name="stats_cached">Cached %1$s</string>
+    <string name="stats_average">Average</string>
+    <string name="stats_stack_bars">Stack bars</string>
+    <string name="stats_contribution">Contribution</string>
+    <string name="stats_comparison">%1$s (%2$s) vs. previous 7 days</string>
+    <string name="stats_change_only">%1$s vs. previous 7 days</string>
+    <string name="stats_largest_gain">Largest increase</string>
+    <string name="stats_largest_loss">Largest decrease</string>
+    <string name="stats_no_prior">Change unavailable</string>
+    <string name="stats_above">%1$s above target</string>
+    <string name="stats_below">%1$s below target</string>
+    <string name="stats_app_change">Earnings and change vs. previous 7 days</string>
+    <string name="stats_less_than">Less than %1$s</string>
+    <string name="stats_on_target">On target</string>
+    <string name="stats_previous_dates">Compared with %1$s</string>
+    <string name="stats_comparison_metrics">Impressions %1$s · eCPM %2$s</string>
+    <string name="stats_positive">+%1$s</string>
+    <string name="stats_negative">−%1$s</string>
+    <string name="stats_small_gain">up less than %1$s</string>
+    <string name="stats_small_drop">down less than %1$s</string>
+    <string name="stats_show_details">Show comparison details</string>
+    <string name="stats_hide_details">Hide comparison details</string>
+    <string name="stats_unknown_app">Unknown app</string>
+    <string name="stats_unknown_unit">Unknown ad unit</string>
+    <string name="stats_unknown_format">Unknown ad format</string>
+    <string name="stats_return_top">Return to summary</string>
+    <string name="stats_requests">Ad requests</string>
+    <string name="stats_compare_metrics">Compare metrics</string>
+    <string name="stats_metrics_need_days">Trend lines need at least two full days.</string>
+    <string name="stats_metrics_need_months">Yearly trends need at least two full months.</string>
+    <string name="stats_metrics_unavailable">Trends need two metrics that start above zero and have a later reading.</string>
+    <string name="stats_compare_week">Compare 7 full days</string>
+</resources>

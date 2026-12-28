@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_detail_placeholder">Select a guide or search result to read it here.</string>
+    <string name="search_detail_guide">Quick guide</string>
+    <string name="search_detail_excerpt">Google excerpt</string>
+    <string name="search_detail_open_google">Open Google documentation</string>
+    <string name="search_detail_copy_source">Copy documentation link</string>
+    <string name="search_detail_no_browser">No browser available</string>
+    <string name="search_detail_copy_hint">Copy this link to read the documentation on another device.</string>
+    <string name="search_detail_copy">Copy link</string>
+    <string name="search_detail_copied">Link copied</string>
+    <string name="search_detail_close">Close</string>
+</resources>
