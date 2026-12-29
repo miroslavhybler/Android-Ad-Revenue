@@ -1,0 +1,7 @@
+# The bundled Jet Article parser looks up this interface and its methods by name
+# through JNI when Home reads app icons from Google Play.
+-keep interface com.jet.article.core.TagCallback {
+    public void onStartTag(java.lang.String, java.util.Map);
+    public void onEndTag(java.lang.String);
+    public void onText(java.lang.String);
+}
