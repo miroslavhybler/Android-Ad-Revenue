@@ -79,6 +79,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
 import mir.oslav.adrevenue.data.search.DocumentationSearchResult
 import mir.oslav.adrevenue.ui.appdetail.AppDetailPane
 import mir.oslav.adrevenue.ui.auth.AuthPane
@@ -110,7 +111,7 @@ fun MainScreen(
     onStartDestinationReady: () -> Unit,
     onSignOut: () -> Unit,
     onReauthorize: (String) -> Unit,
-    onSignInClick: () -> Unit,
+    onSignInClick: (GoogleSignInMethod) -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
     onRefreshClick: (interactive: Boolean) -> Unit,
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,
@@ -401,7 +402,7 @@ private fun AdMobClientNavDisplay(
     onBack: () -> Unit,
     onSignOut: () -> Unit,
     onReauthorize: (String) -> Unit,
-    onSignInClick: () -> Unit,
+    onSignInClick: (GoogleSignInMethod) -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
     onRefreshClick: (interactive: Boolean) -> Unit,
     onStatisticsAuthorizationRequested: (interactive: Boolean) -> Unit,

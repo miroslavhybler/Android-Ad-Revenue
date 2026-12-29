@@ -15,7 +15,7 @@ class MockAuthClient @Inject constructor(
     override val initialAccessToken: String? get() = token
     private var pendingUser: SignedInUser? = null
 
-    override suspend fun signIn(activity: Activity, preferAuthorizedAccounts: Boolean) =
+    override suspend fun signIn(activity: Activity, method: GoogleSignInMethod) =
         scenario.selectedUser().also { pendingUser = it }
 
     override suspend fun requestAdMobAuthorization(

@@ -5,6 +5,7 @@ import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
 import mir.oslav.adrevenue.data.auth.MissingWebClientIdException
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.cache.CachedStatisticsReport
+import mir.oslav.adrevenue.ui.auth.AuthRecovery
 
 // A cached pair owns the outcome of its latest refresh across screens and recreation.
 internal fun UiMessage?.forReport(report: CachedStatisticsReport?): UiMessage? = when {
@@ -13,7 +14,7 @@ internal fun UiMessage?.forReport(report: CachedStatisticsReport?): UiMessage? =
     else -> null
 }
 
-data class UiMessage(val kind: UiMessageKind) {
+data class UiMessage(val kind: UiMessageKind, val authRecovery: AuthRecovery? = null) {
     companion object {
         fun fromThrowable(
             throwable: Throwable,

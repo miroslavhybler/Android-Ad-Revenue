@@ -172,7 +172,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    "testMockImplementation"(libs.robolectric)
+    testImplementation(libs.robolectric)
     "testMockImplementation"(libs.androidx.work.testing)
     "testMockImplementation"(platform(libs.androidx.compose.bom))
     "testMockImplementation"(libs.androidx.compose.ui.test.junit4)
