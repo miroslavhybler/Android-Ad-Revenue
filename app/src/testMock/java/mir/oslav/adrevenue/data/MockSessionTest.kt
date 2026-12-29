@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
 import mir.oslav.adrevenue.data.auth.MockAuthClient
 import mir.oslav.adrevenue.data.cache.CachedAdMobSnapshot
 import mir.oslav.adrevenue.data.mock.MockAdMobFixtures
@@ -91,12 +92,12 @@ class MockSessionTest {
 
         scenario.secondUser = true
         scenario.cancelAuthorization = true
-        val cancelledUser = auth.signIn(activity, preferAuthorizedAccounts = false)
+        val cancelledUser = auth.signIn(activity, method = GoogleSignInMethod.Button)
         val cancelled = runCatching { auth.requestAdMobAuthorization(activity, cancelledUser.id) }
         assertTrue(cancelled.exceptionOrNull() is CancellationException)
         assertNull(MockAuthClient(MockScenario(application)).initialAccessToken)
         scenario.cancelAuthorization = false
-        val user = auth.signIn(activity, preferAuthorizedAccounts = false)
+        val user = auth.signIn(activity, method = GoogleSignInMethod.Button)
         val accepted = auth.requestAdMobAuthorization(activity, user.id) as AdMobAuthorizationResult.AccessToken
         entry.authSession().setAccessToken(accepted.value)
         repository.discoverAccounts(signedInUser = user, accessToken = accepted.value)

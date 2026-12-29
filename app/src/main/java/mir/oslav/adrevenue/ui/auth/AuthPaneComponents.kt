@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import mir.oslav.adrevenue.BuildConfig
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.ui.UiMessage
 import mir.oslav.adrevenue.ui.UiMessageKind
@@ -70,7 +71,7 @@ import mir.oslav.adrevenue.ui.UiMessageText
 internal fun SignInStep(
     modifier: Modifier = Modifier,
     state: AuthUiState,
-    onSignInClick: () -> Unit,
+    onSignInClick: (GoogleSignInMethod) -> Unit,
     onGalleryClick: () -> Unit,
     onBrowseGuides: () -> Unit,
 ) {
@@ -79,22 +80,35 @@ internal fun SignInStep(
         AuthTitle(title = stringResource(R.string.auth_title), subtitle = stringResource(R.string.auth_subtitle))
         when {
             state.isRestoring -> LoadingLabel(text = stringResource(R.string.auth_loading_cache))
-            state.operation == AuthOperation.SigningIn -> LoadingLabel(text = stringResource(R.string.auth_signing_in))
+            state.operation == AuthOperation.SigningIn -> LoadingLabel(
+                text = stringResource(
+                    if (state.signedInUser == null) R.string.auth_signing_in else R.string.auth_connecting_admob,
+                ),
+            )
             state.message != null -> FailureMessage(message = state.message)
         }
         if (BuildConfig.FLAVOR == "mock") {
             PrimaryActionButton(
                 modifier = Modifier.testTag("auth-sign-in"),
                 text = stringResource(R.string.auth_sign_in),
-                onClick = onSignInClick,
+                onClick = { onSignInClick(GoogleSignInMethod.Button) },
                 enabled = enabled,
             )
         } else {
             GoogleSignInButton(
                 modifier = Modifier.testTag("auth-sign-in"),
-                onClick = onSignInClick,
+                onClick = { onSignInClick(GoogleSignInMethod.Button) },
                 enabled = enabled,
             )
+        }
+        if (state.message?.authRecovery?.offerAccountSheet == true) {
+            TextButton(
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("auth-account-sheet"),
+                onClick = { onSignInClick(GoogleSignInMethod.AccountSheet) },
+                enabled = enabled,
+            ) {
+                Text(stringResource(R.string.auth_account_sheet), textAlign = TextAlign.Center)
+            }
         }
         Text(
             modifier = Modifier.padding(top = 6.dp).semantics { heading() },
@@ -200,7 +214,8 @@ internal fun AccountSelectionStep(
                         if (failed) R.string.auth_load_accounts_failed_title else R.string.auth_no_account_title,
                     ),
                     body = stringResource(
-                        if (failed) R.string.auth_load_accounts_failed_body else R.string.auth_no_account_body,
+                        state.message?.authRecovery?.message
+                            ?: if (failed) R.string.auth_load_accounts_failed_body else R.string.auth_no_account_body,
                     ),
                     isFailure = failed,
                 )
@@ -299,7 +314,7 @@ private fun AccountProblemCard(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.large,
         color = containerColor,
     ) {
@@ -432,7 +447,7 @@ private fun FailureMessage(
     message: UiMessage,
 ) {
     val error = remember { BringIntoViewRequester() }
-    LaunchedEffect(error) { error.bringIntoView() }
+    LaunchedEffect(error, message) { error.bringIntoView() }
     Surface(
         modifier = modifier.fillMaxWidth().bringIntoViewRequester(error)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -440,11 +455,20 @@ private fun FailureMessage(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        UiMessageText(
-            modifier = Modifier.padding(16.dp),
-            message = message,
-            color = LocalContentColor.current,
-        )
+        val text = message.authRecovery?.message
+        if (text != null) {
+            Text(
+                modifier = Modifier.padding(16.dp),
+                text = stringResource(text),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            UiMessageText(
+                modifier = Modifier.padding(16.dp),
+                message = message,
+                color = LocalContentColor.current,
+            )
+        }
     }
 }
 
