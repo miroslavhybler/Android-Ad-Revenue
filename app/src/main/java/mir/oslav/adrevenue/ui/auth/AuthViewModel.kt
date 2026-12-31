@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mir.oslav.adrevenue.data.AdMobRepository
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
 import mir.oslav.adrevenue.ui.UiMessage
@@ -64,7 +65,15 @@ class AuthViewModel @Inject constructor(
         initialValue = AuthUiState(),
     )
 
+    // Only the stage survives process death. The previous activity's accounts and tokens
+    // must never be reconstructed from a pending result.
+    private var stage: AuthStage?
+        get() = savedStateHandle.get<String>(StageKey)?.let { code -> AuthStage.entries.firstOrNull { it.code == code } }
+        set(value) { savedStateHandle[StageKey] = value?.code }
+
     init {
+        val interrupted = stage
+        stage = null
         viewModelScope.launch {
             val restoreFailure = runCatching {
                 repository.ensureRestored()
@@ -80,6 +89,12 @@ class AuthViewModel @Inject constructor(
                 it.copy(
                     isRestoring = false,
                     message = when {
+                        interrupted != null && snapshot.selectedAccountName == null -> UiMessage(
+                            if (snapshot.signedInUser != null && snapshot.accounts.isEmpty()) {
+                                UiMessageKind.LoadAccountsFailed
+                            } else UiMessageKind.SignInFailed,
+                            AuthRecovery.from(interrupted, AuthInterruptedException()),
+                        )
                         restoreFailure != null -> UiMessage(UiMessageKind.CacheRestoreFailed)
 
                         snapshot.signedInUser != null &&
@@ -93,66 +108,61 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun signInStarted() {
-        operationState.update {
-            it.copy(
-                operation = AuthOperation.SigningIn,
-                message = null,
-                stepOverride = AuthStep.SignIn,
-                pendingSignedInUser = null,
-            )
+    fun signInStarted(method: GoogleSignInMethod, switching: Boolean = false): Boolean {
+        val current = operationState.value
+        if (current.isRestoring || current.operation != AuthOperation.Idle) return false
+        stage = when {
+            switching -> AuthStage.Switch
+            method == GoogleSignInMethod.AccountSheet -> AuthStage.Sheet
+            else -> AuthStage.Button
         }
-    }
-
-    fun signInCanceled() {
-        if (returnToAccountSelection()) return
-        operationState.update {
-            it.copy(
-                operation = AuthOperation.Idle,
-                message = null,
-                stepOverride = AuthStep.SignIn,
-                pendingSignedInUser = null,
-            )
-        }
+        operationState.value = current.copy(
+            operation = AuthOperation.SigningIn,
+            message = null,
+            stepOverride = AuthStep.SignIn,
+            pendingSignedInUser = null,
+        )
+        return true
     }
 
     fun signInFailed(throwable: Throwable) {
-        operationState.update {
-            it.copy(
-                operation = AuthOperation.Idle,
-                message = UiMessage.fromThrowable(throwable, UiMessageKind.SignInFailed),
-                stepOverride = AuthStep.SignIn,
-                pendingSignedInUser = null,
-            )
-        }
+        val message = UiMessage.fromThrowable(throwable, UiMessageKind.SignInFailed)
+        failAttempt(message.copy(authRecovery = AuthRecovery.from(stage ?: AuthStage.Button, throwable)))
+    }
+
+    fun waitingForConsent() {
+        stage = AuthStage.Consent
     }
 
     fun authorizationFailed(throwable: Throwable) {
-        if (returnToAccountSelection()) return
-        operationState.update {
-            it.copy(
-                operation = AuthOperation.Idle,
-                message = UiMessage.fromThrowable(throwable, UiMessageKind.AuthorizationFailed),
-                stepOverride = AuthStep.SignIn,
-                pendingSignedInUser = null,
-            )
-        }
+        val message = UiMessage.fromThrowable(throwable, UiMessageKind.AuthorizationFailed)
+        failAttempt(message.copy(authRecovery = AuthRecovery.from(stage ?: AuthStage.Authorization, throwable)))
     }
 
-    private fun returnToAccountSelection(): Boolean {
-        val pending = operationState.value
-        if (pending.stepOverride != AuthStep.AccountSelection || pending.pendingSignedInUser == null) return false
-        val message = if (pending.operation == AuthOperation.OpeningDashboard) {
-            UiMessageKind.AccountSelectionNeedsAuthorization
-        } else UiMessageKind.LoadAccountsFailed
-        operationState.value = pending.copy(operation = AuthOperation.Idle, message = UiMessage(message))
-        return true
+    private fun failAttempt(message: UiMessage) {
+        stage = null
+        operationState.update { pending ->
+            val choosing = pending.stepOverride == AuthStep.AccountSelection && pending.pendingSignedInUser != null
+            val recovery = when {
+                !choosing -> message
+                pending.operation == AuthOperation.OpeningDashboard ->
+                    message.copy(kind = UiMessageKind.AccountSelectionNeedsAuthorization)
+                else -> message.copy(kind = UiMessageKind.LoadAccountsFailed)
+            }
+            pending.copy(
+                operation = AuthOperation.Idle,
+                message = recovery,
+                stepOverride = if (choosing) AuthStep.AccountSelection else AuthStep.SignIn,
+                pendingSignedInUser = pending.pendingSignedInUser.takeIf { choosing },
+            )
+        }
     }
 
     fun accessTokenAvailable(token: String) {
         val pending = operationState.value
         val signedInUser = pending.pendingSignedInUser
         if (signedInUser == null) {
+            authSession.clear()
             authorizationFailed(
                 IllegalStateException("AdMob authorization finished without a signed-in user."),
             )
@@ -172,6 +182,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun googleAccountSelected(signedInUser: SignedInUser) {
+        stage = AuthStage.Authorization
         operationState.update {
             it.copy(
                 operation = AuthOperation.SigningIn,
@@ -191,7 +202,7 @@ class AuthViewModel @Inject constructor(
     // Keep the initiating operation so a successful grant resumes the same action.
     private fun prepareAuthorization(operation: AuthOperation): String? {
         val user = uiState.value.signedInUser ?: return null
-        if (authSession.authorizing.value) return null
+        stage = AuthStage.Authorization
         operationState.update {
             it.copy(
                 operation = operation,
@@ -213,6 +224,7 @@ class AuthViewModel @Inject constructor(
     }
 
     private fun openDashboard(accountName: String, token: String) {
+        stage = AuthStage.Dashboard
         viewModelScope.launch {
             operationState.update {
                 it.copy(
@@ -226,7 +238,7 @@ class AuthViewModel @Inject constructor(
                     accountName = accountName,
                     accessToken = token,
                 )
-            }.onSuccess {
+            }.also { stage = null }.onSuccess {
                 operationState.update {
                     it.copy(
                         operation = AuthOperation.Idle,
@@ -241,7 +253,10 @@ class AuthViewModel @Inject constructor(
                     UiMessage(UiMessageKind.AccountSelectionNeedsAuthorization)
                 } else UiMessage.fromThrowable(throwable, UiMessageKind.RefreshFailed)
                 operationState.update {
-                    it.copy(operation = AuthOperation.Idle, message = message)
+                    it.copy(
+                        operation = AuthOperation.Idle,
+                        message = message.copy(authRecovery = AuthRecovery.from(AuthStage.Dashboard, throwable)),
+                    )
                 }
             }
         }
@@ -256,20 +271,20 @@ class AuthViewModel @Inject constructor(
         return null
     }
 
-    suspend fun resetForAnotherGoogleAccount() {
+    suspend fun resetForAnotherGoogleAccount(clearProvider: suspend () -> Unit) {
+        // A provider timeout must not leave the old publisher or its token available on retry.
         authSession.clear()
         setSelectedAccountName(null)
-        operationState.value = AuthOperationState(
-            isRestoring = false,
-            stepOverride = AuthStep.SignIn,
-        )
         repository.signOut()
+        clearProvider()
+        stage = AuthStage.Button
     }
 
     private fun loadAccounts(
         signedInUser: SignedInUser,
         accessToken: String,
     ) {
+        stage = AuthStage.Publishers
         viewModelScope.launch {
             setSelectedAccountName(null)
             operationState.update {
@@ -286,7 +301,7 @@ class AuthViewModel @Inject constructor(
                     signedInUser = signedInUser,
                     accessToken = accessToken,
                 )
-            }.onSuccess {
+            }.also { stage = null }.onSuccess {
                 val accounts = repository.snapshot.value.accounts
                 setSelectedAccountName(accounts.singleOrNull()?.name)
                 operationState.update {
@@ -305,7 +320,10 @@ class AuthViewModel @Inject constructor(
                     UiMessage(UiMessageKind.LoadAccountsFailed)
                 } else UiMessage.fromThrowable(throwable, UiMessageKind.LoadAccountsFailed)
                 operationState.update {
-                    it.copy(operation = AuthOperation.Idle, message = message)
+                    it.copy(
+                        operation = AuthOperation.Idle,
+                        message = message.copy(authRecovery = AuthRecovery.from(AuthStage.Publishers, throwable)),
+                    )
                 }
             }
         }
@@ -316,6 +334,7 @@ class AuthViewModel @Inject constructor(
     }
 
     private companion object {
+        const val StageKey = "auth.pending_stage"
         const val SelectedAccountKey = "auth.selected_account_name"
     }
 }

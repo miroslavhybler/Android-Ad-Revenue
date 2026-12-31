@@ -5,10 +5,12 @@ import android.app.PendingIntent
 import android.content.Intent
 import mir.oslav.adrevenue.data.model.SignedInUser
 
+enum class GoogleSignInMethod { Button, AccountSheet }
+
 interface AdMobAuthClient {
     val initialAccessToken: String? get() = null
 
-    suspend fun signIn(activity: Activity, preferAuthorizedAccounts: Boolean): SignedInUser
+    suspend fun signIn(activity: Activity, method: GoogleSignInMethod): SignedInUser
 
     suspend fun requestAdMobAuthorization(
         activity: Activity,
@@ -30,7 +32,11 @@ sealed interface AdMobAuthorizationResult {
 }
 
 /** The provider requires user action but supplied no interactive resolution. */
-internal class AdMobAccessRequiredException(cause: Throwable) : Exception(cause)
+internal class AdMobAccessRequiredException(val statusCode: Int, cause: Throwable) : Exception(cause)
+
+internal class InvalidGoogleCredentialException : Exception()
+internal class InvalidAdMobResponseException : Exception()
+internal class AdMobProviderException(val statusCode: Int, cause: Throwable) : Exception(cause)
 
 class MissingWebClientIdException : IllegalStateException(
     "Missing ADMOB_WEB_CLIENT_ID. Add it to local.properties before signing in.",

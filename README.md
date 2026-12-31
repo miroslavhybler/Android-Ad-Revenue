@@ -141,6 +141,18 @@ These IDs are packaged in the app. They are separate from the OAuth client used 
 
 Keep `local.properties` out of Git. Neither build variant needs a Developer Knowledge API key or certificate for documentation search.
 
+### Crash reports in production
+
+Only `realRelease` includes [Firebase Crashlytics](https://firebase.google.com/docs/crashlytics/android/get-started). It automatically collects crash and app-not-responding diagnostics. The app does not include Google Analytics or attach custom user identifiers, report data or logs. Debug builds and both mock variants work without Firebase configuration.
+
+To build `realRelease`, register `mir.oslav.adrevenue` in your Firebase project, enable Crashlytics and save the matching Android configuration as `app/google-services.json`. Git ignores this file. Google sign-in still uses `ADMOB_WEB_CLIENT_ID` from `local.properties`.
+
+The Crashlytics Gradle plugin uploads the R8 mapping for a production build so you can read the original class and method names in stack traces. For a local packaging check without uploading a mapping, run the following command. Leave out the exclusion when building for distribution.
+
+```sh
+./gradlew :app:bundleRealRelease -x :app:uploadCrashlyticsMappingFileRealRelease
+```
+
 ### Code and tests
 
 The app uses Kotlin, Jetpack Compose, Material 3, and Navigation 3. ViewModels expose screen state. [Home](app/src/main/java/mir/oslav/adrevenue/ui/home) shows the publisher summary and app list. [Statistics](app/src/main/java/mir/oslav/adrevenue/ui/stats) shares charts and date controls with app detail.

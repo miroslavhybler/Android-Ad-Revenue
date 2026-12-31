@@ -9,6 +9,18 @@
     <string name="auth_subtitle">See today’s earnings and ad performance with read-only access to AdMob.</string>
     <string name="auth_sign_in">Sign in with Google</string>
     <string name="auth_signing_in">Signing in…</string>
+    <string name="auth_connecting_admob">Requesting read-only access to AdMob…</string>
+    <string name="auth_google_incomplete">Google sign-in didn’t finish. Try again or choose another account.</string>
+    <string name="auth_access_incomplete">AdMob access wasn’t granted. Sign in again and allow read-only access to your reports.</string>
+    <string name="auth_provider_unavailable">Google sign-in is unavailable. Check that Google Play services is enabled and up to date.</string>
+    <string name="auth_invalid_credential">Google didn’t return a usable account. Try again or choose another account.</string>
+    <string name="auth_invalid_access">Google didn’t return access to your AdMob reports. Please try again.</string>
+    <string name="auth_configuration_error">Google couldn’t verify this app. Check for an update or contact support.</string>
+    <string name="auth_network_error">Couldn’t reach Google. Check your connection and try again.</string>
+    <string name="auth_interrupted">Sign-in was interrupted. Please try again.</string>
+    <string name="auth_timeout">Sign-in took too long. Check your connection and try again.</string>
+    <string name="auth_switch_failed">Couldn’t switch Google accounts. Try again.</string>
+    <string name="auth_account_sheet">Try the Google account picker</string>
     <string name="auth_loading_cache">Loading saved data…</string>
     <string name="auth_accounts_title">Choose a publisher</string>
     <string name="auth_signed_in_as">Signed in as %1$s</string>
@@ -84,7 +96,7 @@
     <string name="message_load_accounts_failed">AdMob accounts could not be loaded.</string>
     <string name="message_missing_web_client_id">Google sign-in is unavailable in this version. Check for an app update.</string>
     <string name="message_no_admob_accounts">No AdMob accounts were returned for this Google account.</string>
-    <string name="message_no_google_credential">No Google account is available for sign-in. Choose another account or add one in device settings, then try again.</string>
+    <string name="message_no_google_credential">Google couldn’t offer an account. Try signing in again or check your Google accounts in device settings.</string>
     <string name="message_offline">You are offline.</string>
     <string name="message_refresh_failed">AdMob data could not be refreshed.</string>
     <string name="message_select_admob_account">Choose an AdMob account to continue.</string>

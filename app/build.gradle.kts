@@ -1,8 +1,12 @@
 import com.android.build.api.variant.BuildConfigField
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import com.google.gms.googleservices.GoogleServicesTask
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
@@ -41,7 +45,7 @@ android {
         applicationId = "mir.oslav.adrevenue"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
+        versionCode = 6
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -70,6 +74,9 @@ android {
         create("mock") {
             dimension = "dataSource"
             applicationIdSuffix = ".mock"
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = false
+            }
         }
     }
 
@@ -83,6 +90,11 @@ android {
         buildConfig = true
         compose = true
     }
+}
+
+// Only the production app uses Firebase. Debug and mock builds work without google-services.json.
+tasks.withType<GoogleServicesTask>().configureEach {
+    enabled = name == "processRealReleaseGoogleServices"
 }
 
 // Google's sample app and inline adaptive unit are used exclusively by realDebug.
@@ -125,7 +137,11 @@ if (missingReleaseConfig.isNotEmpty()) {
         .configureEach { dependsOn(verifyRealReleaseConfig) }
 }
 
+val realReleaseImplementation = configurations.maybeCreate("realReleaseImplementation")
+
 dependencies {
+    realReleaseImplementation(platform(libs.firebase.bom))
+    realReleaseImplementation(libs.firebase.crashlytics)
     implementation(files("libs/jet-article-core-debug.aar"))
     implementation(files("libs/jet-article-ui-debug.aar"))
     implementation(libs.compose.charts)
@@ -172,7 +188,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    "testMockImplementation"(libs.robolectric)
+    testImplementation(libs.robolectric)
     "testMockImplementation"(libs.androidx.work.testing)
     "testMockImplementation"(platform(libs.androidx.compose.bom))
     "testMockImplementation"(libs.androidx.compose.ui.test.junit4)

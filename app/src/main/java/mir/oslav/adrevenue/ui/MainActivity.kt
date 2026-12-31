@@ -1,5 +1,6 @@
 package mir.oslav.adrevenue.ui
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -33,7 +34,11 @@ import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import mir.oslav.adrevenue.R
 import mir.oslav.adrevenue.ads.LocalAdPrivacy
 import mir.oslav.adrevenue.ads.rememberAdPrivacy
@@ -41,8 +46,11 @@ import mir.oslav.adrevenue.data.auth.AdMobAccessRequiredException
 import mir.oslav.adrevenue.data.auth.AdMobAuthClient
 import mir.oslav.adrevenue.data.auth.AdMobAuthSession
 import mir.oslav.adrevenue.data.auth.AdMobAuthorizationResult
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
+import mir.oslav.adrevenue.data.auth.InvalidAdMobResponseException
 import mir.oslav.adrevenue.data.settings.AppMode
 import mir.oslav.adrevenue.data.settings.AppSettings
+import mir.oslav.adrevenue.ui.auth.AuthInterruptedException
 import mir.oslav.adrevenue.ui.auth.AuthViewModel
 import mir.oslav.adrevenue.ui.home.HomeViewModel
 import mir.oslav.adrevenue.ui.settings.SettingsViewModel
@@ -52,6 +60,8 @@ import mir.oslav.adrevenue.widget.OpenToday
 internal val LocalAppSettings = compositionLocalOf { AppSettings() }
 
 private const val MaxSplashWaitMillis = 2_000L
+private const val AccountPickerTimeoutMillis = 180_000L
+private const val AuthorizationTimeoutMillis = 45_000L
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -159,7 +169,7 @@ class MainActivity : ComponentActivity() {
                         onReauthorize = { id ->
                             lifecycleScope.launch { requestAdMobAuthorization(AuthorizationTarget.SignIn, id) }
                         },
-                        onSignInClick = ::startSignIn,
+                        onSignInClick = { startSignIn(it) },
                         onUseAnotherGoogleAccountClick = ::useAnotherGoogleAccount,
                         onRefreshClick = ::requestRefreshAuthorization,
                         onStatisticsAuthorizationRequested = ::requestStatisticsAuthorization,
@@ -169,24 +179,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startSignIn() {
-        authViewModel.signInStarted()
+    private fun startSignIn(method: GoogleSignInMethod, switching: Boolean = false) {
+        if (!authViewModel.signInStarted(method, switching)) return
         lifecycleScope.launch {
-            runCatching {
-                authClient.signIn(
-                    activity = this@MainActivity,
-                    preferAuthorizedAccounts = false,
-                )
-            }.onSuccess { signedInUser ->
-                authViewModel.googleAccountSelected(signedInUser = signedInUser)
-                requestAdMobAuthorization(AuthorizationTarget.SignIn, signedInUser.id)
-            }.onFailure { throwable ->
-                if (throwable.isUserCancellation()) {
-                    authViewModel.signInCanceled()
-                } else {
-                    authViewModel.signInFailed(throwable = throwable)
+            val user = try {
+                if (switching) {
+                    withTimeout(AuthorizationTimeoutMillis) {
+                        authViewModel.resetForAnotherGoogleAccount { authClient.signOut() }
+                    }
                 }
+                withTimeout(AccountPickerTimeoutMillis) {
+                    authClient.signIn(this@MainActivity, method)
+                }.also { ensureActive() }
+            } catch (failure: Exception) {
+                // A provider can report cancellation even after the user picked an account.
+                authViewModel.signInFailed(if (isActive) failure else AuthInterruptedException())
+                return@launch
             }
+            authViewModel.googleAccountSelected(user)
+            requestAdMobAuthorization(AuthorizationTarget.SignIn, user.id)
         }
     }
 
@@ -211,11 +222,25 @@ class MainActivity : ComponentActivity() {
         accountId: String? = homeViewModel.signedInAccountId,
         interactive: Boolean = true,
     ) {
-        val attempt = authSession.begin() ?: return
+        val attempt = authSession.begin() ?: run {
+            // Another caller owns the session. Leave its token and pending result alone.
+            if (target == AuthorizationTarget.SignIn) authViewModel.authorizationFailed(AuthInterruptedException())
+            return
+        }
         try {
             check(!accountId.isNullOrBlank()) { "No signed-in Google account" }
-            val result = authClient.requestAdMobAuthorization(this, accountId, authSession.rejectedToken)
-            if (!authSession.isActive(attempt)) return
+            val result = if (target == AuthorizationTarget.SignIn) {
+                withTimeout(AuthorizationTimeoutMillis) {
+                    authClient.requestAdMobAuthorization(this@MainActivity, accountId, authSession.rejectedToken)
+                }
+            } else {
+                authClient.requestAdMobAuthorization(this, accountId, authSession.rejectedToken)
+            }
+            currentCoroutineContext().ensureActive()
+            if (!authSession.isActive(attempt)) {
+                if (target == AuthorizationTarget.SignIn) authViewModel.authorizationFailed(AuthInterruptedException())
+                return
+            }
             when (result) {
                 is AdMobAuthorizationResult.AccessToken -> handleAccessToken(result.value, target)
                 is AdMobAuthorizationResult.ResolutionRequired -> {
@@ -226,12 +251,18 @@ class MainActivity : ComponentActivity() {
                         return
                     }
                     val request = IntentSenderRequest.Builder(result.pendingIntent.intentSender).build()
+                    if (target == AuthorizationTarget.SignIn) authViewModel.waitingForConsent()
                     registerConsent(authSession.awaitResolution(attempt, target.name)).launch(request)
                 }
             }
         } catch (cancelled: CancellationException) {
-            if (authSession.isActive(attempt)) dispatchAuthorizationCancellation(target)
-            throw cancelled
+            if (authSession.isActive(attempt)) {
+                dispatchAuthorizationCancellation(
+                    target,
+                    cause = if (currentCoroutineContext().isActive) cancelled else AuthInterruptedException(),
+                )
+            }
+            currentCoroutineContext().ensureActive()
         } catch (failure: Exception) {
             if (authSession.isActive(attempt)) dispatchAuthorizationFailure(failure, target)
         }
@@ -242,24 +273,19 @@ class MainActivity : ComponentActivity() {
         data: Intent?,
         target: AuthorizationTarget,
     ) {
-        if (resultCode != RESULT_OK || data == null) {
-            dispatchAuthorizationCancellation(target = target)
+        // A dismissed refresh prompt keeps its existing non-interactive recovery behavior.
+        if (target != AuthorizationTarget.SignIn && (resultCode != RESULT_OK || data == null)) {
+            dispatchAuthorizationCancellation(target)
             return
         }
 
-        runCatching {
-            authClient.readAuthorizationResult(data)
-        }.onSuccess { token ->
-            handleAccessToken(
-                accessToken = token,
-                target = target,
-            )
-        }.onFailure { throwable ->
-            dispatchAuthorizationFailure(
-                throwable = throwable,
-                target = target,
-            )
+        val token = try {
+            readSignInAuthorization(resultCode, data, authClient::readAuthorizationResult)
+        } catch (failure: Exception) {
+            dispatchAuthorizationFailure(failure, target)
+            return
         }
+        handleAccessToken(token, target)
     }
 
     private fun handleAccessToken(
@@ -277,8 +303,8 @@ class MainActivity : ComponentActivity() {
         throwable: Throwable,
         target: AuthorizationTarget,
     ) {
-        if (throwable.isUserCancellation()) {
-            dispatchAuthorizationCancellation(target = target)
+        if (throwable.isCancellation()) {
+            dispatchAuthorizationCancellation(target = target, cause = throwable)
             return
         }
 
@@ -306,21 +332,18 @@ class MainActivity : ComponentActivity() {
     private fun dispatchAuthorizationCancellation(
         target: AuthorizationTarget,
         requiresConsent: Boolean = authSession.resolution != null,
+        cause: Throwable = AuthInterruptedException(),
     ) {
         finishFailedAttempt(target, requiresConsent = requiresConsent)
         when (target) {
-            AuthorizationTarget.SignIn -> authViewModel.signInCanceled()
+            AuthorizationTarget.SignIn -> authViewModel.authorizationFailed(cause)
             AuthorizationTarget.Refresh -> homeViewModel.authorizationCanceled()
             AuthorizationTarget.Statistics -> statsViewModel.authorizationCanceled()
         }
     }
 
     private fun useAnotherGoogleAccount() {
-        lifecycleScope.launch {
-            runCatching { authClient.signOut() }
-            runCatching { authViewModel.resetForAnotherGoogleAccount() }
-            startSignIn()
-        }
+        startSignIn(GoogleSignInMethod.Button, switching = true)
     }
 
     private fun signOut() {
@@ -336,6 +359,20 @@ private enum class AuthorizationTarget {
     Statistics,
 }
 
-private fun Throwable.isUserCancellation(): Boolean =
+private fun Throwable.isCancellation(): Boolean =
     this is CancellationException ||
             this is GetCredentialCancellationException
+
+// A rejected result may still carry a Play services status. Never use a token from it.
+internal fun readSignInAuthorization(resultCode: Int, data: Intent?, read: (Intent) -> String): String {
+    if (data == null) {
+        if (resultCode == Activity.RESULT_CANCELED) throw CancellationException()
+        throw InvalidAdMobResponseException()
+    }
+    if (data.hasExtra(ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION)) {
+        throw AuthInterruptedException()
+    }
+    val token = read(data)
+    if (resultCode != Activity.RESULT_OK) throw CancellationException()
+    return token.takeIf { it.isNotBlank() } ?: throw InvalidAdMobResponseException()
+}

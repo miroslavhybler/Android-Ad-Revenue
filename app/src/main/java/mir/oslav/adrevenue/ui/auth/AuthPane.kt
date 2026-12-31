@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
 import mir.oslav.adrevenue.data.model.AdMobAccount
 import mir.oslav.adrevenue.data.model.SignedInUser
 import mir.oslav.adrevenue.ui.AdRevenueTheme
@@ -48,7 +49,7 @@ import mir.oslav.adrevenue.ui.UiMessageKind
 @Composable
 fun AuthPane(
     onNavigate: (Destination) -> Unit,
-    onSignInClick: () -> Unit,
+    onSignInClick: (GoogleSignInMethod) -> Unit,
     onUseAnotherGoogleAccountClick: () -> Unit,
     onReauthorize: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -80,7 +81,7 @@ fun AuthPane(
 @Composable
 private fun AuthPaneImpl(
     state: AuthUiState,
-    onSignInClick: () -> Unit,
+    onSignInClick: (GoogleSignInMethod) -> Unit,
     onAccountSelected: (String) -> Unit,
     onContinueClick: () -> Unit,
     onRetryClick: () -> Unit,

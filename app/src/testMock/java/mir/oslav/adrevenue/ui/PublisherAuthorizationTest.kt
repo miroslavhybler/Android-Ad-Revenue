@@ -1,5 +1,6 @@
 package mir.oslav.adrevenue.ui
 
+import android.app.Activity
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -13,8 +14,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.test.core.app.ActivityScenario
 import dagger.hilt.android.EntryPointAccessors
+import mir.oslav.adrevenue.R
+import mir.oslav.adrevenue.data.auth.AdMobAuthClient
+import mir.oslav.adrevenue.data.auth.GoogleSignInMethod
+import mir.oslav.adrevenue.data.model.SignedInUser
 import mir.oslav.adrevenue.di.MockEntryPoint
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +62,87 @@ class PublisherAuthorizationTest {
         compose.onNodeWithTag("account-sign-out").performClick()
         compose.onNodeWithTag("account-confirm-sign-out").performClick()
         until { enabled("auth-sign-in") && session.accessToken.value == null }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w520dp-h248dp-land-mdpi")
+    fun silentCredentialCancellationShowsRecoveryAndWaitsForAnExplicitSheetRequest() {
+        signOut()
+        val requests = mutableListOf<GoogleSignInMethod>()
+        compose.runOnIdle {
+            val original = compose.activity.authClient
+            compose.activity.authClient = object : AdMobAuthClient by original {
+                override suspend fun signIn(activity: Activity, method: GoogleSignInMethod): SignedInUser {
+                    requests.add(method)
+                    if (method == GoogleSignInMethod.Button) {
+                        throw GetCredentialCancellationException("private provider text")
+                    }
+                    return original.signIn(activity, method)
+                }
+            }
+        }
+        signIn.performScrollTo().performClick()
+        until { enabled("auth-account-sheet") }
+        compose.onNodeWithText(compose.activity.getString(R.string.auth_google_incomplete)).assertIsDisplayed()
+        compose.onNodeWithText("Sign-in details").assertDoesNotExist()
+        compose.onNodeWithText("Error code", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("private provider text", substring = true).assertDoesNotExist()
+        check(requests == listOf(GoogleSignInMethod.Button))
+        check(!session.authorizing.value && session.accessToken.value == null)
+        compose.onNodeWithTag("auth-account-sheet").performScrollTo().performClick()
+        until { enabled("auth-continue") }
+        check(requests == listOf(GoogleSignInMethod.Button, GoogleSignInMethod.AccountSheet))
+        compose.onNodeWithText(compose.activity.getString(R.string.auth_google_incomplete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun initialAuthorizationCancellationIsVisibleAndRetrySucceeds() {
+        signOut()
+        scenario.cancelAuthorization = true
+        val attempts = scenario.authorizationAttempts
+        signIn.performClick()
+        until { enabled("auth-sign-in") && scenario.authorizationAttempts == attempts + 1 }
+        compose.onNodeWithText(compose.activity.getString(R.string.auth_access_incomplete)).assertIsDisplayed()
+        compose.onNodeWithTag("auth-account-sheet").assertDoesNotExist()
+        check(!session.authorizing.value && session.accessToken.value == null)
+        scenario.cancelAuthorization = false
+        signIn.performScrollTo().performClick()
+        until { enabled("auth-continue") }
+        compose.onNodeWithText(compose.activity.getString(R.string.auth_access_incomplete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun failedProviderResetDoesNotRetainThePreviousPublisherOrToken() {
+        signOut()
+        signIn.performClick()
+        until { enabled("auth-continue") }
+        check(entry.repository().snapshot.value.accounts.isNotEmpty() && session.accessToken.value != null)
+        compose.runOnIdle {
+            val original = compose.activity.authClient
+            compose.activity.authClient = object : AdMobAuthClient by original {
+                override suspend fun signOut() = error("private provider details")
+            }
+        }
+        val switchAccount = compose.activity.getString(R.string.auth_use_another_account)
+        compose.onNodeWithText(switchAccount).performScrollTo().performClick()
+        until { enabled("auth-sign-in") }
+        compose.onNodeWithText(compose.activity.getString(R.string.auth_switch_failed)).assertIsDisplayed()
+        val snapshot = entry.repository().snapshot.value
+        check(snapshot.signedInUser == null && snapshot.accounts.isEmpty() && session.accessToken.value == null)
+        signIn.performScrollTo().performClick()
+        until { enabled("auth-continue") }
+    }
+
+    @Test
+    fun conflictingAuthorizationDoesNotLeaveSignInBusyOrClearTheOriginalRequest() {
+        signOut()
+        val other = checkNotNull(session.begin())
+        signIn.performClick()
+        until { compose.onAllNodesWithText(compose.activity.getString(R.string.auth_interrupted)).fetchSemanticsNodes().isNotEmpty() }
+        check(session.isActive(other) && enabled("auth-sign-in"))
+        session.clear()
+        signIn.performScrollTo().performClick()
+        until { enabled("auth-continue") }
     }
 
     @Test
